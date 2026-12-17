@@ -126,7 +126,7 @@ final class HealthKitManager: ObservableObject {
         workoutsToday = await loadWorkouts(from: todayStart)
 
         let runningDistance = workoutsToday
-            .filter { $0.name == "ركض" }
+            .filter { $0.name == tr("ركض", "Running") }
             .reduce(0) { $0 + $1.distanceMeters }
         breakdown = StepClassifier.classify(totalSteps: Int(stepsToday.rounded()),
                                             runningDistanceMeters: runningDistance,
@@ -182,11 +182,11 @@ final class HealthKitManager: ObservableObject {
         return workouts.map { w in
             let name: String
             switch w.workoutActivityType {
-            case .running: name = "ركض"
-            case .walking: name = "مشي"
-            case .hiking: name = "مشي جبلي"
-            case .stairClimbing, .stairs: name = "درج"
-            default: name = "تمرين"
+            case .running: name = tr("ركض", "Running")
+            case .walking: name = tr("مشي", "Walking")
+            case .hiking: name = tr("مشي جبلي", "Hiking")
+            case .stairClimbing, .stairs: name = tr("درج", "Stairs")
+            default: name = tr("تمرين", "Workout")
             }
             let distance = w.statistics(for: HKQuantityType(.distanceWalkingRunning))?
                 .sumQuantity()?.doubleValue(for: .meter()) ?? w.totalDistance?.doubleValue(for: .meter()) ?? 0

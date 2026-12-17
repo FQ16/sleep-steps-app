@@ -1,5 +1,16 @@
 import Foundation
 
+/// لغة الواجهة: ar / en / system — تُحفظ في UserDefaults
+func tr(_ ar: String, _ en: String) -> String {
+    let code = UserDefaults.standard.string(forKey: "appLanguage") ?? "ar"
+    if code == "en" { return en }
+    if code == "system" {
+        return Locale.current.language.languageCode?.identifier == "en" ? en : ar
+    }
+    return ar
+}
+var isEnglishUI: Bool { tr("ar", "en") == "en" }
+
 // MARK: - منطق نقي قابل للاختبار (بدون HealthKit)
 
 enum SleepStageKind: String, CaseIterable, Identifiable {
@@ -7,11 +18,11 @@ enum SleepStageKind: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var arabicName: String {
         switch self {
-        case .deep: return "عميق"
-        case .core: return "أساسي"
-        case .rem: return "أحلام (REM)"
-        case .awake: return "يقظة"
-        case .unspecified: return "نوم"
+        case .deep: return tr("عميق", "Deep")
+        case .core: return tr("أساسي", "Core")
+        case .rem: return tr("أحلام (REM)", "REM (dreams)")
+        case .awake: return tr("يقظة", "Awake")
+        case .unspecified: return tr("نوم", "Sleep")
         }
     }
     /// قيمة HKCategoryValueSleepAnalysis الخام
@@ -119,8 +130,8 @@ enum Format {
     static func duration(_ seconds: TimeInterval) -> String {
         let totalMinutes = Int((seconds / 60).rounded())
         let h = totalMinutes / 60, m = totalMinutes % 60
-        if h > 0 { return "\(h) س \(m) د" }
-        return "\(m) د"
+        if h > 0 { return tr("\(h) س \(m) د", "\(h)h \(m)m") }
+        return tr("\(m) د", "\(m)m")
     }
     static func number(_ value: Double) -> String {
         let f = NumberFormatter(); f.numberStyle = .decimal; f.maximumFractionDigits = 0
