@@ -48,6 +48,14 @@ final class LogicTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(b.walkingSteps, 0)
     }
 
+    func testSleepScoreAndDebt() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let night = SleepNightSummary(nightDate: base, bedtime: base, wakeTime: base.addingTimeInterval(8*3600),
+                                      totalAsleep: 8*3600, timeInBed: 8*3600,
+                                      deep: 1.5*3600, core: 4.5*3600, rem: 2*3600, awake: 0)
+        XCTAssertEqual(Insights.sleepScore(night, goalHours: 8), 100)
+        XCTAssertEqual(Insights.sleepDebt(nights: [night], goalHours: 9), 3600, accuracy: 1)
+    }
     func testSpeed() {
         XCTAssertEqual(StepClassifier.speedKmh(distanceMeters: 5000, duration: 1800), 10, accuracy: 0.001)
         XCTAssertEqual(StepClassifier.speedKmh(distanceMeters: 5000, duration: 0), 0)

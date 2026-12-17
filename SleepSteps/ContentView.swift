@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UserNotifications
 
 // MARK: - إعدادات المستخدم
 struct AppSettings {
@@ -12,6 +13,10 @@ struct AppSettings {
     @AppStorage("appLanguage") var appLanguage: String = "ar"
     @AppStorage("appearance") var appearance: String = "dark"
     @AppStorage("useMiles") var useMiles: Bool = false
+    @AppStorage("moveGoalKcal") var moveGoalKcal: Int = 500
+    @AppStorage("bedtimeReminder") var bedtimeReminder: Bool = false
+    @AppStorage("bedtimeHour") var bedtimeHour: Int = 23
+    @AppStorage("bedtimeMinute") var bedtimeMinute: Int = 0
 
     func distance(_ meters: Double) -> String {
         if useMiles { return String(format: tr("%.2f ميل", "%.2f mi"), meters / 1609.34) }
@@ -151,6 +156,47 @@ struct ProgressBar: View {
     }
 }
 
+struct ScoreRing: View {
+    let score: Int
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.15), lineWidth: 16)
+            Circle().trim(from: 0, to: Double(score) / 100)
+                .stroke(LinearGradient(colors: [.indigo, .cyan], startPoint: .top, endPoint: .bottom),
+                        style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 0) {
+                Text("\(score)").font(.system(size: 52, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
+                Text(tr("من ١٠٠", "of 100")).font(.caption).foregroundStyle(.primary.opacity(0.7))
+            }
+        }
+        .frame(width: 170, height: 170)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct ActivityRings: View {
+    let move: Double; let exercise: Double; let stand: Double
+    var body: some View {
+        ZStack {
+            ring(move, .red, 170)
+            ring(exercise, .green, 128)
+            ring(stand, .cyan, 86)
+        }
+        .frame(maxWidth: .infinity)
+    }
+    private func ring(_ fraction: Double, _ color: Color, _ size: CGFloat) -> some View {
+        ZStack {
+            Circle().stroke(color.opacity(0.20), lineWidth: 17)
+            Circle().trim(from: 0, to: min(1, max(0, fraction)))
+                .stroke(color.gradient, style: StrokeStyle(lineWidth: 17, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 struct PermissionView: View {
     @ObservedObject var health: HealthKitManager
     var body: some View {
@@ -205,6 +251,45 @@ struct SleepView: View {
                 header(tr("نوم الليلة الماضية", "Last night's sleep"), "moon.zzz.fill")
                 if let night = health.lastNight {
                     let goalSeconds = settings.sleepGoalHours * 3600
+                    GlassCard(title: tr("درجة نومك", "Your sleep score"), icon: "star.circle.fill",
+                              footnote: tr("درجة تقديرية من مدة نومك وكفاءته ونسبة النوم العميق والأحلام، ليست تشخيصًا طبيًا.", "An estimate from sleep duration, efficiency, and deep/REM share. Not a medical diagnosis.")) {
+                        let score = Insights.sleepScore(night, goalHours: settings.sleepGoalHours)
+                        ScoreRing(score: score)
+                        Text(Insights.scoreLabel(score)).font(.title2.bold())
+                            .foregroundStyle(.primary).frame(maxWidth: .infinity)
+                        let debt = Insights.sleepDebt(nights: health.weeklySleep, goalHours: settings.sleepGoalHours)
+                        HStack(spacing: 14) {
+                            BigStat(label: tr("دين النوم (٧ ليالٍ)", "Sleep debt (7 nights)"),
+                                    value: debt > 0 ? Format.duration(debt) : tr("لا دين 🎉", "No debt 🎉"),
+                                    color: debt > 0 ? .orange : .green)
+                            if let cons = Insights.bedtimeConsistencyMinutes(nights: health.weeklySleep) {
+                                BigStat(label: tr("ثبات موعد النوم", "Bedtime consistency"),
+                                        value: tr("±\(Int(cons.rounded())) د", "±\(Int(cons.rounded())) min"), color: .purple)
+                            }
+                        }
+                        if !health.previousWeekSleep.isEmpty {
+                            let cur = health.weeklySleep.reduce(0) { $0 + $1.totalAsleep } / Double(max(1, health.weeklySleep.count))
+                            let prev = health.previousWeekSleep.reduce(0) { $0 + $1.totalAsleep } / Double(health.previousWeekSleep.count)
+                            Text(tr("متوسط نومك هذا الأسبوع \(Format.duration(cur)) مقابل \(Format.duration(prev)) الأسبوع الماضي",
+                                    "This week you average \(Format.duration(cur)) vs \(Format.duration(prev)) last week"))
+                                .font(.subheadline.bold()).foregroundStyle(.primary)
+                        }
+                    }
+                    GlassCard(title: tr("حيويات الليل", "Overnight vitals"), icon: "heart.fill",
+                              footnote: tr("أحدث قراءات من ساعة آبل خلال آخر ٧ أيام. إذا ظهرت شرطة فالبيانات غير متاحة أو الصلاحية غير مفعّلة.", "Latest Apple Watch readings from the last 7 days. A dash means unavailable or permission is off.")) {
+                        HStack(spacing: 14) {
+                            BigStat(label: tr("نبض الراحة", "Resting heart rate"),
+                                    value: health.restingHeartRate.map { "\(Int($0.rounded())) " + tr("ن/د", "bpm") } ?? "—", color: .red)
+                            BigStat(label: tr("تقلب النبض HRV", "HRV (SDNN)"),
+                                    value: health.hrvSDNN.map { "\(Int($0.rounded())) " + tr("مللي ثانية", "ms") } ?? "—", color: .pink)
+                        }
+                        HStack(spacing: 14) {
+                            BigStat(label: tr("أكسجين الدم", "Blood oxygen"),
+                                    value: health.bloodOxygen.map { "\(Int($0.rounded()))٪" } ?? "—", color: .cyan)
+                            BigStat(label: tr("معدل التنفس", "Respiratory rate"),
+                                    value: health.respiratoryRate.map { String(format: "%.1f ", $0) + tr("نفس/د", "breaths/min") } ?? "—", color: .teal)
+                        }
+                    }
                     GlassCard(title: tr("ملخص النوم", "Sleep summary"), icon: "bed.double.fill",
                               footnote: tr("هدفك \(Format.number(settings.sleepGoalHours)) ساعات. الكفاءة هي نسبة وقت النوم الفعلي من كل وقتك في السرير، وكل ما قربت من ١٠٠٪ كان نومك أعمق وأقل تقطعًا.", "Your goal is \(Format.number(settings.sleepGoalHours)) hours. Efficiency is actual sleep as a share of time in bed; closer to 100% means deeper, less broken sleep.")) {
                         BigStat(label: tr("مدة النوم الكلية", "Total sleep"), value: Format.duration(night.totalAsleep), color: .cyan)
@@ -321,6 +406,34 @@ struct ActivityView: View {
         ScrollView {
             VStack(spacing: 18) {
                 header(tr("نشاط اليوم", "Today's activity"), "figure.walk")
+                GlassCard(title: tr("حلقات النشاط", "Activity rings"), icon: "circle.circle.fill",
+                          footnote: tr("الحركة مقابل هدف السعرات النشطة، والتمرين مقابل ٣٠ دقيقة، والوقوف مقابل ١٢ ساعة.", "Move vs your active-calorie goal, exercise vs 30 minutes, stand vs 12 hours.")) {
+                    ActivityRings(move: health.activeEnergyToday / Double(max(1, settings.moveGoalKcal)),
+                                  exercise: health.exerciseMinutesToday / 30,
+                                  stand: health.standHoursToday / 12)
+                    HStack(spacing: 14) {
+                        BigStat(label: tr("حركة", "Move"), value: settings.energy(health.activeEnergyToday), color: .red)
+                        BigStat(label: tr("تمرين", "Exercise"), value: tr("\(Int(health.exerciseMinutesToday.rounded())) د", "\(Int(health.exerciseMinutesToday.rounded())) min"), color: .green)
+                        BigStat(label: tr("وقوف", "Stand"), value: tr("\(Int(health.standHoursToday.rounded())) س", "\(Int(health.standHoursToday.rounded())) h"), color: .cyan)
+                    }
+                    let streak = Insights.stepStreak(days: health.weeklySteps, goal: settings.stepGoal)
+                    Text(tr("سلسلة تحقيق هدف الخطوات: \(streak) يوم متتالٍ 🔥", "Step-goal streak: \(streak) days in a row 🔥"))
+                        .font(.headline).foregroundStyle(.primary)
+                    if !health.previousWeekSteps.isEmpty {
+                        let cur = health.weeklySteps.reduce(0) { $0 + $1.value }
+                        let prev = health.previousWeekSteps.reduce(0) { $0 + $1.value }
+                        let diff = prev > 0 ? Int(((cur - prev) / prev * 100).rounded()) : 0
+                        Text(tr("خطوات هذا الأسبوع \(Format.number(cur)) مقابل \(Format.number(prev)) الأسبوع الماضي (\(diff >= 0 ? "+" : "")\(diff)٪)",
+                                "This week \(Format.number(cur)) steps vs \(Format.number(prev)) last week (\(diff >= 0 ? "+" : "")\(diff)%)"))
+                            .font(.subheadline.bold()).foregroundStyle(.primary)
+                    }
+                }
+                GlassCard(title: tr("رؤى من بياناتك", "Insights from your data"), icon: "lightbulb.fill") {
+                    ForEach(insightLines(), id: \.self) { line in
+                        Label(line, systemImage: "sparkles").foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 GlassCard(title: tr("خطوات اليوم وهدفك", "Today's steps and goal"), icon: "shoeprints.fill",
                           footnote: tr("هدفك اليومي \(Format.number(Double(settings.stepGoal))) خطوة، تقدر تغيّره من الإعدادات.", "Your daily goal is \(Format.number(Double(settings.stepGoal))) steps. Change it in Settings.")) {
                     BigStat(label: tr("الخطوات حتى الآن", "Steps so far"), value: Format.number(health.stepsToday), color: .green)
@@ -408,6 +521,31 @@ struct ActivityView: View {
         .refreshable { await health.refresh() }
     }
 
+    private func insightLines() -> [String] {
+        var lines: [String] = []
+        if let night = health.lastNight {
+            let score = Insights.sleepScore(night, goalHours: settings.sleepGoalHours)
+            lines.append(tr("درجة نومك الليلة الماضية \(score) من ١٠٠ (\(Insights.scoreLabel(score))).",
+                            "Last night's sleep score was \(score) of 100 (\(Insights.scoreLabel(score)))."))
+            let debt = Insights.sleepDebt(nights: health.weeklySleep, goalHours: settings.sleepGoalHours)
+            if debt > 3600 {
+                lines.append(tr("عندك دين نوم \(Format.duration(debt)) آخر أسبوع، جرّب تنام أبكر الليلة.",
+                                "You carry \(Format.duration(debt)) of sleep debt this week; try an earlier bedtime tonight."))
+            }
+        }
+        let remaining = max(0, settings.stepGoal - Int(health.stepsToday))
+        if remaining > 0 {
+            lines.append(tr("باقي لك \(Format.number(Double(remaining))) خطوة على هدف اليوم، مشي قصير يقرّبك.",
+                            "\(Format.number(Double(remaining))) steps left to today's goal; a short walk gets you closer."))
+        } else {
+            lines.append(tr("حققت هدف خطواتك اليوم، أحسنت 🎉", "You hit today's step goal. Well done 🎉"))
+        }
+        if health.exerciseMinutesToday < 30 {
+            lines.append(tr("دقائق تمرينك \(Int(health.exerciseMinutesToday.rounded())) من ٣٠، أي حركة سريعة تنحسب.",
+                            "Exercise minutes: \(Int(health.exerciseMinutesToday.rounded())) of 30. Any brisk movement counts."))
+        }
+        return lines
+    }
     private func legend(_ name: String, _ steps: Int, _ color: Color) -> some View {
         let total = max(1, health.breakdown.totalSteps)
         return VStack(spacing: 6) {
@@ -451,6 +589,14 @@ struct SettingsView: View {
                         }
                     }
                     .tint(.cyan)
+                    Stepper(value: $settings.moveGoalKcal, in: 100...2000, step: 50) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("هدف الحركة (سعرات نشطة)", "Move goal (active kcal)")).foregroundStyle(.primary)
+                            Text(settings.energy(Double(settings.moveGoalKcal)))
+                                .font(.title3.bold()).foregroundStyle(.red)
+                        }
+                    }
+                    .tint(.red)
                 }
                 GlassCard(title: tr("الأقسام الظاهرة", "Visible sections"), icon: "rectangle.3.group.fill",
                           footnote: tr("أخفِ أي قسم ما تحتاجه، ويبقى تبويب الإعدادات ظاهرًا دائمًا.", "Hide any section you do not need. Settings always stays visible.")) {
@@ -486,6 +632,25 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                GlassCard(title: tr("تنبيه وقت النوم", "Bedtime reminder"), icon: "bell.fill",
+                          footnote: tr("تنبيه يومي يذكّرك تستعد للنوم وتلبس الساعة وتشحنها قبلها.", "A daily reminder to wind down, wear your watch, and charge it beforehand.")) {
+                    Toggle(tr("تفعيل التنبيه اليومي", "Enable daily reminder"), isOn: $settings.bedtimeReminder)
+                        .tint(.indigo).foregroundStyle(.primary)
+                        .onChange(of: settings.bedtimeReminder) { _, on in
+                            BedtimeReminder.schedule(enabled: on, hour: settings.bedtimeHour, minute: settings.bedtimeMinute)
+                        }
+                    DatePicker(tr("وقت التنبيه", "Reminder time"),
+                               selection: Binding(
+                                   get: { Calendar.current.date(bySettingHour: settings.bedtimeHour, minute: settings.bedtimeMinute, second: 0, of: Date()) ?? Date() },
+                                   set: { d in
+                                       let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                                       settings.bedtimeHour = c.hour ?? 23
+                                       settings.bedtimeMinute = c.minute ?? 0
+                                       BedtimeReminder.schedule(enabled: settings.bedtimeReminder, hour: settings.bedtimeHour, minute: settings.bedtimeMinute)
+                                   }),
+                               displayedComponents: .hourAndMinute)
+                    .foregroundStyle(.primary)
+                }
                 GlassCard(title: tr("صلاحيات الصحة", "Health permissions"), icon: "heart.fill",
                           footnote: tr("لازم كل الخيارات مفعّلة (النوم، الخطوات، السعرات، الطوابق، المسافة، التمارين) عشان تظهر كل البيانات.", "All options must be on (sleep, steps, calories, flights, distance, workouts) for all data to appear.")) {
                     Button {
@@ -512,5 +677,25 @@ struct SettingsView: View {
             .padding(18)
         }
         .scrollContentBackground(.hidden)
+    }
+}
+
+
+enum BedtimeReminder {
+    static func schedule(enabled: Bool, hour: Int, minute: Int) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["bedtime"])
+        guard enabled else { return }
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = tr("وقت الاستعداد للنوم 🌙", "Time to wind down 🌙")
+            content.body = tr("البس ساعتك وتأكد من شحنها عشان يتسجل نومك الليلة.",
+                              "Wear your watch and check its charge so tonight's sleep is recorded.")
+            content.sound = .default
+            var comps = DateComponents(); comps.hour = hour; comps.minute = minute
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+            center.add(UNNotificationRequest(identifier: "bedtime", content: content, trigger: trigger))
+        }
     }
 }

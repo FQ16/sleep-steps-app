@@ -138,3 +138,51 @@ enum Format {
         return f.string(from: NSNumber(value: value)) ?? "\(Int(value))"
     }
 }
+
+// MARK: - درجات ورؤى مستوحاة من تطبيقات النوم والنشاط (حساباتنا الخاصة)
+enum Insights {
+    /// درجة نوم ٠...١٠٠: مدة ٥٠٪ + كفاءة ٢٥٪ + عميق/أحلام ٢٥٪
+    static func sleepScore(_ n: SleepNightSummary, goalHours: Double) -> Int {
+        let duration = min(1, n.totalAsleep / max(1, goalHours * 3600)) * 50
+        let efficiency = n.efficiency * 25
+        let restorative = n.totalAsleep > 0 ? min(1, (n.deep + n.rem) / n.totalAsleep / 0.45) * 25 : 0
+        return Int((duration + efficiency + restorative).rounded())
+    }
+    static func scoreLabel(_ score: Int) -> String {
+        switch score {
+        case 85...: return tr("ممتاز", "Excellent")
+        case 70..<85: return tr("جيد", "Good")
+        case 50..<70: return tr("متوسط", "Fair")
+        default: return tr("يحتاج تحسين", "Needs improvement")
+        }
+    }
+    /// دين النوم بالثواني آخر ٧ ليالٍ مقابل الهدف (موجب = دين)
+    static func sleepDebt(nights: [SleepNightSummary], goalHours: Double) -> TimeInterval {
+        nights.reduce(0) { $0 + (goalHours * 3600 - $1.totalAsleep) }
+    }
+    /// اتساق موعد النوم: انحراف معياري بالدقائق (أقل = أثبت)
+    static func bedtimeConsistencyMinutes(nights: [SleepNightSummary]) -> Double? {
+        let mins = nights.compactMap { n -> Double? in
+            guard let b = n.bedtime else { return nil }
+            let c = Calendar.current.dateComponents([.hour, .minute], from: b)
+            var v = Double((c.hour ?? 0) * 60 + (c.minute ?? 0))
+            if v < 720 { v += 1440 } // بعد منتصف الليل يكمل اليوم
+            return v
+        }
+        guard mins.count > 1 else { return nil }
+        let mean = mins.reduce(0, +) / Double(mins.count)
+        let variance = mins.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(mins.count)
+        return variance.squareRoot()
+    }
+    /// سلسلة أيام متتالية حققت هدف الخطوات (تنتهي اليوم أو أمس)
+    static func stepStreak(days: [DayValueLike], goal: Int) -> Int {
+        var streak = 0
+        for day in days.reversed() {
+            if day.value >= Double(goal) { streak += 1 }
+            else if streak == 0 { continue } // اليوم لم ينتهِ بعد
+            else { break }
+        }
+        return streak
+    }
+}
+protocol DayValueLike { var value: Double { get } }
