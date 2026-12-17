@@ -30,6 +30,7 @@ final class HealthKitManager: ObservableObject {
     @Published var activeEnergyToday: Double = 0
     @Published var basalEnergyToday: Double = 0
     @Published var flightsToday: Double = 0
+    @Published var distanceTodayMeters: Double = 0
     @Published var workoutsToday: [WorkoutInfo] = []
     @Published var breakdown = ActivityBreakdown(walkingSteps: 0, runningSteps: 0, stairSteps: 0)
     @Published var hasAnyData = false
@@ -120,6 +121,7 @@ final class HealthKitManager: ObservableObject {
         activeEnergyToday = await sum(.activeEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
         basalEnergyToday = await sum(.basalEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
         flightsToday = await sum(.flightsClimbed, unit: .count(), from: todayStart, to: Date())
+        distanceTodayMeters = await sum(.distanceWalkingRunning, unit: .meter(), from: todayStart, to: Date())
         weeklySteps = await dailySums(.stepCount, unit: .count(), from: weekStart, days: 7)
         workoutsToday = await loadWorkouts(from: todayStart)
 
