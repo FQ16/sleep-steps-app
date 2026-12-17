@@ -2,21 +2,41 @@ import SwiftUI
 import Charts
 import UserNotifications
 
-// MARK: - إعدادات المستخدم
-struct AppSettings {
-    @AppStorage("stepGoal") var stepGoal: Int = 10000
-    @AppStorage("sleepGoalHours") var sleepGoalHours: Double = 8
-    @AppStorage("showSleep") var showSleep: Bool = true
-    @AppStorage("showActivity") var showActivity: Bool = true
-    @AppStorage("showWorkouts") var showWorkouts: Bool = true
-    @AppStorage("useKilojoules") var useKilojoules: Bool = false
-    @AppStorage("appLanguage") var appLanguage: String = "ar"
-    @AppStorage("appearance") var appearance: String = "dark"
-    @AppStorage("useMiles") var useMiles: Bool = false
-    @AppStorage("moveGoalKcal") var moveGoalKcal: Int = 500
-    @AppStorage("bedtimeReminder") var bedtimeReminder: Bool = false
-    @AppStorage("bedtimeHour") var bedtimeHour: Int = 23
-    @AppStorage("bedtimeMinute") var bedtimeMinute: Int = 0
+// MARK: - إعدادات المستخدم (كل تغيير يؤثر فورًا ويُحفظ)
+@MainActor
+final class AppSettings: ObservableObject {
+    @Published var stepGoal: Int { didSet { UserDefaults.standard.set(stepGoal, forKey: "stepGoal") } }
+    @Published var sleepGoalHours: Double { didSet { UserDefaults.standard.set(sleepGoalHours, forKey: "sleepGoalHours") } }
+    @Published var showSleep: Bool { didSet { UserDefaults.standard.set(showSleep, forKey: "showSleep") } }
+    @Published var showActivity: Bool { didSet { UserDefaults.standard.set(showActivity, forKey: "showActivity") } }
+    @Published var showWorkouts: Bool { didSet { UserDefaults.standard.set(showWorkouts, forKey: "showWorkouts") } }
+    @Published var useKilojoules: Bool { didSet { UserDefaults.standard.set(useKilojoules, forKey: "useKilojoules") } }
+    @Published var appLanguage: String { didSet { UserDefaults.standard.set(appLanguage, forKey: "appLanguage") } }
+    @Published var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "appearance") } }
+    @Published var useMiles: Bool { didSet { UserDefaults.standard.set(useMiles, forKey: "useMiles") } }
+    @Published var moveGoalKcal: Int { didSet { UserDefaults.standard.set(moveGoalKcal, forKey: "moveGoalKcal") } }
+    @Published var bedtimeReminder: Bool { didSet { UserDefaults.standard.set(bedtimeReminder, forKey: "bedtimeReminder") } }
+    @Published var bedtimeHour: Int { didSet { UserDefaults.standard.set(bedtimeHour, forKey: "bedtimeHour") } }
+    @Published var bedtimeMinute: Int { didSet { UserDefaults.standard.set(bedtimeMinute, forKey: "bedtimeMinute") } }
+    @Published var weeklyStepGoal: Int { didSet { UserDefaults.standard.set(weeklyStepGoal, forKey: "weeklyStepGoal") } }
+
+    init() {
+        let d = UserDefaults.standard
+        stepGoal = d.object(forKey: "stepGoal") as? Int ?? 10000
+        sleepGoalHours = d.object(forKey: "sleepGoalHours") as? Double ?? 8
+        showSleep = d.object(forKey: "showSleep") as? Bool ?? true
+        showActivity = d.object(forKey: "showActivity") as? Bool ?? true
+        showWorkouts = d.object(forKey: "showWorkouts") as? Bool ?? true
+        useKilojoules = d.object(forKey: "useKilojoules") as? Bool ?? false
+        appLanguage = d.string(forKey: "appLanguage") ?? "ar"
+        appearance = d.string(forKey: "appearance") ?? "dark"
+        useMiles = d.object(forKey: "useMiles") as? Bool ?? false
+        moveGoalKcal = d.object(forKey: "moveGoalKcal") as? Int ?? 500
+        bedtimeReminder = d.object(forKey: "bedtimeReminder") as? Bool ?? false
+        bedtimeHour = d.object(forKey: "bedtimeHour") as? Int ?? 23
+        bedtimeMinute = d.object(forKey: "bedtimeMinute") as? Int ?? 0
+        weeklyStepGoal = d.object(forKey: "weeklyStepGoal") as? Int ?? 70000
+    }
 
     func distance(_ meters: Double) -> String {
         if useMiles { return String(format: tr("%.2f ميل", "%.2f mi"), meters / 1609.34) }
@@ -28,7 +48,6 @@ struct AppSettings {
         return tr("المدة \(Format.duration(w.duration)) • المسافة \(distance(w.distanceMeters)) • السرعة \(String(format: "%.1f", speed)) \(speedUnit) • الحرق \(energy(w.energyKcal))",
                   "Duration \(Format.duration(w.duration)) • Distance \(distance(w.distanceMeters)) • Speed \(String(format: "%.1f", speed)) \(speedUnit) • Burn \(energy(w.energyKcal))")
     }
-
     func energy(_ kcal: Double) -> String {
         if useKilojoules { return tr("\(Format.number(kcal * 4.184)) كيلوجول", "\(Format.number(kcal * 4.184)) kJ") }
         return tr("\(Format.number(kcal)) سعرة", "\(Format.number(kcal)) kcal")
@@ -37,7 +56,7 @@ struct AppSettings {
 
 struct ContentView: View {
     @StateObject private var health = HealthKitManager()
-    @State private var settings = AppSettings()
+    @StateObject private var settings = AppSettings()
 
     var body: some View {
         ZStack {
@@ -51,15 +70,19 @@ struct ContentView: View {
                 }
             } else {
                 TabView {
+                    HomeView(health: health, settings: settings)
+                        .tabItem { Label(tr("اليوم", "Today"), systemImage: "sparkles") }
                     if settings.showSleep {
-                        SleepView(health: health, settings: $settings)
+                        SleepView(health: health, settings: settings)
                             .tabItem { Label(tr("النوم", "Sleep"), systemImage: "moon.zzz.fill") }
                     }
                     if settings.showActivity {
-                        ActivityView(health: health, settings: $settings)
+                        ActivityView(health: health, settings: settings)
                             .tabItem { Label(tr("النشاط", "Activity"), systemImage: "figure.walk") }
                     }
-                    SettingsView(settings: $settings, health: health)
+                    HistoryView(health: health, settings: settings)
+                        .tabItem { Label(tr("السجل", "History"), systemImage: "calendar") }
+                    SettingsView(settings: settings, health: health)
                         .tabItem { Label(tr("الإعدادات", "Settings"), systemImage: "gearshape.fill") }
                 }
                 .tint(.cyan)
@@ -117,12 +140,24 @@ struct GlassCard<Content: View>: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26)
-            .stroke(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 28).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 28)
+                    .fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .cyan.opacity(0.10)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                // انعكاس زجاجي علوي
+                Ellipse().fill(LinearGradient(colors: [.white.opacity(0.35), .clear],
+                                              startPoint: .top, endPoint: .bottom))
+                    .frame(height: 70).offset(y: -70).blur(radius: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 28))
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 28)
+            .stroke(LinearGradient(colors: [.white.opacity(0.85), .cyan.opacity(0.35), .white.opacity(0.10)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4))
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+        .shadow(color: .cyan.opacity(0.12), radius: 24, y: 0)
     }
 }
 
@@ -204,14 +239,14 @@ struct PermissionView: View {
             Image(systemName: "moon.stars.fill")
                 .font(.system(size: 72)).foregroundStyle(.yellow)
                 .shadow(color: .yellow.opacity(0.5), radius: 18)
-            Text(tr("نومك وخطواتك", "Sleep & Steps")).font(.system(size: 38, weight: .bold)).foregroundStyle(.primary)
+            Text(tr("لونا ستيبس", "LunaSteps")).font(.system(size: 38, weight: .bold)).foregroundStyle(.primary)
             Text(tr("يقرأ التطبيق بيانات النوم والخطوات والسعرات من تطبيق الصحة وساعة آبل، قراءة فقط، ولا يرسل أي بيانات خارج جهازك.", "The app reads sleep, steps and calories from the Health app and Apple Watch, read-only, and sends nothing off your device."))
                 .font(.body).multilineTextAlignment(.center)
                 .foregroundStyle(.primary.opacity(0.90)).padding(.horizontal)
             if !health.isAvailable {
                 Text(tr("HealthKit غير متاح على هذا الجهاز.", "HealthKit is not available on this device.")).foregroundStyle(.orange).bold()
             } else if health.authorizationDenied {
-                Text(tr("لم يتم منح الصلاحية. فعّلها من الإعدادات ← الخصوصية والأمان ← الصحة ← نومك وخطواتك، وفعّل كل الخيارات.", "Permission was not granted. Enable it in Settings → Privacy & Security → Health → Sleep & Steps, and turn on all options."))
+                Text(tr("لم يتم منح الصلاحية. فعّلها من الإعدادات ← الخصوصية والأمان ← الصحة ← لونا ستيبس، وفعّل كل الخيارات.", "Permission was not granted. Enable it in Settings → Privacy & Security → Health → LunaSteps, and turn on all options."))
                     .multilineTextAlignment(.center).foregroundStyle(.orange).padding(.horizontal)
             }
             Button {
@@ -243,7 +278,7 @@ struct EmptyState: View {
 // MARK: - النوم
 struct SleepView: View {
     @ObservedObject var health: HealthKitManager
-    @Binding var settings: AppSettings
+    @ObservedObject var settings: AppSettings
 
     var body: some View {
         ScrollView {
@@ -400,7 +435,7 @@ func percent(_ fraction: Double) -> String {
 // MARK: - النشاط
 struct ActivityView: View {
     @ObservedObject var health: HealthKitManager
-    @Binding var settings: AppSettings
+    @ObservedObject var settings: AppSettings
 
     var body: some View {
         ScrollView {
@@ -563,7 +598,7 @@ struct ActivityView: View {
 
 // MARK: - الإعدادات
 struct SettingsView: View {
-    @Binding var settings: AppSettings
+    @ObservedObject var settings: AppSettings
     @ObservedObject var health: HealthKitManager
     @Environment(\.openURL) private var openURL
 
@@ -597,6 +632,16 @@ struct SettingsView: View {
                         }
                     }
                     .tint(.red)
+                }
+                GlassCard(title: tr("الهدف الأسبوعي", "Weekly goal"), icon: "calendar.badge.checkmark",
+                          footnote: tr("هدف خطوات الأسبوع يظهر في تبويب اليوم والسجل.", "The weekly step goal appears in Today and History.")) {
+                    Stepper(value: $settings.weeklyStepGoal, in: 10000...200000, step: 5000) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("هدف خطوات الأسبوع", "Weekly step goal")).foregroundStyle(.primary)
+                            Text(tr("\(Format.number(Double(settings.weeklyStepGoal))) خطوة", "\(Format.number(Double(settings.weeklyStepGoal))) steps"))
+                                .font(.title3.bold()).foregroundStyle(.green)
+                        }
+                    }.tint(.green)
                 }
                 GlassCard(title: tr("الأقسام الظاهرة", "Visible sections"), icon: "rectangle.3.group.fill",
                           footnote: tr("أخفِ أي قسم ما تحتاجه، ويبقى تبويب الإعدادات ظاهرًا دائمًا.", "Hide any section you do not need. Settings always stays visible.")) {
@@ -663,6 +708,15 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(.pink).controlSize(.large)
                     Button {
+                        Task { await health.requestAllPermissions() }
+                    } label: {
+                        Label(tr("إعادة طلب كل صلاحيات الصحة (النوم والخطوات والكل)", "Re-request all health permissions (sleep, steps & all)"), systemImage: "heart.text.square.fill")
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
+                    Text(tr("إذا سبق منح بعض الصلاحيات فلن تظهر من جديد في الشاشة، وتقدر تعدّلها من إعدادات الصحة. تأكد أن النوم والخطوات مفعّلة.", "Previously granted permissions will not reappear in the sheet; edit them in Health settings. Make sure Sleep and Steps are on."))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                    Button {
                         Task { await health.refresh() }
                     } label: {
                         Label(tr("تحديث البيانات الآن", "Refresh data now"), systemImage: "arrow.clockwise")
@@ -670,7 +724,15 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered).tint(.primary).controlSize(.large)
                 }
-                Text(tr("نومك وخطواتك • الإصدار ١.٠.١\nالبيانات تُقرأ من تطبيق الصحة على جهازك فقط.", "Sleep & Steps • Version 1.0.1\nData is read from the Health app on your device only."))
+                VStack(spacing: 6) {
+                    Text(tr("لونا ستيبس • الإصدار ١.١.٠", "LunaSteps • Version 1.1.0"))
+                        .font(.headline).foregroundStyle(.primary)
+                    Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
+                        .font(.subheadline.bold()).foregroundStyle(.cyan)
+                    Text(tr("البيانات تُقرأ من تطبيق الصحة على جهازك فقط.", "Data is read from the Health app on your device only."))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.65))
+                }
+                .multilineTextAlignment(.center)
                     .font(.footnote).multilineTextAlignment(.center)
                     .foregroundStyle(.primary.opacity(0.65))
             }
@@ -697,5 +759,199 @@ enum BedtimeReminder {
             let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
             center.add(UNNotificationRequest(identifier: "bedtime", content: content, trigger: trigger))
         }
+    }
+}
+
+// MARK: - اليوم: استشفاء وإجهاد وتحديات ومشاركة
+struct HomeView: View {
+    @ObservedObject var health: HealthKitManager
+    @ObservedObject var settings: AppSettings
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                header(tr("لونا ستيبس", "LunaSteps"), "moon.stars.fill")
+                let sleepScore = health.lastNight.map { Insights.sleepScore($0, goalHours: settings.sleepGoalHours) }
+                let recovery = RecoveryLogic.recoveryScore(sleepScore: sleepScore, hrv: health.hrvSDNN, restingHR: health.restingHeartRate)
+                let strain = RecoveryLogic.strainScore(activeKcal: health.activeEnergyToday,
+                                                       exerciseMinutes: health.exerciseMinutesToday,
+                                                       steps: health.stepsToday)
+                GlassCard(title: tr("استشفاؤك وجاهزيتك", "Recovery & readiness"), icon: "battery.100percent",
+                          footnote: tr("تقدير من نومك وتقلب النبض ونبض الراحة مقارنة بخط أساس تقريبي، ليس تشخيصًا طبيًا.", "Estimated from sleep, HRV and resting heart rate vs an approximate baseline. Not a diagnosis.")) {
+                    if let recovery {
+                        ScoreRing(score: recovery)
+                        Text(RecoveryLogic.recoveryLabel(recovery)).font(.title2.bold())
+                            .foregroundStyle(.primary).frame(maxWidth: .infinity)
+                    } else {
+                        EmptyState(message: tr("لا توجد بيانات نوم أو نبض كافية لحساب الاستشفاء بعد.", "Not enough sleep or heart data to compute recovery yet."))
+                    }
+                    HStack(spacing: 14) {
+                        BigStat(label: tr("درجة النوم", "Sleep score"), value: sleepScore.map { "\($0)" } ?? "—", color: .indigo)
+                        BigStat(label: tr("إجهاد اليوم", "Today's strain"),
+                                value: String(format: "%.1f", strain) + " • " + RecoveryLogic.strainLabel(strain), color: .orange)
+                    }
+                    ProgressBar(fraction: strain / 21, color: .orange)
+                    Text(tr("الإجهاد من ٢١، من سعراتك النشطة ودقائق تمرينك وخطواتك. وازن إجهادك مع استشفائك.", "Strain out of 21, from active calories, exercise minutes and steps. Balance strain with recovery."))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                }
+                GlassCard(title: tr("مناطق النبض اليوم", "Heart-rate zones today"), icon: "heart.fill",
+                          footnote: tr("دقائق قضيتها في كل منطقة نبض اليوم من قراءات الساعة، حدود تقريبية.", "Minutes in each heart-rate zone today from watch readings. Approximate bounds.")) {
+                    let names = [tr("راحة <١٠٠", "Rest <100"), tr("خفيف ١٠٠–١١٩", "Light 100–119"),
+                                 tr("متوسط ١٢٠–١٣٩", "Moderate 120–139"), tr("عالٍ ١٤٠–١٥٩", "High 140–159"),
+                                 tr("أقصى ١٦٠+", "Peak 160+")]
+                    let colors: [Color] = [.blue, .green, .yellow, .orange, .red]
+                    ForEach(0..<5, id: \.self) { i in
+                        VStack(spacing: 5) {
+                            HStack {
+                                Circle().fill(colors[i]).frame(width: 11, height: 11)
+                                Text(names[i]).foregroundStyle(.primary).font(.headline)
+                                Spacer()
+                                Text(tr("\(Int(health.heartRateZonesMinutes[i].rounded())) د", "\(Int(health.heartRateZonesMinutes[i].rounded())) min"))
+                                    .foregroundStyle(.primary).font(.headline)
+                            }
+                            ProgressBar(fraction: health.heartRateZonesMinutes[i] / max(1, health.heartRateZonesMinutes.max() ?? 1),
+                                        color: colors[i])
+                        }
+                    }
+                    HStack(spacing: 14) {
+                        BigStat(label: tr("متوسط النبض", "Average HR"),
+                                value: health.avgHeartRateToday.map { "\(Int($0.rounded())) " + tr("ن/د", "bpm") } ?? "—", color: .pink)
+                        BigStat(label: tr("أعلى نبض", "Max HR"),
+                                value: health.maxHeartRateToday.map { "\(Int($0.rounded())) " + tr("ن/د", "bpm") } ?? "—", color: .red)
+                    }
+                }
+                GlassCard(title: tr("تحديات وأهداف الأسبوع", "Challenges & weekly goals"), icon: "trophy.fill") {
+                    let weekSteps = health.weeklySteps.reduce(0) { $0 + $1.value }
+                    BigStat(label: tr("خطوات الأسبوع", "Weekly steps"),
+                            value: "\(Format.number(weekSteps)) / \(Format.number(Double(settings.weeklyStepGoal)))", color: .green)
+                    ProgressBar(fraction: weekSteps / Double(max(1, settings.weeklyStepGoal)), color: .green)
+                    let streak = Insights.stepStreak(days: health.monthlySteps, goal: settings.stepGoal)
+                    let sleepStreak = health.allNights.reversed().prefix { $0.totalAsleep >= settings.sleepGoalHours * 3600 }.count
+                    HStack(spacing: 14) {
+                        BigStat(label: tr("سلسلة هدف الخطوات", "Step-goal streak"), value: tr("\(streak) يوم 🔥", "\(streak) days 🔥"), color: .orange)
+                        BigStat(label: tr("سلسلة هدف النوم", "Sleep-goal streak"), value: tr("\(sleepStreak) ليلة 🌙", "\(sleepStreak) nights 🌙"), color: .indigo)
+                    }
+                    if let best = health.monthlySteps.max(by: { $0.value < $1.value }), best.value > 0 {
+                        Text(tr("أفضل يوم خطوات آخر شهر: \(Format.number(best.value)) خطوة يوم \(best.date.formatted(date: .abbreviated, time: .omitted)) 🏆",
+                                "Best step day last month: \(Format.number(best.value)) steps on \(best.date.formatted(date: .abbreviated, time: .omitted)) 🏆"))
+                            .foregroundStyle(.primary).font(.headline)
+                    }
+                    if let bestNight = health.allNights.max(by: { $0.totalAsleep < $1.totalAsleep }) {
+                        Text(tr("أطول ليلة نوم: \(Format.duration(bestNight.totalAsleep)) ليلة \(bestNight.nightDate.formatted(date: .abbreviated, time: .omitted)) 😴",
+                                "Longest night: \(Format.duration(bestNight.totalAsleep)) on \(bestNight.nightDate.formatted(date: .abbreviated, time: .omitted)) 😴"))
+                            .foregroundStyle(.primary).font(.headline)
+                    }
+                    Text(tr("تمارين هذا الأسبوع: \(health.workoutsWeek.count) تمرين", "Workouts this week: \(health.workoutsWeek.count)"))
+                        .foregroundStyle(.primary).font(.headline)
+                }
+                GlassCard(title: tr("ملخصك للمشاركة", "Share your summary"), icon: "square.and.arrow.up") {
+                    ShareLink(item: summaryText(recovery: recovery, sleepScore: sleepScore, strain: strain)) {
+                        Label(tr("مشاركة ملخص اليوم", "Share today's summary"), systemImage: "square.and.arrow.up")
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
+                }
+            }
+            .padding(18)
+        }
+        .scrollContentBackground(.hidden)
+        .refreshable { await health.refresh() }
+    }
+    private func summaryText(recovery: Int?, sleepScore: Int?, strain: Double) -> String {
+        tr("""
+        🌙 لونا ستيبس — ملخص اليوم
+        الاستشفاء: \(recovery.map(String.init) ?? "—")/١٠٠ • درجة النوم: \(sleepScore.map(String.init) ?? "—")/١٠٠
+        الخطوات: \(Format.number(health.stepsToday)) • الإجهاد: \(String(format: "%.1f", strain))/٢١
+        السعرات النشطة: \(settings.energy(health.activeEnergyToday))
+        تم تصميمه وتطويره من قبل XPLZ
+        """, """
+        🌙 LunaSteps — Today's summary
+        Recovery: \(recovery.map(String.init) ?? "—")/100 • Sleep score: \(sleepScore.map(String.init) ?? "—")/100
+        Steps: \(Format.number(health.stepsToday)) • Strain: \(String(format: "%.1f", strain))/21
+        Active calories: \(settings.energy(health.activeEnergyToday))
+        Designed & developed by XPLZ
+        """)
+    }
+}
+
+// MARK: - السجل: تقويم شهري وتصفح أيام سابقة
+struct HistoryView: View {
+    @ObservedObject var health: HealthKitManager
+    @ObservedObject var settings: AppSettings
+    @State private var selectedNight: SleepNightSummary? = nil
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                header(tr("سجل آخر شهر", "Last month"), "calendar")
+                GlassCard(title: tr("تقويم النوم", "Sleep calendar"), icon: "moon.fill",
+                          footnote: tr("كل مربع ليلة، وكل ما زاد اللون كان نومك أطول. اضغط ليلة لعرض تفاصيلها.", "Each square is a night; stronger color means longer sleep. Tap a night for details.")) {
+                    if health.allNights.isEmpty {
+                        EmptyState(message: tr("لا توجد ليالٍ مسجلة بعد.", "No recorded nights yet."))
+                    } else {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
+                            ForEach(health.allNights.suffix(35), id: \.nightDate) { night in
+                                Button { selectedNight = night } label: {
+                                    VStack(spacing: 2) {
+                                        Text("\(Calendar.current.component(.day, from: night.nightDate))")
+                                            .font(.caption.bold())
+                                        Text(String(format: "%.1f", night.totalAsleep / 3600))
+                                            .font(.caption2)
+                                    }
+                                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                                    .background(Color.indigo.opacity(0.15 + 0.75 * min(1, night.totalAsleep / (settings.sleepGoalHours * 3600))),
+                                                in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35), lineWidth: 0.8))
+                                    .foregroundStyle(.white)
+                                }
+                            }
+                        }
+                        if let n = selectedNight {
+                            Divider()
+                            Text(tr("ليلة \(n.nightDate.formatted(date: .abbreviated, time: .omitted)): نوم \(Format.duration(n.totalAsleep))، كفاءة \(percent(n.efficiency))، عميق \(Format.duration(n.deep))، أحلام \(Format.duration(n.rem))، درجة \(Insights.sleepScore(n, goalHours: settings.sleepGoalHours))/١٠٠",
+                                    "Night of \(n.nightDate.formatted(date: .abbreviated, time: .omitted)): \(Format.duration(n.totalAsleep)) sleep, \(percent(n.efficiency)) efficiency, deep \(Format.duration(n.deep)), REM \(Format.duration(n.rem)), score \(Insights.sleepScore(n, goalHours: settings.sleepGoalHours))/100"))
+                                .foregroundStyle(.primary).font(.headline)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                GlassCard(title: tr("تقويم الخطوات", "Steps calendar"), icon: "shoeprints.fill",
+                          footnote: tr("كل مربع يوم وعدد خطواته بالألف، واللون الأقوى خطوات أكثر.", "Each square is a day with steps in thousands; stronger color means more steps.")) {
+                    if health.monthlySteps.isEmpty {
+                        EmptyState(message: tr("لا توجد خطوات مسجلة بعد.", "No recorded steps yet."))
+                    } else {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
+                            ForEach(health.monthlySteps) { day in
+                                VStack(spacing: 2) {
+                                    Text("\(Calendar.current.component(.day, from: day.date))").font(.caption.bold())
+                                    Text(String(format: "%.1fk", day.value / 1000)).font(.caption2)
+                                }
+                                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                                .background(Color.green.opacity(0.12 + 0.78 * min(1, day.value / Double(max(1, settings.stepGoal)))),
+                                            in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35), lineWidth: 0.8))
+                                .foregroundStyle(.white)
+                            }
+                        }
+                        let avg = health.monthlySteps.reduce(0) { $0 + $1.value } / Double(max(1, health.monthlySteps.count))
+                        Text(tr("متوسط خطواتك آخر شهر: \(Format.number(avg)) خطوة يوميًا", "Monthly average: \(Format.number(avg)) steps/day"))
+                            .foregroundStyle(.primary).font(.headline)
+                    }
+                }
+                GlassCard(title: tr("لياليك السابقة", "Previous nights"), icon: "list.bullet") {
+                    ForEach(Array(health.allNights.suffix(14).reversed()), id: \.nightDate) { night in
+                        HStack {
+                            Text(night.nightDate.formatted(date: .abbreviated, time: .omitted))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(Format.duration(night.totalAsleep)) • \(Insights.sleepScore(night, goalHours: settings.sleepGoalHours))/100")
+                                .foregroundStyle(.primary).bold()
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            }
+            .padding(18)
+        }
+        .scrollContentBackground(.hidden)
+        .refreshable { await health.refresh() }
     }
 }

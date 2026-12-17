@@ -186,3 +186,60 @@ enum Insights {
     }
 }
 protocol DayValueLike { var value: Double { get } }
+
+
+// MARK: - استشفاء وإجهاد ومناطق نبض (مستوحاة من Athlytic/Bevel/AutoSleep، حساباتنا)
+enum RecoveryLogic {
+    /// درجة استشفاء ٠...١٠٠ من درجة النوم وHRV ونبض الراحة مقابل خط أساس شخصي تقريبي
+    static func recoveryScore(sleepScore: Int?, hrv: Double?, restingHR: Double?,
+                              hrvBaseline: Double = 50, rhrBaseline: Double = 60) -> Int? {
+        var parts: [(Double, Double)] = []
+        if let sleepScore { parts.append((Double(sleepScore), 0.5)) }
+        if let hrv, hrv > 0 { parts.append((min(100, hrv / hrvBaseline * 70), 0.3)) }
+        if let restingHR, restingHR > 0 { parts.append((max(0, min(100, 130 - restingHR / rhrBaseline * 50)), 0.2)) }
+        guard !parts.isEmpty else { return nil }
+        let w = parts.reduce(0) { $0 + $1.1 }
+        return Int((parts.reduce(0) { $0 + $1.0 * $1.1 } / w).rounded())
+    }
+    static func recoveryLabel(_ score: Int) -> String {
+        switch score {
+        case 85...: return tr("جاهز بقوة 💪", "Primed 💪")
+        case 70..<85: return tr("جاهز", "Ready")
+        case 50..<70: return tr("خفف اليوم", "Take it easier")
+        default: return tr("يوم استشفاء", "Recovery day")
+        }
+    }
+    /// إجهاد اليوم ٠...٢١ من السعرات النشطة ودقائق التمرين والخطوات
+    static func strainScore(activeKcal: Double, exerciseMinutes: Double, steps: Double) -> Double {
+        let raw = activeKcal / 60 + exerciseMinutes / 6 + steps / 4000
+        return min(21, (raw * 10).rounded() / 10)
+    }
+    static func strainLabel(_ strain: Double) -> String {
+        switch strain {
+        case 15...: return tr("عالٍ جدًا", "Very high")
+        case 10..<15: return tr("عالٍ", "High")
+        case 5..<10: return tr("متوسط", "Moderate")
+        default: return tr("خفيف", "Light")
+        }
+    }
+    /// دقائق مناطق النبض من عينات (نبض، دقائق) بحدود تقريبية
+    static func heartRateZones(samples: [(bpm: Double, minutes: Double)]) -> [Double] {
+        var zones = [Double](repeating: 0, count: 5)
+        for s in samples where s.minutes > 0 {
+            let idx: Int
+            switch s.bpm {
+            case ..<100: idx = 0
+            case ..<120: idx = 1
+            case ..<140: idx = 2
+            case ..<160: idx = 3
+            default: idx = 4
+            }
+            zones[idx] += s.minutes
+        }
+        return zones
+    }
+    /// أفضل قيمة وتاريخها
+    static func bestDay<T: DayValueLike>(_ days: [(date: Date, value: Double)]) -> (date: Date, value: Double)? {
+        days.max { $0.value < $1.value }
+    }
+}

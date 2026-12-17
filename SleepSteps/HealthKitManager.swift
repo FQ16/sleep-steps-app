@@ -42,6 +42,13 @@ final class HealthKitManager: ObservableObject {
     @Published var standHoursToday: Double = 0
     @Published var previousWeekSteps: [DayValue] = []
     @Published var previousWeekSleep: [SleepNightSummary] = []
+    @Published var allNights: [SleepNightSummary] = []
+    @Published var monthlySteps: [DayValue] = []
+    @Published var heartRateZonesMinutes: [Double] = [0,0,0,0,0]
+    @Published var maxHeartRateToday: Double? = nil
+    @Published var avgHeartRateToday: Double? = nil
+    @Published var workoutsWeek: [WorkoutInfo] = []
+    @Published var authStatusText: String = ""
 
     private let store = HKHealthStore()
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -52,7 +59,7 @@ final class HealthKitManager: ObservableObject {
             .stepCount, .activeEnergyBurned, .basalEnergyBurned,
             .flightsClimbed, .distanceWalkingRunning, .walkingSpeed, .runningSpeed,
             .restingHeartRate, .heartRateVariabilitySDNN, .oxygenSaturation, .respiratoryRate,
-            .appleExerciseTime, .appleStandTime
+            .appleExerciseTime, .appleStandTime, .heartRate
         ]
         for id in ids {
             if let t = HKObjectType.quantityType(forIdentifier: id) { types.insert(t) }
@@ -85,7 +92,7 @@ final class HealthKitManager: ObservableObject {
     // MARK: النوم — آخر ٨ أيام، مجمّعة بالليالي
     private func loadSleep() async {
         guard let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return }
-        let start = Calendar.current.date(byAdding: .day, value: -15, to: Date()) ?? Date()
+        let start = Calendar.current.date(byAdding: .day, value: -36, to: Date()) ?? Date()
         let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
         let samples: [HKCategorySample] = await withCheckedContinuation { cont in
@@ -112,6 +119,7 @@ final class HealthKitManager: ObservableObject {
             guard segs.contains(where: { $0.stage.isAsleep }) else { return nil }
             return SleepLogic.summarize(segments: segs, inBed: inBedByNight[key] ?? [], nightDate: key)
         }
+        allNights = nights
         weeklySleep = Array(nights.suffix(7))
         previousWeekSleep = Array(nights.dropLast(7).suffix(7))
         lastNight = nights.last
@@ -144,6 +152,10 @@ final class HealthKitManager: ObservableObject {
         if let spo2 = await latestAverage(.oxygenSaturation, unit: .percent()) { bloodOxygen = spo2 * 100 }
         respiratoryRate = await latestAverage(.respiratoryRate, unit: HKUnit.count().unitDivided(by: .minute()))
         workoutsToday = await loadWorkouts(from: todayStart)
+        workoutsWeek = await loadWorkouts(from: weekStart)
+        let monthStart = cal.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
+        monthlySteps = await dailySums(.stepCount, unit: .count(), from: monthStart, days: 30)
+        await loadHeartRateZones(from: todayStart)
 
         let runningDistance = workoutsToday
             .filter { $0.name == tr("ركض", "Running") }
@@ -231,5 +243,32 @@ final class HealthKitManager: ObservableObject {
             return WorkoutInfo(name: name, start: w.startDate, duration: w.duration,
                                distanceMeters: distance, energyKcal: energy)
         }
+    }
+}
+
+
+extension HealthKitManager {
+    /// إعادة طلب كل الصلاحيات صراحة (النوم والخطوات وكل الأنواع)
+    func requestAllPermissions() async {
+        await requestAuthorization()
+    }
+    func loadHeartRateZones(from: Date) async {
+        guard let type = HKObjectType.quantityType(forIdentifier: .heartRate) else { return }
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: Date(), options: .strictStartDate)
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        let samples: [HKQuantitySample] = await withCheckedContinuation { cont in
+            let q = HKSampleQuery(sampleType: type, predicate: predicate,
+                                  limit: HKObjectQueryNoLimit, sortDescriptors: [sort]) { _, r, _ in
+                cont.resume(returning: (r as? [HKQuantitySample]) ?? [])
+            }
+            store.execute(q)
+        }
+        let unit = HKUnit.count().unitDivided(by: .minute())
+        let mapped: [(bpm: Double, minutes: Double)] = samples.map {
+            ($0.quantity.doubleValue(for: unit), max(0.2, $0.endDate.timeIntervalSince($0.startDate) / 60))
+        }
+        heartRateZonesMinutes = RecoveryLogic.heartRateZones(samples: mapped)
+        maxHeartRateToday = mapped.map(\.bpm).max()
+        avgHeartRateToday = mapped.isEmpty ? nil : mapped.reduce(0) { $0 + $1.bpm } / Double(mapped.count)
     }
 }

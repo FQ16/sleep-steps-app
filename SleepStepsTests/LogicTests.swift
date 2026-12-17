@@ -60,4 +60,15 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(StepClassifier.speedKmh(distanceMeters: 5000, duration: 1800), 10, accuracy: 0.001)
         XCTAssertEqual(StepClassifier.speedKmh(distanceMeters: 5000, duration: 0), 0)
     }
+
+    func testRecoveryAndStrain() {
+        XCTAssertEqual(RecoveryLogic.recoveryScore(sleepScore: 100, hrv: 50, restingHR: 60), 87)
+        XCTAssertNil(RecoveryLogic.recoveryScore(sleepScore: nil, hrv: nil, restingHR: nil))
+        XCTAssertEqual(RecoveryLogic.strainScore(activeKcal: 600, exerciseMinutes: 60, steps: 8000), 21)
+        XCTAssertEqual(RecoveryLogic.strainScore(activeKcal: 0, exerciseMinutes: 0, steps: 0), 0)
+    }
+    func testHeartRateZones() {
+        let zones = RecoveryLogic.heartRateZones(samples: [(80, 10), (110, 5), (130, 3), (150, 2), (170, 1)])
+        XCTAssertEqual(zones, [10, 5, 3, 2, 1])
+    }
 }
