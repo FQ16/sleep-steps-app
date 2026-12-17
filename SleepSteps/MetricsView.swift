@@ -53,13 +53,14 @@ struct AnalysisCard: View {
 // MARK: - شبكة مقاييس قسم كامل
 struct MetricGridCard: View {
     @ObservedObject var health: HealthKitManager
+    @ObservedObject var settings: AppSettings
     let section: MetricSection
     @State private var selected: MetricDef? = nil
 
     var body: some View {
         GlassCard(title: section.title, icon: sectionIcon,
-                  footnote: tr("اضغط أي مقياس لعرض متوسط الأسبوع والاتجاه وأفضل قيمة ورسم آخر ١٤ يومًا. الشرطة تعني لا بيانات أو الصلاحية غير مفعّلة.",
-                               "Tap any metric for weekly average, trend, best value and a 14-day chart. A dash means no data or permission is off.")) {
+                  footnote: tr("اضغط أي مقياس لعرض تحليلاته كاملة: متوسطات ٧ و١٤ و٣٠ يومًا واتجاهات وأفضل وأدنى قيمة وتوقع الغد ورسم ٣٠ يومًا. الشرطة تعني لا بيانات أو الصلاحية غير مفعّلة.",
+                               "Tap any metric for full analytics: 7, 14 and 30-day averages, trends, best and lowest, tomorrow forecast and a 30-day chart. A dash means no data or permission is off.")) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                       spacing: 12) {
                 ForEach(MetricCatalog.defs(in: section)) { def in
@@ -71,7 +72,8 @@ struct MetricGridCard: View {
             }
         }
         .sheet(item: $selected) { def in
-            MetricDetailView(def: def, data: health.metricData[def.id] ?? MetricData())
+            MetricDetailView(def: def, data: health.metricData[def.id] ?? MetricData(),
+                             chartDays: settings.chartDays)
                 .presentationDetents([.medium, .large])
         }
     }
@@ -130,6 +132,7 @@ struct MetricGridCard: View {
 struct MetricDetailView: View {
     let def: MetricDef
     let data: MetricData
+    var chartDays: Int = 30
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -152,41 +155,56 @@ struct MetricDetailView: View {
                             .font(.system(size: 46, weight: .bold, design: .rounded))
                             .foregroundStyle(metricColor(def))
                             .minimumScaleFactor(0.5).lineLimit(1)
+                        StatRow(label: tr("قيمة أمس", "Yesterday"), value: def.format(data.yesterday),
+                                color: metricColor(def))
                         if !data.hasData {
-                            EmptyState(message: tr("لا توجد بيانات لهذا المقياس بعد. تأكد أن الصلاحية مفعّلة وأن ساعتك تسجله، وبعض المقاييس تحتاج إدخالًا يدويًا في تطبيق الصحة.",
-                                                   "No data for this metric yet. Check the permission is on and your watch records it; some metrics need manual entry in the Health app."))
+                            EmptyState(message: tr("لا توجد بيانات لهذا المقياس بعد. تأكد أن الصلاحية مفعّلة وأن ساعتك تسجله وتلبسها بإحكام.",
+                                                   "No data for this metric yet. Check the permission is on, your watch records it, and wear it snugly."))
                         }
                     }
                     if data.hasData {
-                        GlassCard(title: tr("آخر ١٤ يومًا", "Last 14 days"), icon: "chart.line.uptrend.xyaxis") {
-                            Chart(data.series.filter { $0.value != 0 }) { day in
+                        GlassCard(title: tr("تحليلات آخر ٣٠ يومًا", "Last 30 days analytics"),
+                                  icon: "chart.line.uptrend.xyaxis",
+                                  footnote: tr("توقع الغد تقدير من اتجاه آخر شهر، ليس وعدًا ولا تشخيصًا.",
+                                               "Tomorrow forecast is an estimate from the monthly trend, not a promise or diagnosis.")) {
+                            Chart(Array(data.series.suffix(chartDays)).filter { $0.value != 0 }) { day in
                                 BarMark(x: .value(tr("اليوم", "Day"), day.date, unit: .day),
                                         y: .value(def.title, day.value))
                                 .foregroundStyle(metricColor(def).gradient).cornerRadius(5)
                             }
                             .frame(height: 190)
-                            HStack(spacing: 14) {
-                                BigStat(label: tr("متوسط الأسبوع", "Weekly average"),
-                                        value: def.format(data.weekAverage), color: metricColor(def))
-                                BigStat(label: tr("الأسبوع الماضي", "Last week"),
-                                        value: def.format(data.previousWeekAverage))
+                            StatRow(label: tr("متوسط ٧ أيام", "7-day average"),
+                                    value: def.format(data.average(days: 7)), color: metricColor(def))
+                            StatRow(label: tr("متوسط ١٤ يومًا", "14-day average"),
+                                    value: def.format(data.average(days: 14)), color: metricColor(def))
+                            StatRow(label: tr("متوسط ٣٠ يومًا", "30-day average"),
+                                    value: def.format(data.average(days: 30)), color: metricColor(def))
+                            if def.kind == .sum {
+                                StatRow(label: tr("مجموع الأسبوع", "Weekly total"),
+                                        value: def.format(data.total(days: 7)), color: .green)
+                                StatRow(label: tr("مجموع الشهر", "Monthly total"),
+                                        value: def.format(data.total(days: 30)), color: .green)
                             }
-                            HStack(spacing: 14) {
-                                BigStat(label: tr("أفضل قيمة", "Best value"),
-                                        value: def.format(data.best?.value), color: .green)
-                                BigStat(label: tr("أدنى قيمة", "Lowest value"),
-                                        value: def.format(data.lowest?.value), color: .orange)
-                            }
-                            if let trend = data.trendPercent {
-                                Text(tr("الاتجاه: \(trend >= 0 ? "+" : "")\(Int(trend.rounded()))٪ مقارنة بالأسبوع الماضي",
-                                        "Trend: \(trend >= 0 ? "+" : "")\(Int(trend.rounded()))% vs last week"))
-                                    .font(.headline).foregroundStyle(.primary)
-                            }
-                            if let best = data.best {
-                                Text(tr("أفضل قيمة كانت يوم \(best.date.formatted(date: .abbreviated, time: .omitted))",
-                                        "Best value was on \(best.date.formatted(date: .abbreviated, time: .omitted))"))
-                                    .font(.subheadline).foregroundStyle(.primary.opacity(0.80))
-                            }
+                            StatRow(label: tr("اتجاه الأسبوع", "Weekly trend"),
+                                    value: trendText(data.trendPercent), color: .cyan)
+                            StatRow(label: tr("اتجاه ١٤ يومًا", "14-day trend"),
+                                    value: trendText(data.trend14Percent), color: .cyan)
+                            StatRow(label: tr("أفضل قيمة", "Best value"),
+                                    value: data.best.map { "\(def.format($0.value)) • \($0.date.formatted(date: .abbreviated, time: .omitted))" } ?? "—",
+                                    color: .green)
+                            StatRow(label: tr("أدنى قيمة", "Lowest value"),
+                                    value: data.lowest.map { "\(def.format($0.value)) • \($0.date.formatted(date: .abbreviated, time: .omitted))" } ?? "—",
+                                    color: .orange)
+                            StatRow(label: tr("مدى الشهر", "Monthly range"),
+                                    value: def.format(data.range30), color: .purple)
+                            StatRow(label: tr("درجة ثبات القيم", "Value consistency"),
+                                    value: data.consistencyScore.map { "\($0)/100" } ?? "—", color: .teal)
+                            StatRow(label: tr("أيام التسجيل", "Recorded days"),
+                                    value: tr("\(data.daysRecorded) من ٣٠", "\(data.daysRecorded) of 30"), color: .blue)
+                            StatRow(label: tr("مرتبة اليوم بالشهر", "Today percentile"),
+                                    value: data.todayPercentile.map { "\($0)٪" } ?? "—", color: .pink)
+                            StatRow(label: tr("توقع الغد التقديري", "Estimated tomorrow"),
+                                    value: def.format(data.forecastTomorrow), color: .yellow)
                         }
                     }
                 }
@@ -221,8 +239,9 @@ struct HeartView: View {
                                 restingHR: health.restingHeartRate, hrv: health.hrvSDNN,
                                 spo2: health.bloodOxygen, avgHR: health.avgHeartRateToday,
                                 maxHR: health.maxHeartRateToday))
-                MetricGridCard(health: health, section: .heart)
-                MetricGridCard(health: health, section: .breathing)
+                HeartAnalyticsCard(health: health)
+                MetricGridCard(health: health, settings: settings, section: .heart)
+                MetricGridCard(health: health, settings: settings, section: .breathing)
                 AnalysisCard(title: tr("تحليل تنفسك", "Breathing analysis"), icon: "wind",
                              result: BodyAnalyzer.analyzeBreathing(
                                 respiratory: health.respiratoryRate, spo2: health.bloodOxygen,
@@ -243,18 +262,25 @@ struct BodyView: View {
         ScrollView {
             VStack(spacing: 18) {
                 header(tr("جسمك", "Your body"), "person.fill")
-                GlassCard(title: tr("كل ما تقراه ساعتك عن جسمك", "Everything your watch reads about your body"),
+                GlassCard(title: tr("كل ما تسجله ساعتك عن جسمك", "Everything your watch records about your body"),
                           icon: "applewatch",
-                          footnote: tr("بعض المقاييس تسجلها الساعة تلقائيًا، وبعضها يظهر إذا أدخلته أو ربطته في تطبيق الصحة مثل الوزن وضغط الدم والماء.",
-                                       "Some metrics are recorded automatically by the watch; others appear if entered or connected in the Health app, like weight, blood pressure and water.")) {
+                          footnote: tr("كل المقاييس هنا تسجلها ساعة آبل أو الآيفون تلقائيًا فقط، بدون إدخال يدوي وبدون أجهزة خارجية.",
+                                       "Every metric here is recorded automatically by Apple Watch or iPhone only, with no manual entry and no external devices.")) {
                     let withData = MetricCatalog.all.filter { (health.metricData[$0.id]?.hasData ?? false) }.count
                     BigStat(label: tr("مقاييس عندك بياناتها", "Metrics with your data"),
                             value: tr("\(withData) من \(MetricCatalog.all.count)", "\(withData) of \(MetricCatalog.all.count)"),
                             color: .purple)
                     ProgressBar(fraction: Double(withData) / Double(max(1, MetricCatalog.all.count)), color: .purple)
+                    ForEach(MetricSection.allCases, id: \.rawValue) { section in
+                        let defs = MetricCatalog.defs(in: section)
+                        let count = defs.filter { health.metricData[$0.id]?.hasData ?? false }.count
+                        StatRow(label: tr("اكتمال قسم \(section.title)", "\(section.title) completeness"),
+                                value: tr("\(count) من \(defs.count)", "\(count) of \(defs.count)"),
+                                color: .purple)
+                    }
                 }
-                MetricGridCard(health: health, section: .body)
-                MetricGridCard(health: health, section: .activity)
+                MetricGridCard(health: health, settings: settings, section: .body)
+                MetricGridCard(health: health, settings: settings, section: .activity)
             }
             .padding(18)
         }
@@ -293,7 +319,7 @@ struct FeaturesView: View {
                         }
                     }
                     VStack(spacing: 6) {
-                        Text(tr("قمر • الإصدار ٢.٠.٠", "Qamar • Version 2.0.0"))
+                        Text(tr("قمر • الإصدار ٣.٠.٠", "Qamar • Version 3.0.0"))
                             .font(.headline).foregroundStyle(.primary)
                         Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                             .font(.subheadline.bold()).foregroundStyle(.cyan)

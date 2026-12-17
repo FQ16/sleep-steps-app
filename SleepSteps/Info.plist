@@ -5,7 +5,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Qamar</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>يقرأ التطبيق بيانات النوم والخطوات والسعرات من تطبيق الصحة لعرضها لك، قراءة فقط ودون إرسالها لأي جهة.</string>
+	<string>يقرأ التطبيق بيانات تسجلها ساعة آبل والآيفون تلقائيًا من تطبيق الصحة: النوم ومراحله، النبض وتقلبه، الأكسجين والتنفس وحرارة المعصم، الخطوات والمسافات والطوابق والسعرات والوقوف والتمارين وسرعات المشي والركض والضوضاء وضوء النهار، قراءة فقط ودون إرسالها لأي جهة.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>لا يكتب التطبيق أي بيانات في تطبيق الصحة.</string>
 	<key>CFBundleExecutable</key>

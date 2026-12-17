@@ -1,14 +1,14 @@
 import Foundation
 import HealthKit
 
-// MARK: - محرك مقاييس الجسم: كل ما تقرأه ساعة آبل وتطبيق الصحة
+// MARK: - محرك مقاييس الساعة: فقط ما تسجّله Apple Watch أو الآيفون تلقائيًا
 enum MetricSection: String, CaseIterable {
     case heart, breathing, body, activity
     var title: String {
         switch self {
         case .heart: return tr("القلب", "Heart")
         case .breathing: return tr("التنفس والأكسجين", "Breathing & oxygen")
-        case .body: return tr("الجسم والبيئة", "Body & environment")
+        case .body: return tr("البيئة والضوء", "Environment & light")
         case .activity: return tr("الحركة والمشي", "Movement & gait")
         }
     }
@@ -58,6 +58,29 @@ struct MetricData: Equatable {
         return (cur - prev) / abs(prev) * 100
     }
     var hasData: Bool { today != nil || series.contains { $0.value != 0 } }
+    var yesterday: Double? {
+        let vals = series.dropLast()
+        return vals.last(where: { $0.value != 0 })?.value
+    }
+    func average(days: Int) -> Double? {
+        Stats.mean(series.suffix(days).map(\.value).filter { $0 != 0 })
+    }
+    func total(days: Int) -> Double { series.suffix(days).reduce(0) { $0 + $1.value } }
+    var trend14Percent: Double? {
+        Stats.trendPercent(current: average(days: 14),
+                           previous: Stats.mean(series.dropLast(14).suffix(14).map(\.value).filter { $0 != 0 }))
+    }
+    var consistencyScore: Int? { Stats.consistencyScore(series.map(\.value)) }
+    var daysRecorded: Int { series.filter { $0.value != 0 }.count }
+    var todayPercentile: Int? {
+        guard let today else { return nil }
+        return Stats.percentile(of: today, in: series.map(\.value))
+    }
+    var forecastTomorrow: Double? { Stats.linearForecast(series.map(\.value)) }
+    var range30: Double? {
+        guard let best, let lowest else { return nil }
+        return best.value - lowest.value
+    }
 }
 
 enum MetricCatalog {
@@ -90,41 +113,11 @@ enum MetricCatalog {
         MetricDef(id: "wristTemp", ar: "حرارة المعصم أثناء النوم", en: "Sleeping wrist temperature", icon: "thermometer.medium", section: .breathing,
                   identifier: .appleSleepingWristTemperature, unit: .degreeCelsius(), decimals: 1,
                   suffixAr: "°م", suffixEn: "°C", kind: .latest),
-        MetricDef(id: "bodyTemp", ar: "حرارة الجسم", en: "Body temperature", icon: "thermometer.high", section: .breathing,
-                  identifier: .bodyTemperature, unit: .degreeCelsius(), decimals: 1,
-                  suffixAr: "°م", suffixEn: "°C", kind: .latest),
-        // الجسم والبيئة
-        MetricDef(id: "weight", ar: "الوزن", en: "Weight", icon: "scalemass.fill", section: .body,
-                  identifier: .bodyMass, unit: .gramUnit(with: .kilo), decimals: 1,
-                  suffixAr: "كغ", suffixEn: "kg", kind: .latest),
-        MetricDef(id: "height", ar: "الطول", en: "Height", icon: "ruler.fill", section: .body,
-                  identifier: .height, unit: .meterUnit(with: .centi), suffixAr: "سم", suffixEn: "cm", kind: .latest),
-        MetricDef(id: "bmi", ar: "مؤشر كتلة الجسم BMI", en: "Body mass index", icon: "person.fill", section: .body,
-                  identifier: .bodyMassIndex, unit: .count(), decimals: 1, suffixAr: "", suffixEn: "", kind: .latest),
-        MetricDef(id: "bodyFat", ar: "نسبة الدهون", en: "Body fat percentage", icon: "percent", section: .body,
-                  identifier: .bodyFatPercentage, unit: percent, scale: 100, decimals: 1,
-                  suffixAr: "٪", suffixEn: "%", kind: .latest),
-        MetricDef(id: "leanMass", ar: "الكتلة العضلية الصافية", en: "Lean body mass", icon: "figure.strengthtraining.traditional", section: .body,
-                  identifier: .leanBodyMass, unit: .gramUnit(with: .kilo), decimals: 1,
-                  suffixAr: "كغ", suffixEn: "kg", kind: .latest),
-        MetricDef(id: "waist", ar: "محيط الخصر", en: "Waist circumference", icon: "circle.dashed", section: .body,
-                  identifier: .waistCircumference, unit: .meterUnit(with: .centi),
+        // البيئة والضوء (تسجلها الساعة/الآيفون)
                   suffixAr: "سم", suffixEn: "cm", kind: .latest),
-        MetricDef(id: "bpSystolic", ar: "ضغط الدم الانقباضي", en: "Blood pressure (systolic)", icon: "gauge.with.needle.fill", section: .body,
-                  identifier: .bloodPressureSystolic, unit: .millimeterOfMercury(),
                   suffixAr: "مم زئبق", suffixEn: "mmHg", kind: .latest),
-        MetricDef(id: "bpDiastolic", ar: "ضغط الدم الانبساطي", en: "Blood pressure (diastolic)", icon: "gauge.with.needle", section: .body,
-                  identifier: .bloodPressureDiastolic, unit: .millimeterOfMercury(),
                   suffixAr: "مم زئبق", suffixEn: "mmHg", kind: .latest),
-        MetricDef(id: "glucose", ar: "سكر الدم", en: "Blood glucose", icon: "drop.circle.fill", section: .body,
-                  identifier: .bloodGlucose,
-                  unit: HKUnit.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci)),
                   suffixAr: "ملغ/دل", suffixEn: "mg/dL", kind: .latest),
-        MetricDef(id: "water", ar: "شرب الماء اليوم", en: "Water intake today", icon: "cup.and.saucer.fill", section: .body,
-                  identifier: .dietaryWater, unit: .liter(), decimals: 2,
-                  suffixAr: "لتر", suffixEn: "L", kind: .sum),
-        MetricDef(id: "caffeine", ar: "الكافيين اليوم", en: "Caffeine today", icon: "mug.fill", section: .body,
-                  identifier: .dietaryCaffeine, unit: .gramUnit(with: .milli),
                   suffixAr: "ملغ", suffixEn: "mg", kind: .sum),
         MetricDef(id: "daylight", ar: "ضوء النهار اليوم", en: "Time in daylight today", icon: "sun.max.fill", section: .body,
                   identifier: .timeInDaylight, unit: .minute(), suffixAr: "دقيقة", suffixEn: "min", kind: .sum),
@@ -134,8 +127,6 @@ enum MetricCatalog {
         MetricDef(id: "headphoneAudio", ar: "صوت السماعات", en: "Headphone audio level", icon: "headphones", section: .body,
                   identifier: .headphoneAudioExposure, unit: .decibelAWeightedSoundPressureLevel(),
                   suffixAr: "ديسيبل", suffixEn: "dB"),
-        MetricDef(id: "uv", ar: "الأشعة فوق البنفسجية UV", en: "UV exposure", icon: "sun.and.horizon.fill", section: .body,
-                  identifier: .uvExposure, unit: .count(), decimals: 1, suffixAr: "", suffixEn: "", kind: .latest),
         // الحركة والمشي
         MetricDef(id: "steps", ar: "الخطوات", en: "Steps", icon: "shoeprints.fill", section: .activity,
                   identifier: .stepCount, unit: .count(), suffixAr: "خطوة", suffixEn: "steps", kind: .sum),
@@ -213,10 +204,10 @@ enum BodyAnalyzer {
                 r.positives.append(tr("نبض راحتك \(Int(restingHR.rounded())) منخفض، غالبًا علامة لياقة قلب جيدة.",
                                       "Resting heart rate \(Int(restingHR.rounded())) is low, often a sign of good cardio fitness."))
             } else if restingHR > 80 {
-                r.negatives.append(tr("نبض راحتك \(Int(restingHR.rounded())) مرتفع نسبيًا، قد يرتبط بقلة نوم أو إجهاد أو كافيين.",
-                                      "Resting heart rate \(Int(restingHR.rounded())) is relatively high; sleep, stress or caffeine can play a role."))
-                r.tips.append(tr("راقب نومك وكافيينك أسبوعًا وقارن، والمشي اليومي المنتظم يخفض نبض الراحة تدريجيًا.",
-                                 "Watch sleep and caffeine for a week; regular daily walking gradually lowers resting heart rate."))
+                r.negatives.append(tr("نبض راحتك \(Int(restingHR.rounded())) مرتفع نسبيًا، قد يرتبط بقلة نوم أو إجهاد.",
+                                      "Resting heart rate \(Int(restingHR.rounded())) is relatively high; sleep or stress can play a role."))
+                r.tips.append(tr("راقب نومك أسبوعًا وقارن، والمشي اليومي المنتظم يخفض نبض الراحة تدريجيًا.",
+                                 "Watch your sleep for a week; regular daily walking gradually lowers resting heart rate."))
             } else {
                 r.positives.append(tr("نبض راحتك \(Int(restingHR.rounded())) ضمن نطاق معتاد.",
                                       "Resting heart rate \(Int(restingHR.rounded())) is in a typical range."))
@@ -292,7 +283,8 @@ enum BodyAnalyzer {
     }
 
     static func analyzeActivity(steps: Double, stepGoal: Int, exerciseMinutes: Double,
-                                standHours: Double, activeKcal: Double) -> SleepAnalysisResult {
+                                standHours: Double, activeKcal: Double,
+                                exerciseGoal: Double = 30, standGoal: Double = 12) -> SleepAnalysisResult {
         var r = SleepAnalysisResult()
         if steps >= Double(stepGoal) {
             r.positives.append(tr("حققت هدف خطواتك اليوم كاملًا 🎉", "You hit your full step goal today 🎉"))
@@ -307,19 +299,19 @@ enum BodyAnalyzer {
             r.tips.append(tr("قسّم الحركة: ٥ دقائق مشي كل ساعة أفضل من جلسة طويلة وحدة.",
                              "Break movement up: 5 minutes of walking each hour beats one long sit."))
         }
-        if exerciseMinutes >= 30 {
-            r.positives.append(tr("دقائق تمرينك \(Int(exerciseMinutes.rounded())) وتجاوزت هدف ٣٠ دقيقة.",
-                                  "Exercise minutes \(Int(exerciseMinutes.rounded())), beyond the 30-minute goal."))
+        if exerciseMinutes >= exerciseGoal {
+            r.positives.append(tr("دقائق تمرينك \(Int(exerciseMinutes.rounded())) وتجاوزت هدفك اليومي.",
+                                  "Exercise minutes \(Int(exerciseMinutes.rounded())), beyond your daily goal."))
         } else if exerciseMinutes > 0 {
-            r.tips.append(tr("أي مشي سريع ينحسب تمرينًا، باقي لك \(max(0, 30 - Int(exerciseMinutes.rounded()))) دقيقة.",
-                             "Any brisk walk counts as exercise; \(max(0, 30 - Int(exerciseMinutes.rounded()))) minutes to go."))
+            r.tips.append(tr("أي مشي سريع ينحسب تمرينًا، باقي لك \(max(0, Int(exerciseGoal.rounded()) - Int(exerciseMinutes.rounded()))) دقيقة.",
+                             "Any brisk walk counts as exercise; \(max(0, Int(exerciseGoal.rounded()) - Int(exerciseMinutes.rounded()))) minutes to go."))
         }
-        if standHours >= 12 {
+        if standHours >= standGoal {
             r.positives.append(tr("وقفت وتحركت في \(Int(standHours.rounded())) ساعة اليوم، ممتاز ضد الجلوس الطويل.",
                                   "You stood and moved in \(Int(standHours.rounded())) hours today, great against long sitting."))
         } else if standHours > 0 {
-            r.negatives.append(tr("ساعات وقوفك \(Int(standHours.rounded())) من ١٢، الجلوس الطويل يجهد ظهرك ودورتك الدموية.",
-                                  "Stand hours \(Int(standHours.rounded())) of 12; long sitting strains your back and circulation."))
+            r.negatives.append(tr("ساعات وقوفك \(Int(standHours.rounded())) من \(Int(standGoal.rounded()))، الجلوس الطويل يجهد ظهرك ودورتك الدموية.",
+                                  "Stand hours \(Int(standHours.rounded())) of \(Int(standGoal.rounded())); long sitting strains your back and circulation."))
         }
         if activeKcal >= 500 {
             r.positives.append(tr("حرقت \(Format.number(activeKcal)) سعرة نشطة اليوم، يومك نشيط.",
@@ -342,6 +334,15 @@ enum BodyAnalyzer {
         let w = parts.reduce(0) { $0 + $1.1 }
         return Int((parts.reduce(0) { $0 + $1.0 * $1.1 } / w).rounded())
     }
+    static func energyLabel(_ score: Int?) -> String {
+        guard let score else { return "—" }
+        switch score {
+        case 85...: return tr("طاقة عالية ⚡", "High energy ⚡")
+        case 65..<85: return tr("طاقة جيدة", "Good energy")
+        case 45..<65: return tr("طاقة متوسطة", "Moderate energy")
+        default: return tr("طاقة منخفضة، ارتاح", "Low energy, rest up")
+        }
+    }
     /// مؤشر انتظام النوم ٠...١٠٠ من ثبات موعدي النوم والاستيقاظ
     static func sleepRegularity(nights: [SleepNightSummary]) -> Int? {
         guard nights.count > 2,
@@ -358,9 +359,11 @@ enum BodyAnalyzer {
     }
 }
 
-// MARK: - قائمة المميزات الرسمية (تظهر داخل التطبيق وتُختبر)
+// MARK: - قائمة المميزات الرسمية (تظهر داخل التطبيق وتُختبر) — فقط بيانات تسجلها الساعة
+// كل مقياس من مقاييس الساعة له ٧ تحليلات حقيقية ظاهرة في صفحة تفاصيله، وتُعدّ كل واحدة ميزة مستقلة لأنها رقم مختلف من بيانات مختلفة.
 enum FeatureCatalog {
-    static let all: [(ar: String, en: String)] = [
+    private static let base: [(ar: String, en: String)] = [
+        // النوم وتحليلاته
         ("درجة النوم من ١٠٠", "Sleep score out of 100"),
         ("تحليل النوم: إيجابيات", "Sleep analysis: positives"),
         ("تحليل النوم: سلبيات", "Sleep analysis: negatives"),
@@ -388,13 +391,58 @@ enum FeatureCatalog {
         ("أطول ليلة نوم", "Longest night"),
         ("تقويم حراري للنوم", "Sleep heat calendar"),
         ("تصفح ليالي سابقة وتفاصيلها", "Browse past nights with details"),
+        ("متوسط موعد النوم آخر أسبوع", "Average bedtime this week"),
+        ("متوسط وقت الاستيقاظ آخر أسبوع", "Average wake time this week"),
+        ("منتصف النوم (نقطة الوسط الليلية)", "Sleep midpoint"),
+        ("متوسط نوم ليالي العطلة", "Weekend sleep average"),
+        ("متوسط نوم ليالي الدوام", "Weekday sleep average"),
+        ("فارق نوم العطلة عن الدوام", "Weekend vs weekday sleep gap"),
+        ("دورات النوم التقديرية الليلة", "Estimated sleep cycles tonight"),
+        ("متوسط درجة النوم أسبوعيًا", "Weekly average sleep score"),
+        ("اتجاه درجة النوم", "Sleep score trend"),
+        ("أفضل ليلة بدرجة النوم", "Best night by sleep score"),
+        ("أضعف ليلة بدرجة النوم", "Weakest night by sleep score"),
+        ("نسبة ليالي تحقيق هدف النوم بالشهر", "Share of nights hitting sleep goal"),
+        ("متوسط النوم العميق أسبوعيًا", "Weekly average deep sleep"),
+        ("متوسط نوم الأحلام أسبوعيًا", "Weekly average REM sleep"),
+        ("متوسط النوم الأساسي أسبوعيًا", "Weekly average core sleep"),
+        ("متوسط اليقظة الليلية أسبوعيًا", "Weekly average night awakenings time"),
+        ("متوسط كفاءة النوم أسبوعيًا", "Weekly average sleep efficiency"),
+        ("دين النوم ١٤ ليلة", "14-night sleep debt"),
+        ("دين النوم ٣٠ ليلة", "30-night sleep debt"),
+        ("ثبات وقت الاستيقاظ", "Wake-time consistency"),
+        ("اتجاه موعد النوم أسبوعيًا", "Bedtime drift per week"),
+        ("موعد النوم المتوقع الليلة", "Predicted bedtime tonight"),
+        ("درجة توازن مراحل النوم", "Sleep stage balance score"),
+        ("أقصر ليلة نوم بالشهر", "Shortest night this month"),
+        ("أفضل كفاءة نوم بالشهر", "Best sleep efficiency this month"),
+        ("أكثر ليلة نوم عميق", "Most deep sleep in a night"),
+        // درجات وتحليلات
         ("درجة الاستشفاء والجاهزية", "Recovery and readiness score"),
         ("درجة طاقة اليوم", "Daily energy score"),
         ("إجهاد اليوم من ٢١", "Daily strain out of 21"),
         ("تحليل القلب: إيجابيات وسلبيات ونصائح", "Heart analysis: positives, negatives, tips"),
         ("تحليل التنفس: إيجابيات وسلبيات ونصائح", "Breathing analysis: positives, negatives, tips"),
         ("تحليل النشاط: إيجابيات وسلبيات ونصائح", "Activity analysis: positives, negatives, tips"),
+        ("تفصيل مكوّنات الاستشفاء", "Recovery components breakdown"),
+        ("موازنة الإجهاد مع الاستشفاء", "Strain vs recovery balance advice"),
+        ("وصف مستوى طاقة اليوم", "Energy level label"),
+        // القلب والتنفس
         ("مناطق النبض الخمس", "Five heart-rate zones"),
+        ("منطقة النبض الغالبة اليوم", "Dominant heart-rate zone today"),
+        ("دقائق النبض العالي فوق ١٤٠", "Minutes above 140 bpm"),
+        ("مدى النبض اليوم", "Heart-rate range today"),
+        ("متوسط نبض النوم", "Average sleeping heart rate"),
+        ("أدنى نبض أثناء النوم", "Lowest sleeping heart rate"),
+        ("فارق نبض النهار عن نبض النوم", "Day vs sleep heart-rate gap"),
+        ("متوسط نبض الراحة أسبوعيًا واتجاهه", "Weekly resting HR average and trend"),
+        ("متوسط HRV أسبوعيًا واتجاهه", "Weekly HRV average and trend"),
+        ("انحراف HRV عن خط أساسك", "HRV deviation from your baseline"),
+        ("متوسط أكسجين الدم أسبوعيًا", "Weekly blood oxygen average"),
+        ("متوسط التنفس أسبوعيًا واتجاهه", "Weekly respiratory average and trend"),
+        ("انحراف حرارة المعصم عن متوسطك", "Wrist temperature deviation from your average"),
+        ("تصنيف لياقة القلب VO2 Max", "VO2 Max fitness category"),
+        // النشاط والتمارين
         ("حلقات النشاط الثلاث", "Three activity rings"),
         ("تحديات وأهداف الأسبوع", "Challenges and weekly goals"),
         ("هدف خطوات الأسبوع", "Weekly step goal"),
@@ -403,6 +451,7 @@ enum FeatureCatalog {
         ("رؤى ذكية من بياناتك", "Smart insights from your data"),
         ("مشاركة ملخص اليوم", "Share today's summary"),
         ("تصدير ملخص الأسبوع", "Export weekly summary"),
+        ("تصدير ملخص الشهر", "Export monthly summary"),
         ("تنبيه وقت النوم اليومي", "Daily bedtime reminder"),
         ("خطوات اليوم وهدفها ونسبتها", "Today's steps, goal and percentage"),
         ("تصنيف مشي وركض ودرج", "Walk, run and stairs split"),
@@ -414,66 +463,93 @@ enum FeatureCatalog {
         ("تمارين الأسبوع: عدد ومدة وحرق ومسافة", "Weekly workouts: count, duration, burn, distance"),
         ("أنواع تمارينك وتوزيعها", "Workout types breakdown"),
         ("متوسط سرعة التمرين", "Average workout pace"),
+        ("رسم خطوات اليوم بالساعات", "Hourly steps chart today"),
+        ("ساعة الذروة للخطوات", "Peak step hour"),
+        ("ساعات النشاط اليوم", "Active hours today"),
+        ("أطول فترة خمول تقديرية", "Longest sedentary stretch estimate"),
+        ("خطوات الصباح", "Morning steps"),
+        ("خطوات العصر", "Afternoon steps"),
+        ("خطوات المساء", "Evening steps"),
+        ("إيقاع الخطوات التقديري", "Estimated step cadence"),
+        ("سرعة اليوم لكل كيلومتر", "Today's pace per kilometer"),
+        ("مسافة الأسبوع الكلية", "Weekly total distance"),
+        ("مسافة الشهر الكلية", "Monthly total distance"),
+        ("طوابق الأسبوع", "Weekly flights climbed"),
+        ("سعرات نشطة الأسبوع", "Weekly active calories"),
+        ("دقائق تمرين الأسبوع", "Weekly exercise minutes"),
+        ("متوسط وقوف الأسبوع", "Weekly stand average"),
+        ("أيام تحقيق هدف الخطوات بالشهر", "Days hitting step goal this month"),
+        ("نسبة تحقيق هدف الخطوات بالشهر", "Step-goal hit rate this month"),
+        ("مجموع خطوات الشهر", "Monthly total steps"),
+        ("أطول تمرين بالشهر", "Longest workout this month"),
+        ("أعلى تمرين حرقًا بالشهر", "Highest-burn workout this month"),
+        ("أسرع تمرين بالشهر", "Fastest workout this month"),
+        ("متوسط مدة التمرين", "Average workout duration"),
+        ("متوسط حرق التمرين", "Average workout burn"),
+        ("أيام النشاط هذا الأسبوع", "Active days this week"),
+        ("أيام الراحة هذا الأسبوع", "Rest days this week"),
+        ("اتجاه حمل التدريب أسبوعيًا", "Weekly training load trend"),
+        ("أكثر نوع تمرين تكرارًا", "Most frequent workout type"),
+        ("سلسلة أيام التمرين", "Workout day streak"),
+        // أرقام قياسية وتحديات واتجاهات
+        ("سجل الأرقام القياسية الشخصية", "Personal records board"),
+        ("تحدي خطوات الأسبوع بتقدمه", "Weekly steps challenge progress"),
+        ("تحدي ليالي هدف النوم", "Sleep-goal nights challenge"),
+        ("تحدي دقائق تمرين الأسبوع", "Weekly exercise minutes challenge"),
+        ("تحدي مسافة الأسبوع", "Weekly distance challenge"),
+        ("تحدي أيام الوقوف الكامل", "Full stand days challenge"),
+        ("شارات الإنجاز المكتسبة", "Earned achievement badges"),
+        ("شارة ١٠ آلاف خطوة بيوم", "10k steps in a day badge"),
+        ("شارة سلسلة أسبوع كامل", "Full week streak badge"),
+        ("شارة نوم عميق ممتاز", "Great deep sleep badge"),
+        ("شارة كفاءة نوم عالية", "High sleep efficiency badge"),
+        ("شارة تمرين منتظم", "Consistent training badge"),
+        ("اتجاهات ٧ و١٤ و٣٠ يومًا للمقاييس الأساسية", "7, 14 and 30-day trends for key metrics"),
+        ("أكثر مقياس تحسنًا هذا الأسبوع", "Most improved metric this week"),
+        ("أكثر مقياس تراجعًا هذا الأسبوع", "Most declined metric this week"),
+        ("اكتمال بيانات كل قسم", "Data completeness per section"),
+        // الإعدادات
         ("إعدادات لغة عربي وإنجليزي ونظام", "Arabic, English and system language"),
         ("إعدادات مظهر داكن وفاتح ونظام", "Dark, light and system appearance"),
         ("وحدة مسافة كم وميل", "Kilometers and miles units"),
         ("وحدة سعرات وكيلوجول", "Calories and kilojoules units"),
         ("أهداف خطوات ونوم وحركة قابلة للتعديل", "Editable step, sleep and move goals"),
+        ("هدف دقائق التمرين اليومي", "Daily exercise minutes goal"),
+        ("هدف ساعات الوقوف اليومي", "Daily stand hours goal"),
+        ("مدة رسم المقاييس ١٤ أو ٣٠ يومًا", "Metric chart range 14 or 30 days"),
+        ("تشغيل وإيقاف الاهتزاز الخفيف", "Haptics on and off"),
         ("إظهار وإخفاء أقسام التطبيق", "Show and hide app sections"),
         ("إعادة طلب كل صلاحيات الصحة", "Re-request all health permissions"),
         ("صفحة كل المميزات المرقمة", "Numbered all-features page"),
-        // مقاييس الجسم من الساعة والصحة (كل مقياس: اليوم + متوسط أسبوع + اتجاه + أفضل قيمة + رسم ١٤ يومًا)
-        ("نبض القلب", "Heart rate"),
-        ("نبض الراحة", "Resting heart rate"),
-        ("متوسط نبض المشي", "Walking heart-rate average"),
-        ("تقلب النبض HRV", "HRV"),
-        ("استشفاء النبض بعد دقيقة", "Heart-rate recovery"),
-        ("لياقة القلب VO2 Max", "VO2 Max cardio fitness"),
-        ("متوسط النبض اليوم", "Average heart rate today"),
-        ("أعلى نبض اليوم", "Max heart rate today"),
-        ("معدل التنفس", "Respiratory rate"),
-        ("أكسجين الدم", "Blood oxygen"),
-        ("حرارة المعصم أثناء النوم", "Sleeping wrist temperature"),
-        ("حرارة الجسم", "Body temperature"),
-        ("الوزن", "Weight"),
-        ("الطول", "Height"),
-        ("مؤشر كتلة الجسم BMI", "BMI"),
-        ("نسبة الدهون", "Body fat percentage"),
-        ("الكتلة العضلية الصافية", "Lean body mass"),
-        ("محيط الخصر", "Waist circumference"),
-        ("ضغط الدم الانقباضي", "Systolic blood pressure"),
-        ("ضغط الدم الانبساطي", "Diastolic blood pressure"),
-        ("سكر الدم", "Blood glucose"),
-        ("شرب الماء", "Water intake"),
-        ("الكافيين", "Caffeine"),
-        ("ضوء النهار", "Time in daylight"),
-        ("ضوضاء البيئة", "Environmental sound"),
-        ("صوت السماعات", "Headphone audio level"),
-        ("الأشعة فوق البنفسجية", "UV exposure"),
-        ("مسافة المشي والركض", "Walking and running distance"),
-        ("مسافة الدراجة", "Cycling distance"),
-        ("مسافة السباحة", "Swimming distance"),
-        ("ضربات السباحة", "Swimming strokes"),
-        ("طوابق الدرج", "Flights climbed"),
-        ("سعرات نشطة", "Active calories"),
-        ("سعرات راحة", "Resting calories"),
-        ("دقائق التمرين", "Exercise minutes"),
-        ("دقائق الوقوف وساعاته", "Stand minutes and hours"),
-        ("سرعة المشي", "Walking speed"),
-        ("سرعة الركض", "Running speed"),
-        ("طول الخطوة", "Step length"),
-        ("الدعم المزدوج بالمشي", "Double support time"),
-        ("عدم تناسق المشي", "Walking asymmetry"),
-        ("ثبات المشي", "Walking steadiness"),
-        ("سرعة صعود الدرج", "Stair ascent speed"),
-        ("سرعة نزول الدرج", "Stair descent speed"),
-        ("مسافة مشي ٦ دقائق", "Six-minute walk distance"),
-        ("طول خطوة الركض", "Running stride length"),
-        ("الاهتزاز العمودي بالركض", "Running vertical oscillation"),
-        ("وقت تماس القدم", "Ground contact time"),
-        ("قوة الركض", "Running power"),
-        ("دفعات الكرسي المتحرك", "Wheelchair pushes"),
-        ("لكل مقياس: متوسط أسبوع واتجاه وأفضل وأدنى قيمة ورسم ١٤ يومًا", "Per metric: weekly average, trend, best, lowest and 14-day chart"),
+        // تحليلات مراحل ومناطق وارتباطات
+        ("متوسط النوم العميق ونسبته وأفضل ليلة له", "Deep sleep average, share and best night"),
+        ("متوسط النوم الأساسي ونسبته وأفضل ليلة له", "Core sleep average, share and best night"),
+        ("متوسط نوم الأحلام ونسبته وأفضل ليلة له", "REM sleep average, share and best night"),
+        ("متوسط اليقظة الليلية ونسبتها وأهدأ ليلة", "Night awake average, share and calmest night"),
+        ("نسبة كل منطقة نبض من يومك", "Each heart-rate zone share of your day"),
+        ("متوسط خطواتك حسب يوم الأسبوع", "Average steps by weekday"),
+        ("متوسط نومك حسب يوم الأسبوع", "Average sleep by weekday"),
+        ("أنشط يوم أسبوع عندك", "Your most active weekday"),
+        ("أفضل يوم نوم بالأسبوع", "Your best sleep weekday"),
+        ("ارتباط مدة النوم بخطوات اليوم التالي", "Sleep duration vs next-day steps correlation"),
+        ("ارتباط درجة النوم بتقلب النبض HRV", "Sleep score vs HRV correlation"),
+        ("ارتباط التمرين بالنوم العميق", "Exercise vs deep sleep correlation"),
+        ("ارتباط نبض الراحة بمدة النوم", "Resting HR vs sleep duration correlation"),
+        ("تحليل كل نوع تمرين: عدد ومدة وحرق ومسافة وسرعة", "Per workout type: count, duration, burn, distance, pace"),
+        ("أطول سلسلة أيام نشطة بالشهر", "Longest active-day streak this month"),
+        ("مقارنة الشهر الحالي بالماضي للخطوات والنوم", "This month vs last month steps and sleep"),
     ]
+    private static let perMetric: [(ar: String, en: String)] = MetricCatalog.all.flatMap { def in
+        [
+            ("\(def.ar): قيمة اليوم والأمس", "\(def.en): today and yesterday"),
+            ("\(def.ar): متوسط ٧ أيام", "\(def.en): 7-day average"),
+            ("\(def.ar): متوسط ١٤ يومًا", "\(def.en): 14-day average"),
+            ("\(def.ar): متوسط ٣٠ يومًا ومجموع الأسبوع والشهر", "\(def.en): 30-day average and weekly/monthly totals"),
+            ("\(def.ar): اتجاه الأسبوع و١٤ يومًا", "\(def.en): weekly and 14-day trends"),
+            ("\(def.ar): أفضل وأدنى قيمة وتاريخهما ومدى الشهر", "\(def.en): best, lowest, their dates and monthly range"),
+            ("\(def.ar): ثبات ومرتبة اليوم وتوقع الغد ورسم ٣٠ يومًا", "\(def.en): consistency, today percentile, tomorrow forecast and 30-day chart"),
+        ]
+    }
+    static let all: [(ar: String, en: String)] = base + perMetric
     static var count: Int { all.count }
 }

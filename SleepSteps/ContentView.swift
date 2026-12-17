@@ -21,6 +21,10 @@ final class AppSettings: ObservableObject {
     @Published var weeklyStepGoal: Int { didSet { UserDefaults.standard.set(weeklyStepGoal, forKey: "weeklyStepGoal") } }
     @Published var showHeart: Bool { didSet { UserDefaults.standard.set(showHeart, forKey: "showHeart") } }
     @Published var showBody: Bool { didSet { UserDefaults.standard.set(showBody, forKey: "showBody") } }
+    @Published var exerciseGoalMinutes: Int { didSet { UserDefaults.standard.set(exerciseGoalMinutes, forKey: "exerciseGoalMinutes") } }
+    @Published var standGoalHours: Int { didSet { UserDefaults.standard.set(standGoalHours, forKey: "standGoalHours") } }
+    @Published var chartDays: Int { didSet { UserDefaults.standard.set(chartDays, forKey: "chartDays") } }
+    @Published var hapticsEnabled: Bool { didSet { UserDefaults.standard.set(hapticsEnabled, forKey: "hapticsEnabled") } }
 
     init() {
         let d = UserDefaults.standard
@@ -40,6 +44,10 @@ final class AppSettings: ObservableObject {
         weeklyStepGoal = d.object(forKey: "weeklyStepGoal") as? Int ?? 70000
         showHeart = d.object(forKey: "showHeart") as? Bool ?? true
         showBody = d.object(forKey: "showBody") as? Bool ?? true
+        exerciseGoalMinutes = d.object(forKey: "exerciseGoalMinutes") as? Int ?? 30
+        standGoalHours = d.object(forKey: "standGoalHours") as? Int ?? 12
+        chartDays = d.object(forKey: "chartDays") as? Int ?? 30
+        hapticsEnabled = d.object(forKey: "hapticsEnabled") as? Bool ?? true
     }
 
     func distance(_ meters: Double) -> String {
@@ -63,6 +71,22 @@ struct ContentView: View {
     @StateObject private var settings = AppSettings()
     @State private var selectedTab = 0
 
+    private var tabItems: [(tag: Int, title: String, icon: String)] {
+        var items: [(tag: Int, title: String, icon: String)] = [
+            (0, tr("اليوم", "Today"), "sparkles")
+        ]
+        if settings.showSleep { items.append((1, tr("النوم", "Sleep"), "moon.zzz.fill")) }
+        if settings.showHeart { items.append((5, tr("القلب", "Heart"), "heart.fill")) }
+        if settings.showBody { items.append((6, tr("الجسم", "Body"), "person.fill")) }
+        if settings.showActivity { items.append((2, tr("النشاط", "Activity"), "figure.walk")) }
+        items.append((3, tr("السجل", "History"), "calendar"))
+        items.append((4, tr("الإعدادات", "Settings"), "gearshape.fill"))
+        return items
+    }
+    private var effectiveTab: Int {
+        tabItems.contains { $0.tag == selectedTab } ? selectedTab : 0
+    }
+
     var body: some View {
         ZStack {
             GlassBackground()
@@ -74,34 +98,24 @@ struct ContentView: View {
                     Text(tr("جارٍ قراءة بيانات الصحة…", "Reading health data…")).font(.headline).foregroundStyle(.primary)
                 }
             } else {
-                TabView(selection: $selectedTab) {
-                    HomeView(health: health, settings: settings)
-                        .tabItem { Label(tr("اليوم", "Today"), systemImage: "sparkles") }.tag(0)
-                    if settings.showSleep {
-                        SleepView(health: health, settings: settings)
-                            .tabItem { Label(tr("النوم", "Sleep"), systemImage: "moon.zzz.fill") }.tag(1)
+                ZStack(alignment: .bottom) {
+                    Group {
+                        switch effectiveTab {
+                        case 1: SleepView(health: health, settings: settings)
+                        case 5: HeartView(health: health, settings: settings)
+                        case 6: BodyView(health: health, settings: settings)
+                        case 2: ActivityView(health: health, settings: settings)
+                        case 3: HistoryView(health: health, settings: settings)
+                        case 4: SettingsView(settings: settings, health: health)
+                        default: HomeView(health: health, settings: settings)
+                        }
                     }
-                    if settings.showHeart {
-                        HeartView(health: health, settings: settings)
-                            .tabItem { Label(tr("القلب", "Heart"), systemImage: "heart.fill") }.tag(5)
-                    }
-                    if settings.showBody {
-                        BodyView(health: health, settings: settings)
-                            .tabItem { Label(tr("الجسم", "Body"), systemImage: "person.fill") }.tag(6)
-                    }
-                    if settings.showActivity {
-                        ActivityView(health: health, settings: settings)
-                            .tabItem { Label(tr("النشاط", "Activity"), systemImage: "figure.walk") }.tag(2)
-                    }
-                    HistoryView(health: health, settings: settings)
-                        .tabItem { Label(tr("السجل", "History"), systemImage: "calendar") }.tag(3)
-                    SettingsView(settings: settings, health: health)
-                        .tabItem { Label(tr("الإعدادات", "Settings"), systemImage: "gearshape.fill") }.tag(4)
+                    .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 86) }
+                    GlassTabBar(items: tabItems, selection: $selectedTab)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 8)
                 }
-                .tint(.cyan)
-                .sensoryFeedback(.selection, trigger: selectedTab)
-                .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-                .toolbarBackground(.visible, for: .tabBar)
+                .sensoryFeedback(.selection, trigger: settings.hapticsEnabled ? selectedTab : -1)
             }
         }
         .environment(\.layoutDirection, isEnglishUI ? .leftToRight : .rightToLeft)
@@ -109,6 +123,76 @@ struct ContentView: View {
         .preferredColorScheme(settings.appearance == "light" ? .light : (settings.appearance == "dark" ? .dark : nil))
         .id(settings.appLanguage + settings.appearance)
         .task { if health.isAvailable { await health.refresh() } }
+    }
+}
+
+// MARK: - شريط تنقل زجاجي عائم على شكل كبسولة بفقاعة اختيار منزلقة
+struct GlassTabBar: View {
+    let items: [(tag: Int, title: String, icon: String)]
+    @Binding var selection: Int
+    @Namespace private var bubble
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.tag) { item in
+                let selected = selection == item.tag
+                Button {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                        selection = item.tag
+                    }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 20, weight: selected ? .bold : .regular))
+                        Text(item.title)
+                            .font(.system(size: 11, weight: selected ? .bold : .medium))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.62))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background {
+                        if selected {
+                            Capsule()
+                                .fill(LinearGradient(
+                                    colors: [.white.opacity(0.42), .cyan.opacity(0.28), .white.opacity(0.14)],
+                                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .overlay(Capsule().stroke(
+                                    LinearGradient(colors: [.white.opacity(0.95), .cyan.opacity(0.45)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    lineWidth: 1.2))
+                                .shadow(color: .cyan.opacity(0.35), radius: 10, y: 3)
+                                .matchedGeometryEffect(id: "tabBubble", in: bubble)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(6)
+        .background {
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(LinearGradient(
+                    colors: [.white.opacity(0.20), .white.opacity(0.03), .indigo.opacity(0.14)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                // انعكاس زجاجي علوي
+                Capsule().fill(LinearGradient(colors: [.white.opacity(0.30), .clear],
+                                              startPoint: .top, endPoint: .center))
+                    .padding(.horizontal, 18).padding(.top, 3).frame(height: 22)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .blur(radius: 6)
+            }
+        }
+        .overlay(Capsule().stroke(
+            LinearGradient(colors: [.white.opacity(0.85), .cyan.opacity(0.35), .white.opacity(0.12)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing),
+            lineWidth: 1.3))
+        .shadow(color: .black.opacity(0.38), radius: 22, y: 10)
+        .shadow(color: .cyan.opacity(0.16), radius: 26, y: 0)
     }
 }
 
@@ -471,6 +555,8 @@ struct SleepView: View {
                             .font(.headline).foregroundStyle(.primary)
                     }
                 }
+                SleepAnalyticsCard(health: health, settings: settings)
+                StageAnalyticsCard(health: health)
             }
             .padding(18)
         }
@@ -560,8 +646,8 @@ struct ActivityView: View {
                 GlassCard(title: tr("حلقات النشاط", "Activity rings"), icon: "circle.circle.fill",
                           footnote: tr("الحركة مقابل هدف السعرات النشطة، والتمرين مقابل ٣٠ دقيقة، والوقوف مقابل ١٢ ساعة.", "Move vs your active-calorie goal, exercise vs 30 minutes, stand vs 12 hours.")) {
                     ActivityRings(move: health.activeEnergyToday / Double(max(1, settings.moveGoalKcal)),
-                                  exercise: health.exerciseMinutesToday / 30,
-                                  stand: health.standHoursToday / 12)
+                                  exercise: health.exerciseMinutesToday / Double(max(1, settings.exerciseGoalMinutes)),
+                                  stand: health.standHoursToday / Double(max(1, settings.standGoalHours)))
                     HStack(spacing: 14) {
                         BigStat(label: tr("حركة", "Move"), value: settings.energy(health.activeEnergyToday), color: .red)
                         BigStat(label: tr("تمرين", "Exercise"), value: tr("\(Int(health.exerciseMinutesToday.rounded())) د", "\(Int(health.exerciseMinutesToday.rounded())) min"), color: .green)
@@ -590,7 +676,9 @@ struct ActivityView: View {
                                 steps: health.stepsToday, stepGoal: settings.stepGoal,
                                 exerciseMinutes: health.exerciseMinutesToday,
                                 standHours: health.standHoursToday,
-                                activeKcal: health.activeEnergyToday))
+                                activeKcal: health.activeEnergyToday,
+                                exerciseGoal: Double(settings.exerciseGoalMinutes),
+                                standGoal: Double(settings.standGoalHours)))
                 GlassCard(title: tr("خطوات اليوم وهدفك", "Today's steps and goal"), icon: "shoeprints.fill",
                           footnote: tr("هدفك اليومي \(Format.number(Double(settings.stepGoal))) خطوة، تقدر تغيّره من الإعدادات.", "Your daily goal is \(Format.number(Double(settings.stepGoal))) steps. Change it in Settings.")) {
                     BigStat(label: tr("الخطوات حتى الآن", "Steps so far"), value: Format.number(health.stepsToday), color: .green)
@@ -728,6 +816,10 @@ struct ActivityView: View {
                         }
                     }
                 }
+                ActivityAnalyticsCard(health: health, settings: settings)
+                if settings.showWorkouts {
+                    WorkoutAnalyticsCard(health: health, settings: settings)
+                }
             }
             .padding(18)
         }
@@ -754,9 +846,9 @@ struct ActivityView: View {
         } else {
             lines.append(tr("حققت هدف خطواتك اليوم، أحسنت 🎉", "You hit today's step goal. Well done 🎉"))
         }
-        if health.exerciseMinutesToday < 30 {
-            lines.append(tr("دقائق تمرينك \(Int(health.exerciseMinutesToday.rounded())) من ٣٠، أي حركة سريعة تنحسب.",
-                            "Exercise minutes: \(Int(health.exerciseMinutesToday.rounded())) of 30. Any brisk movement counts."))
+        if health.exerciseMinutesToday < Double(settings.exerciseGoalMinutes) {
+            lines.append(tr("دقائق تمرينك \(Int(health.exerciseMinutesToday.rounded())) من \(settings.exerciseGoalMinutes)، أي حركة سريعة تنحسب.",
+                            "Exercise minutes: \(Int(health.exerciseMinutesToday.rounded())) of \(settings.exerciseGoalMinutes). Any brisk movement counts."))
         }
         return lines
     }
@@ -812,6 +904,35 @@ struct SettingsView: View {
                         }
                     }
                     .tint(.red)
+                }
+                GlassCard(title: tr("أهداف التمرين والوقوف", "Exercise & stand goals"), icon: "figure.run",
+                          footnote: tr("تظهر في حلقات النشاط وتحليل النشاط والتحديات والشارات.", "They drive the activity rings, activity analysis, challenges and badges.")) {
+                    Stepper(value: $settings.exerciseGoalMinutes, in: 10...120, step: 5) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("هدف دقائق التمرين اليومي", "Daily exercise minutes goal")).foregroundStyle(.primary)
+                            Text(tr("\(settings.exerciseGoalMinutes) دقيقة", "\(settings.exerciseGoalMinutes) minutes"))
+                                .font(.title3.bold()).foregroundStyle(.green)
+                        }
+                    }.tint(.green)
+                    Stepper(value: $settings.standGoalHours, in: 6...16, step: 1) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("هدف ساعات الوقوف اليومي", "Daily stand hours goal")).foregroundStyle(.primary)
+                            Text(tr("\(settings.standGoalHours) ساعة", "\(settings.standGoalHours) hours"))
+                                .font(.title3.bold()).foregroundStyle(.cyan)
+                        }
+                    }.tint(.cyan)
+                }
+                GlassCard(title: tr("العرض والاهتزاز", "Display & haptics"), icon: "chart.bar.fill",
+                          footnote: tr("مدة رسم المقاييس تظهر في صفحة تفاصيل كل مقياس، والاهتزاز عند تبديل التبويبات.",
+                                       "Chart range applies to each metric detail page; haptics fire when switching tabs.")) {
+                    Picker(tr("مدة رسم المقاييس", "Metric chart range"), selection: $settings.chartDays) {
+                        Text(tr("١٤ يومًا", "14 days")).tag(14)
+                        Text(tr("٣٠ يومًا", "30 days")).tag(30)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle(tr("الاهتزاز الخفيف عند التنقل", "Haptics when switching tabs"),
+                           isOn: $settings.hapticsEnabled)
+                        .tint(.cyan).foregroundStyle(.primary)
                 }
                 GlassCard(title: tr("الهدف الأسبوعي", "Weekly goal"), icon: "calendar.badge.checkmark",
                           footnote: tr("هدف خطوات الأسبوع يظهر في تبويب اليوم والسجل.", "The weekly step goal appears in Today and History.")) {
@@ -919,7 +1040,7 @@ struct SettingsView: View {
                     .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
                 }
                 VStack(spacing: 6) {
-                    Text(tr("قمر • الإصدار ٢.٠.٠", "Qamar • Version 2.0.0"))
+                    Text(tr("قمر • الإصدار ٣.٠.٠", "Qamar • Version 3.0.0"))
                         .font(.headline).foregroundStyle(.primary)
                     Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                         .font(.subheadline.bold()).foregroundStyle(.cyan)
@@ -995,6 +1116,20 @@ struct HomeView: View {
                                 value: String(format: "%.1f", strain) + " • " + RecoveryLogic.strainLabel(strain), color: .orange)
                     }
                     ProgressBar(fraction: strain / 21, color: .orange)
+                    Divider()
+                    Text(tr("مكوّنات استشفائك", "Your recovery components")).font(.headline).foregroundStyle(.primary)
+                    StatRow(label: tr("من نومك", "From sleep"),
+                            value: sleepScore.map { "\($0)/100" } ?? "—", color: .indigo)
+                    StatRow(label: tr("من تقلب النبض HRV", "From HRV"),
+                            value: health.hrvSDNN.map { "\(Int($0.rounded())) " + tr("مللي ثانية", "ms") } ?? "—", color: .pink)
+                    StatRow(label: tr("من نبض الراحة", "From resting heart rate"),
+                            value: health.restingHeartRate.map { "\(Int($0.rounded())) " + tr("ن/د", "bpm") } ?? "—", color: .red)
+                    if let recovery {
+                        Text(strain >= 15 && recovery < 60
+                             ? tr("إجهادك عالٍ واستشفاؤك منخفض، خذ اليوم خفيفًا.", "High strain with low recovery; take today easy.")
+                             : tr("إجهادك متوازن مع استشفائك، كمل على نفس الإيقاع.", "Your strain balances your recovery; keep the rhythm."))
+                            .font(.subheadline.bold()).foregroundStyle(.primary)
+                    }
                     Text(tr("الإجهاد من ٢١، من سعراتك النشطة ودقائق تمرينك وخطواتك. وازن إجهادك مع استشفائك.", "Strain out of 21, from active calories, exercise minutes and steps. Balance strain with recovery."))
                         .font(.footnote).foregroundStyle(.primary.opacity(0.75))
                 }
@@ -1010,7 +1145,8 @@ struct HomeView: View {
                                 Circle().fill(colors[i]).frame(width: 11, height: 11)
                                 Text(names[i]).foregroundStyle(.primary).font(.headline)
                                 Spacer()
-                                Text(tr("\(Int(health.heartRateZonesMinutes[i].rounded())) د", "\(Int(health.heartRateZonesMinutes[i].rounded())) min"))
+                                Text(tr("\(Int(health.heartRateZonesMinutes[i].rounded())) د • \(percent(health.heartRateZonesMinutes[i] / max(1, health.heartRateZonesMinutes.reduce(0, +))))",
+                                        "\(Int(health.heartRateZonesMinutes[i].rounded())) min • \(percent(health.heartRateZonesMinutes[i] / max(1, health.heartRateZonesMinutes.reduce(0, +))))"))
                                     .foregroundStyle(.primary).font(.headline)
                             }
                             ProgressBar(fraction: health.heartRateZonesMinutes[i] / max(1, health.heartRateZonesMinutes.max() ?? 1),
@@ -1060,7 +1196,12 @@ struct HomeView: View {
                                 value: BodyAnalyzer.sleepRegularity(nights: health.weeklySleep)
                                     .map { "\($0)/100" } ?? "—", color: .indigo)
                     }
+                    Text(BodyAnalyzer.energyLabel(BodyAnalyzer.energyScore(
+                        sleepScore: sleepScore, recovery: recovery,
+                        steps: health.stepsToday, stepGoal: settings.stepGoal)))
+                        .font(.headline).foregroundStyle(.yellow)
                 }
+                ChallengesBadgesCard(health: health, settings: settings)
                 GlassCard(title: tr("ملخصك للمشاركة", "Share your summary"), icon: "square.and.arrow.up") {
                     ShareLink(item: summaryText(recovery: recovery, sleepScore: sleepScore, strain: strain)) {
                         Label(tr("مشاركة ملخص اليوم", "Share today's summary"), systemImage: "square.and.arrow.up")
@@ -1072,6 +1213,11 @@ struct HomeView: View {
                             .font(.headline).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered).tint(.cyan).controlSize(.large)
+                    ShareLink(item: monthlySummaryText()) {
+                        Label(tr("تصدير ملخص الشهر", "Export monthly summary"), systemImage: "calendar")
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered).tint(.purple).controlSize(.large)
                 }
             }
             .padding(18)
@@ -1105,6 +1251,22 @@ struct HomeView: View {
         Recovery: \(recovery.map(String.init) ?? "—")/100 • Sleep score: \(sleepScore.map(String.init) ?? "—")/100
         Steps: \(Format.number(health.stepsToday)) • Strain: \(String(format: "%.1f", strain))/21
         Active calories: \(settings.energy(health.activeEnergyToday))
+        Designed & developed by XPLZ
+        """)
+    }
+    private func monthlySummaryText() -> String {
+        let monthSteps = health.monthlySteps.reduce(0) { $0 + $1.value }
+        let avgSleep = health.allNights.isEmpty ? 0
+            : health.allNights.reduce(0) { $0 + $1.totalAsleep } / Double(health.allNights.count)
+        return tr("""
+        🌙 قمر — ملخص الشهر
+        خطوات الشهر: \(Format.number(monthSteps)) • متوسط النوم: \(Format.duration(avgSleep))
+        تمارين الشهر: \(health.workoutsMonth.count) تمرين • ليالٍ مسجلة: \(health.allNights.count)
+        تم تصميمه وتطويره من قبل XPLZ
+        """, """
+        🌙 Qamar — Monthly summary
+        Monthly steps: \(Format.number(monthSteps)) • Average sleep: \(Format.duration(avgSleep))
+        Workouts this month: \(health.workoutsMonth.count) • Recorded nights: \(health.allNights.count)
         Designed & developed by XPLZ
         """)
     }
@@ -1201,6 +1363,8 @@ struct HistoryView: View {
                         .padding(.vertical, 3)
                     }
                 }
+                RecordsTrendsCard(health: health, settings: settings)
+                WeekdayCorrelationCard(health: health, settings: settings)
             }
             .padding(18)
         }

@@ -55,6 +55,10 @@ final class HealthKitManager: ObservableObject {
     @Published var walkingSpeedKmh: Double? = nil
     @Published var metricData: [String: MetricData] = [:]
     @Published var minHeartRateToday: Double? = nil
+    @Published var hourlyStepsToday: [DayValue] = []
+    @Published var workoutsMonth: [WorkoutInfo] = []
+    @Published var sleepHeartRateAverage: Double? = nil
+    @Published var sleepHeartRateMinimum: Double? = nil
 
     private let store = HKHealthStore()
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -147,6 +151,27 @@ final class HealthKitManager: ObservableObject {
             awakeningsCount = nil
             sleepLatencyMinutes = nil
         }
+        await loadSleepHeartRate()
+    }
+
+    /// متوسط وأدنى نبض أثناء نوم الليلة الماضية من قراءات الساعة
+    private func loadSleepHeartRate() async {
+        guard let night = lastNight, let bed = night.bedtime, let wake = night.wakeTime,
+              let type = HKObjectType.quantityType(forIdentifier: .heartRate) else {
+            sleepHeartRateAverage = nil; sleepHeartRateMinimum = nil; return
+        }
+        let predicate = HKQuery.predicateForSamples(withStart: bed, end: wake, options: .strictStartDate)
+        let samples: [HKQuantitySample] = await withCheckedContinuation { cont in
+            let q = HKSampleQuery(sampleType: type, predicate: predicate,
+                                  limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, r, _ in
+                cont.resume(returning: (r as? [HKQuantitySample]) ?? [])
+            }
+            store.execute(q)
+        }
+        let unit = HKUnit.count().unitDivided(by: .minute())
+        let values = samples.map { $0.quantity.doubleValue(for: unit) }
+        sleepHeartRateAverage = Stats.mean(values)
+        sleepHeartRateMinimum = values.min()
     }
 
     // MARK: النشاط
@@ -180,7 +205,9 @@ final class HealthKitManager: ObservableObject {
         workoutsToday = await loadWorkouts(from: todayStart)
         workoutsWeek = await loadWorkouts(from: weekStart)
         let monthStart = cal.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
+        workoutsMonth = await loadWorkouts(from: monthStart)
         monthlySteps = await dailySums(.stepCount, unit: .count(), from: monthStart, days: 30)
+        hourlyStepsToday = await hourlySums(.stepCount, unit: .count(), from: todayStart)
         await loadHeartRateZones(from: todayStart)
 
         let runningDistance = workoutsToday
@@ -255,6 +282,28 @@ final class HealthKitManager: ObservableObject {
         }
     }
 
+    private func hourlySums(_ id: HKQuantityTypeIdentifier, unit: HKUnit,
+                            from start: Date) async -> [DayValue] {
+        guard let type = HKObjectType.quantityType(forIdentifier: id) else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        return await withCheckedContinuation { cont in
+            let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: predicate,
+                                                    options: .cumulativeSum, anchorDate: start,
+                                                    intervalComponents: DateComponents(hour: 1))
+            query.initialResultsHandler = { _, collection, _ in
+                var values: [DayValue] = []
+                if let collection {
+                    collection.enumerateStatistics(from: start, to: Date()) { stats, _ in
+                        values.append(DayValue(date: stats.startDate,
+                                               value: stats.sumQuantity()?.doubleValue(for: unit) ?? 0))
+                    }
+                }
+                cont.resume(returning: values)
+            }
+            store.execute(query)
+        }
+    }
+
     private func loadWorkouts(from: Date) async -> [WorkoutInfo] {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: Date(), options: .strictStartDate)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
@@ -314,11 +363,11 @@ extension HealthKitManager {
 
 
 extension HealthKitManager {
-    /// قراءة كل مقاييس الجسم: سلسلة ١٤ يومًا وقيمة اليوم/الأحدث لكل مقياس
+    /// قراءة كل مقاييس الساعة: سلسلة ٣٠ يومًا وقيمة اليوم/الأحدث لكل مقياس
     func loadMetrics() async {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: Date())
-        let start = cal.date(byAdding: .day, value: -13, to: todayStart) ?? todayStart
+        let start = cal.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
         var results: [String: MetricData] = [:]
         await withTaskGroup(of: (String, MetricData).self) { group in
             for def in MetricCatalog.all {
@@ -343,7 +392,7 @@ extension HealthKitManager {
             query.initialResultsHandler = { _, collection, _ in
                 var values: [DayValue] = []
                 if let collection {
-                    let end = Calendar.current.date(byAdding: .day, value: 14, to: start) ?? Date()
+                    let end = Calendar.current.date(byAdding: .day, value: 30, to: start) ?? Date()
                     collection.enumerateStatistics(from: start, to: end) { stats, _ in
                         let q = def.kind == .sum ? stats.sumQuantity() : stats.averageQuantity()
                         if let q {

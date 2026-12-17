@@ -129,26 +129,36 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(RecoveryLogic.heartRateZones(samples: []), [0, 0, 0, 0, 0])
     }
 
-    // MARK: - v2.0.0: ١٠٠ ميزة ومقاييس الجسم
-    func testFeatureCatalogAtLeast100Unique() {
-        XCTAssertGreaterThanOrEqual(FeatureCatalog.count, 100)
+    // MARK: - v3.0.0: ٤٠٠ ميزة ومقاييس ساعة فقط
+    func testFeatureCatalogAtLeast400Unique() {
+        XCTAssertGreaterThanOrEqual(FeatureCatalog.count, 400)
         let arabic = FeatureCatalog.all.map(\.ar)
         XCTAssertEqual(Set(arabic).count, arabic.count, "أسماء المميزات العربية مكررة")
         let english = FeatureCatalog.all.map(\.en)
         XCTAssertEqual(Set(english).count, english.count, "Feature names duplicated")
     }
 
-    func testMetricCatalogCoversBodySystems() {
-        XCTAssertGreaterThanOrEqual(MetricCatalog.all.count, 45)
+    func testMetricCatalogWatchOnly() {
+        XCTAssertEqual(MetricCatalog.all.count, 36)
         let ids = MetricCatalog.all.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count)
         for section in MetricSection.allCases {
             XCTAssertFalse(MetricCatalog.defs(in: section).isEmpty, "قسم فارغ: \(section)")
         }
         for required in ["heartRate", "restingHR", "hrv", "respiratory", "spo2", "wristTemp",
-                         "weight", "bmi", "bpSystolic", "glucose", "water", "daylight",
-                         "steps", "distanceCycling", "flights", "walkingSpeed", "steadiness"] {
+                         "daylight", "envAudio", "steps", "distanceCycling", "flights",
+                         "walkingSpeed", "steadiness", "distanceSwimming"] {
             XCTAssertNotNil(MetricCatalog.def(id: required), "مقياس مفقود: \(required)")
+        }
+        // كل ما لا تسجّله الساعة محذوف نهائيًا
+        for removed in ["weight", "height", "bmi", "bodyFat", "leanMass", "waist",
+                        "bpSystolic", "bpDiastolic", "glucose", "water", "caffeine",
+                        "bodyTemp", "uv"] {
+            XCTAssertNil(MetricCatalog.def(id: removed), "مقياس محذوف ما زال موجودًا: \(removed)")
+        }
+        let featureText = FeatureCatalog.all.map { $0.ar + $0.en }.joined(separator: " ")
+        for banned in ["الوزن", "ضغط الدم", "سكر الدم", "الكافيين", "BMI", "Blood glucose", "Caffeine"] {
+            XCTAssertFalse(featureText.contains(banned), "بقايا مقياس محذوف بالمميزات: \(banned)")
         }
     }
 
@@ -156,9 +166,9 @@ final class LogicTests: XCTestCase {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         var series: [DayValue] = []
-        for i in 0..<14 {
-            let d = cal.date(byAdding: .day, value: i - 13, to: today)!
-            series.append(DayValue(date: d, value: i < 7 ? 50 : 100))
+        for i in 0..<30 {
+            let d = cal.date(byAdding: .day, value: i - 29, to: today)!
+            series.append(DayValue(date: d, value: i < 23 ? 50 : 100))
         }
         let data = MetricData(today: 100, series: series)
         XCTAssertEqual(data.weekAverage ?? 0, 100, accuracy: 0.01)
@@ -166,9 +176,81 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(data.trendPercent ?? 0, 100, accuracy: 0.01)
         XCTAssertEqual(data.best?.value ?? 0, 100)
         XCTAssertEqual(data.lowest?.value ?? 0, 50)
+        XCTAssertEqual(data.average(days: 30) ?? 0, (23 * 50 + 7 * 100) / 30, accuracy: 0.01)
+        XCTAssertEqual(data.total(days: 7), 700, accuracy: 0.01)
+        XCTAssertEqual(data.daysRecorded, 30)
+        XCTAssertEqual(data.range30 ?? 0, 50, accuracy: 0.01)
+        XCTAssertNotNil(data.consistencyScore)
+        XCTAssertNotNil(data.todayPercentile)
+        XCTAssertNotNil(data.forecastTomorrow)
+        XCTAssertNotNil(data.trend14Percent)
         XCTAssertTrue(data.hasData)
         XCTAssertFalse(MetricData().hasData)
         XCTAssertNil(MetricData().trendPercent)
+        XCTAssertNil(MetricData().forecastTomorrow)
+    }
+
+    func testStatsAndCorrelation() {
+        XCTAssertEqual(Stats.mean([2, 4, 6]) ?? 0, 4, accuracy: 0.001)
+        XCTAssertNil(Stats.mean([]))
+        XCTAssertEqual(Stats.percentile(of: 10, in: [1, 2, 3, 10]) ?? 0, 100)
+        let forecast = Stats.linearForecast([10, 20, 30, 40, 50])
+        XCTAssertEqual(forecast ?? 0, 60, accuracy: 0.01)
+        XCTAssertNil(Stats.linearForecast([1, 2]))
+        let perfect = Correlation.pearson([(1, 2), (2, 4), (3, 6), (4, 8), (5, 10)])
+        XCTAssertEqual(perfect ?? 0, 1, accuracy: 0.001)
+        let inverse = Correlation.pearson([(1, 10), (2, 8), (3, 6), (4, 4), (5, 2)])
+        XCTAssertEqual(inverse ?? 0, -1, accuracy: 0.001)
+        XCTAssertNil(Correlation.pearson([(1, 1), (2, 2)]))
+    }
+
+    func testSleepAnalytics() {
+        let nights = (0..<7).map { _ in
+            night(asleep: 8, inBed: 8.4, deep: 1.4, rem: 1.8, awake: 0.2, bedHour: 23)
+        }
+        XCTAssertEqual(SleepAnalytics.averageBedtimeMinutes(nights) ?? 0, 23 * 60, accuracy: 1)
+        XCTAssertEqual(SleepAnalytics.estimatedCycles(nights[0]), 8.0 / 1.5, accuracy: 0.01)
+        XCTAssertEqual(SleepAnalytics.goalHitPercent(nights, goalHours: 8) ?? 0, 100, accuracy: 0.01)
+        XCTAssertEqual(SleepAnalytics.goalHitPercent(nights, goalHours: 9) ?? 0, 0, accuracy: 0.01)
+        let balance = SleepAnalytics.stageBalanceScore(nights[0])
+        XCTAssertNotNil(balance)
+        XCTAssertTrue((0...100).contains(balance ?? -1))
+        XCTAssertEqual(SleepAnalytics.clockText(minutes: nil), "—")
+        XCTAssertNotNil(SleepAnalytics.bestScoreNight(nights, goalHours: 8))
+        XCTAssertNotNil(SleepAnalytics.worstScoreNight(nights, goalHours: 8))
+    }
+
+    func testActivityAndHeartAnalytics() {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let hourly = (0..<24).map { h in
+            DayValue(date: cal.date(byAdding: .hour, value: h, to: today)!,
+                     value: h == 18 ? 3000 : (h < 6 ? 0 : 200))
+        }
+        XCTAssertEqual(ActivityAnalytics.peakHour(hourly).map { cal.component(.hour, from: $0.date) }, 18)
+        XCTAssertGreaterThan(ActivityAnalytics.activeHours(hourly), 10)
+        XCTAssertEqual(ActivityAnalytics.longestSedentaryHours(hourly), 6)
+        XCTAssertGreaterThan(ActivityAnalytics.periodSteps(hourly, hours: 18...23), 3000)
+        XCTAssertEqual(ActivityAnalytics.cadence(steps: 6000, exerciseMinutes: 60) ?? 0, 100, accuracy: 0.01)
+        XCTAssertNil(ActivityAnalytics.cadence(steps: 100, exerciseMinutes: 0))
+        XCTAssertEqual(HeartAnalytics.dominantZoneIndex([10, 50, 20, 5, 1]), 1)
+        XCTAssertNil(HeartAnalytics.dominantZoneIndex([0, 0, 0, 0, 0]))
+        XCTAssertEqual(HeartAnalytics.minutesAbove([10, 50, 20, 5, 1], fromZone: 3), 6, accuracy: 0.01)
+        XCTAssertFalse(HeartAnalytics.vo2Category(50).isEmpty)
+        XCTAssertEqual(HeartAnalytics.vo2Category(nil), "—")
+    }
+
+    func testWeekdayPatterns() {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let days = (0..<14).map { i in
+            DayValue(date: cal.date(byAdding: .day, value: -i, to: today)!, value: 8000)
+        }
+        let averages = WeekdayPatterns.averages(days)
+        XCTAssertEqual(averages.count, 7)
+        XCTAssertTrue(averages.allSatisfy { $0.average == 8000 })
+        XCTAssertFalse(WeekdayPatterns.name(6).isEmpty)
+        XCTAssertEqual(WeekdayPatterns.name(9), "")
     }
 
     func testBodyAnalyzersProduceGuidance() {

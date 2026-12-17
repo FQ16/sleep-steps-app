@@ -287,8 +287,8 @@ enum SleepAnalyzer {
         } else {
             r.negatives.append(tr("نومك قصير: \(Format.duration(night.totalAsleep)) فقط مقابل هدف \(Format.duration(goal)).",
                                   "Short sleep: only \(Format.duration(night.totalAsleep)) vs a \(Format.duration(goal)) goal."))
-            r.tips.append(tr("خلّ الليلة أولوية للنوم: ابدأ التهدئة قبل موعدك بساعة وقلّل الشاشات والكافيين من العصر.",
-                             "Make tonight a sleep priority: wind down an hour before bed and cut screens and late caffeine."))
+            r.tips.append(tr("خلّ الليلة أولوية للنوم: ابدأ التهدئة قبل موعدك بساعة وقلّل الشاشات من العصر.",
+                             "Make tonight a sleep priority: wind down an hour before bed and cut screens in the evening."))
         }
         // الكفاءة
         if night.efficiency >= 0.90 {
