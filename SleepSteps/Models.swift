@@ -239,7 +239,7 @@ enum RecoveryLogic {
         return zones
     }
     /// أفضل قيمة وتاريخها
-    static func bestDay<T: DayValueLike>(_ days: [(date: Date, value: Double)]) -> (date: Date, value: Double)? {
+    static func bestDay(_ days: [(date: Date, value: Double)]) -> (date: Date, value: Double)? {
         days.max { $0.value < $1.value }
     }
 }
