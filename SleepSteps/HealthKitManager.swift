@@ -1,0 +1,197 @@
+import Foundation
+import HealthKit
+
+struct DayValue: Identifiable, Equatable {
+    let id = UUID()
+    let date: Date
+    let value: Double
+}
+
+struct WorkoutInfo: Identifiable {
+    let id = UUID()
+    let name: String
+    let start: Date
+    let duration: TimeInterval
+    let distanceMeters: Double
+    let energyKcal: Double
+    var speedKmh: Double { StepClassifier.speedKmh(distanceMeters: distanceMeters, duration: duration) }
+}
+
+@MainActor
+final class HealthKitManager: ObservableObject {
+    @Published var isAuthorized = false
+    @Published var authorizationDenied = false
+    @Published var isLoading = false
+    @Published var lastNight: SleepNightSummary?
+    @Published var lastNightSegments: [SleepSegment] = []
+    @Published var weeklySleep: [SleepNightSummary] = []
+    @Published var stepsToday: Double = 0
+    @Published var weeklySteps: [DayValue] = []
+    @Published var activeEnergyToday: Double = 0
+    @Published var basalEnergyToday: Double = 0
+    @Published var flightsToday: Double = 0
+    @Published var workoutsToday: [WorkoutInfo] = []
+    @Published var breakdown = ActivityBreakdown(walkingSteps: 0, runningSteps: 0, stairSteps: 0)
+    @Published var hasAnyData = false
+
+    private let store = HKHealthStore()
+    var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+
+    private var readTypes: Set<HKObjectType> {
+        var types: Set<HKObjectType> = [HKObjectType.workoutType()]
+        let ids: [HKQuantityTypeIdentifier] = [
+            .stepCount, .activeEnergyBurned, .basalEnergyBurned,
+            .flightsClimbed, .distanceWalkingRunning, .walkingSpeed, .runningSpeed
+        ]
+        for id in ids {
+            if let t = HKObjectType.quantityType(forIdentifier: id) { types.insert(t) }
+        }
+        if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) { types.insert(sleep) }
+        return types
+    }
+
+    func requestAuthorization() async {
+        guard isAvailable else { authorizationDenied = true; return }
+        do {
+            try await store.requestAuthorization(toShare: [], read: readTypes)
+            isAuthorized = true
+            await refresh()
+        } catch {
+            authorizationDenied = true
+        }
+    }
+
+    func refresh() async {
+        guard isAvailable else { return }
+        isLoading = true
+        defer { isLoading = false }
+        async let sleep: () = loadSleep()
+        async let activity: () = loadActivity()
+        _ = await (sleep, activity)
+        hasAnyData = lastNight != nil || stepsToday > 0 || !weeklySteps.isEmpty
+    }
+
+    // MARK: النوم — آخر ٨ أيام، مجمّعة بالليالي
+    private func loadSleep() async {
+        guard let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return }
+        let start = Calendar.current.date(byAdding: .day, value: -8, to: Date()) ?? Date()
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        let samples: [HKCategorySample] = await withCheckedContinuation { cont in
+            let query = HKSampleQuery(sampleType: type, predicate: predicate,
+                                      limit: HKObjectQueryNoLimit, sortDescriptors: [sort]) { _, results, _ in
+                cont.resume(returning: (results as? [HKCategorySample]) ?? [])
+            }
+            store.execute(query)
+        }
+        var segmentsByNight: [Date: [SleepSegment]] = [:]
+        var inBedByNight: [Date: [(start: Date, end: Date)]] = [:]
+        for s in samples {
+            let key = SleepLogic.nightKey(for: s.startDate)
+            if s.value == HKCategoryValueSleepAnalysis.inBed.rawValue {
+                inBedByNight[key, default: []].append((s.startDate, s.endDate))
+            } else {
+                let stage = SleepStageKind(healthKitRawValue: s.value)
+                segmentsByNight[key, default: []].append(
+                    SleepSegment(stage: stage, start: s.startDate, end: s.endDate))
+            }
+        }
+        let nights = segmentsByNight.keys.sorted().compactMap { key -> SleepNightSummary? in
+            let segs = segmentsByNight[key] ?? []
+            guard segs.contains(where: { $0.stage.isAsleep }) else { return nil }
+            return SleepLogic.summarize(segments: segs, inBed: inBedByNight[key] ?? [], nightDate: key)
+        }
+        weeklySleep = Array(nights.suffix(7))
+        lastNight = nights.last
+        if let last = nights.last {
+            lastNightSegments = (segmentsByNight[last.nightDate] ?? []).sorted { $0.start < $1.start }
+        } else {
+            lastNightSegments = []
+        }
+    }
+
+    // MARK: النشاط
+    private func loadActivity() async {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        let weekStart = cal.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
+
+        stepsToday = await sum(.stepCount, unit: .count(), from: todayStart, to: Date())
+        activeEnergyToday = await sum(.activeEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
+        basalEnergyToday = await sum(.basalEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
+        flightsToday = await sum(.flightsClimbed, unit: .count(), from: todayStart, to: Date())
+        weeklySteps = await dailySums(.stepCount, unit: .count(), from: weekStart, days: 7)
+        workoutsToday = await loadWorkouts(from: todayStart)
+
+        let runningDistance = workoutsToday
+            .filter { $0.name == "ركض" }
+            .reduce(0) { $0 + $1.distanceMeters }
+        breakdown = StepClassifier.classify(totalSteps: Int(stepsToday.rounded()),
+                                            runningDistanceMeters: runningDistance,
+                                            flightsClimbed: flightsToday)
+    }
+
+    private func sum(_ id: HKQuantityTypeIdentifier, unit: HKUnit, from: Date, to: Date) async -> Double {
+        guard let type = HKObjectType.quantityType(forIdentifier: id) else { return 0 }
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: to, options: .strictStartDate)
+        return await withCheckedContinuation { cont in
+            let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: predicate,
+                                          options: .cumulativeSum) { _, stats, _ in
+                cont.resume(returning: stats?.sumQuantity()?.doubleValue(for: unit) ?? 0)
+            }
+            store.execute(query)
+        }
+    }
+
+    private func dailySums(_ id: HKQuantityTypeIdentifier, unit: HKUnit,
+                           from start: Date, days: Int) async -> [DayValue] {
+        guard let type = HKObjectType.quantityType(forIdentifier: id) else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let interval = DateComponents(day: 1)
+        return await withCheckedContinuation { cont in
+            let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: predicate,
+                                                    options: .cumulativeSum, anchorDate: start,
+                                                    intervalComponents: interval)
+            query.initialResultsHandler = { _, collection, _ in
+                var values: [DayValue] = []
+                if let collection {
+                    let end = Calendar.current.date(byAdding: .day, value: days, to: start) ?? Date()
+                    collection.enumerateStatistics(from: start, to: end) { stats, _ in
+                        values.append(DayValue(date: stats.startDate,
+                                               value: stats.sumQuantity()?.doubleValue(for: unit) ?? 0))
+                    }
+                }
+                cont.resume(returning: values)
+            }
+            store.execute(query)
+        }
+    }
+
+    private func loadWorkouts(from: Date) async -> [WorkoutInfo] {
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: Date(), options: .strictStartDate)
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        let workouts: [HKWorkout] = await withCheckedContinuation { cont in
+            let query = HKSampleQuery(sampleType: HKObjectType.workoutType(), predicate: predicate,
+                                      limit: HKObjectQueryNoLimit, sortDescriptors: [sort]) { _, results, _ in
+                cont.resume(returning: (results as? [HKWorkout]) ?? [])
+            }
+            store.execute(query)
+        }
+        return workouts.map { w in
+            let name: String
+            switch w.workoutActivityType {
+            case .running: name = "ركض"
+            case .walking: name = "مشي"
+            case .hiking: name = "مشي جبلي"
+            case .stairClimbing, .stairs: name = "درج"
+            default: name = "تمرين"
+            }
+            let distance = w.statistics(for: HKQuantityType(.distanceWalkingRunning))?
+                .sumQuantity()?.doubleValue(for: .meter()) ?? w.totalDistance?.doubleValue(for: .meter()) ?? 0
+            let energy = w.statistics(for: HKQuantityType(.activeEnergyBurned))?
+                .sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
+            return WorkoutInfo(name: name, start: w.startDate, duration: w.duration,
+                               distanceMeters: distance, energyKcal: energy)
+        }
+    }
+}
