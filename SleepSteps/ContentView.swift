@@ -57,6 +57,7 @@ final class AppSettings: ObservableObject {
 struct ContentView: View {
     @StateObject private var health = HealthKitManager()
     @StateObject private var settings = AppSettings()
+    @State private var selectedTab = 0
 
     var body: some View {
         ZStack {
@@ -69,23 +70,24 @@ struct ContentView: View {
                     Text(tr("جارٍ قراءة بيانات الصحة…", "Reading health data…")).font(.headline).foregroundStyle(.primary)
                 }
             } else {
-                TabView {
+                TabView(selection: $selectedTab) {
                     HomeView(health: health, settings: settings)
-                        .tabItem { Label(tr("اليوم", "Today"), systemImage: "sparkles") }
+                        .tabItem { Label(tr("اليوم", "Today"), systemImage: "sparkles") }.tag(0)
                     if settings.showSleep {
                         SleepView(health: health, settings: settings)
-                            .tabItem { Label(tr("النوم", "Sleep"), systemImage: "moon.zzz.fill") }
+                            .tabItem { Label(tr("النوم", "Sleep"), systemImage: "moon.zzz.fill") }.tag(1)
                     }
                     if settings.showActivity {
                         ActivityView(health: health, settings: settings)
-                            .tabItem { Label(tr("النشاط", "Activity"), systemImage: "figure.walk") }
+                            .tabItem { Label(tr("النشاط", "Activity"), systemImage: "figure.walk") }.tag(2)
                     }
                     HistoryView(health: health, settings: settings)
-                        .tabItem { Label(tr("السجل", "History"), systemImage: "calendar") }
+                        .tabItem { Label(tr("السجل", "History"), systemImage: "calendar") }.tag(3)
                     SettingsView(settings: settings, health: health)
-                        .tabItem { Label(tr("الإعدادات", "Settings"), systemImage: "gearshape.fill") }
+                        .tabItem { Label(tr("الإعدادات", "Settings"), systemImage: "gearshape.fill") }.tag(4)
                 }
                 .tint(.cyan)
+                .sensoryFeedback(.selection, trigger: selectedTab)
                 .toolbarBackground(.ultraThinMaterial, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
             }
@@ -98,27 +100,49 @@ struct ContentView: View {
     }
 }
 
-// MARK: - خلفية زجاجية ليلية تملأ الشاشة
+// MARK: - خلفية زجاجية ليلية حية تملأ الشاشة
 struct GlassBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        ZStack {
-            LinearGradient(colors: scheme == .dark
-                ? [Color(red: 0.03, green: 0.05, blue: 0.18),
-                   Color(red: 0.16, green: 0.10, blue: 0.42),
-                   Color(red: 0.02, green: 0.20, blue: 0.32)]
-                : [Color(red: 0.82, green: 0.88, blue: 1.0),
-                   Color(red: 0.92, green: 0.85, blue: 1.0),
-                   Color(red: 0.80, green: 0.95, blue: 0.98)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(Color.purple.opacity(0.45)).frame(width: 340, height: 340)
-                .blur(radius: 90).offset(x: -130, y: -320)
-            Circle().fill(Color.cyan.opacity(0.35)).frame(width: 300, height: 300)
-                .blur(radius: 90).offset(x: 150, y: 300)
-            Circle().fill(Color.indigo.opacity(0.40)).frame(width: 260, height: 260)
-                .blur(radius: 80).offset(x: 120, y: -80)
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            ZStack {
+                LinearGradient(colors: scheme == .dark
+                    ? [Color(red: 0.02, green: 0.04, blue: 0.16),
+                       Color(red: 0.18, green: 0.09, blue: 0.45),
+                       Color(red: 0.02, green: 0.22, blue: 0.34)]
+                    : [Color(red: 0.80, green: 0.87, blue: 1.0),
+                       Color(red: 0.93, green: 0.84, blue: 1.0),
+                       Color(red: 0.78, green: 0.96, blue: 0.98)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                orb(.purple, 360, -130 + 26 * sin(t / 9), -330 + 20 * cos(t / 11))
+                orb(.cyan, 320, 155 + 22 * cos(t / 8), 310 + 24 * sin(t / 10))
+                orb(.indigo, 280, 125 + 18 * sin(t / 7), -70 + 26 * cos(t / 9))
+                orb(.pink, 200, -160 + 16 * cos(t / 12), 190 + 18 * sin(t / 8))
+                if scheme == .dark {
+                    ForEach(0..<42, id: \.self) { i in
+                        let x = Double((i * 173) % 390) - 195
+                        let y = Double((i * 271) % 780) - 390
+                        let tw = 0.35 + 0.65 * abs(sin(t / 1.7 + Double(i)))
+                        Circle().fill(Color.white.opacity(0.75 * tw))
+                            .frame(width: i % 5 == 0 ? 3 : 2, height: i % 5 == 0 ? 3 : 2)
+                            .offset(x: x, y: y)
+                    }
+                    Image(systemName: "moon.fill")
+                        .font(.system(size: 54))
+                        .foregroundStyle(LinearGradient(colors: [.yellow, .orange],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .shadow(color: .yellow.opacity(0.65), radius: 26)
+                        .offset(x: 138, y: -348 + 6 * sin(t / 5))
+                        .opacity(0.92)
+                }
+            }
         }
         .ignoresSafeArea()
+    }
+    private func orb(_ color: Color, _ size: CGFloat, _ x: Double, _ y: Double) -> some View {
+        Circle().fill(color.opacity(0.42)).frame(width: size, height: size)
+            .blur(radius: 90).offset(x: x, y: y)
     }
 }
 
@@ -127,6 +151,7 @@ struct GlassCard<Content: View>: View {
     let title: String
     let icon: String
     var footnote: String? = nil
+    @State private var appeared = false
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -158,6 +183,12 @@ struct GlassCard<Content: View>: View {
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4))
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
         .shadow(color: .cyan.opacity(0.12), radius: 24, y: 0)
+        .opacity(appeared ? 1 : 0)
+        .offset(y: appeared ? 0 : 22)
+        .scaleEffect(appeared ? 1 : 0.97)
+        .onAppear {
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { appeared = true }
+        }
     }
 }
 
@@ -178,25 +209,31 @@ struct BigStat: View {
 struct ProgressBar: View {
     let fraction: Double
     var color: Color = .cyan
+    @State private var shown: Double = 0
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.18))
                 Capsule().fill(LinearGradient(colors: [color, color.opacity(0.55)],
                                               startPoint: .leading, endPoint: .trailing))
-                    .frame(width: geo.size.width * min(1, max(0, fraction)))
+                    .frame(width: geo.size.width * min(1, max(0, shown)))
             }
         }
         .frame(height: 12)
+        .onAppear { withAnimation(.easeOut(duration: 0.9)) { shown = fraction } }
+        .onChange(of: fraction) { _, new in
+            withAnimation(.easeOut(duration: 0.6)) { shown = new }
+        }
     }
 }
 
 struct ScoreRing: View {
     let score: Int
+    @State private var progress: Double = 0
     var body: some View {
         ZStack {
             Circle().stroke(Color.primary.opacity(0.15), lineWidth: 16)
-            Circle().trim(from: 0, to: Double(score) / 100)
+            Circle().trim(from: 0, to: progress)
                 .stroke(LinearGradient(colors: [.indigo, .cyan], startPoint: .top, endPoint: .bottom),
                         style: StrokeStyle(lineWidth: 16, lineCap: .round))
                 .rotationEffect(.degrees(-90))
@@ -208,6 +245,12 @@ struct ScoreRing: View {
         }
         .frame(width: 170, height: 170)
         .frame(maxWidth: .infinity)
+        .onAppear {
+            withAnimation(.easeOut(duration: 1.1)) { progress = Double(score) / 100 }
+        }
+        .onChange(of: score) { _, new in
+            withAnimation(.easeOut(duration: 0.8)) { progress = Double(new) / 100 }
+        }
     }
 }
 
@@ -239,14 +282,14 @@ struct PermissionView: View {
             Image(systemName: "moon.stars.fill")
                 .font(.system(size: 72)).foregroundStyle(.yellow)
                 .shadow(color: .yellow.opacity(0.5), radius: 18)
-            Text(tr("لونا ستيبس", "LunaSteps")).font(.system(size: 38, weight: .bold)).foregroundStyle(.primary)
+            Text(tr("قمر", "Qamar")).font(.system(size: 38, weight: .bold)).foregroundStyle(.primary)
             Text(tr("يقرأ التطبيق بيانات النوم والخطوات والسعرات من تطبيق الصحة وساعة آبل، قراءة فقط، ولا يرسل أي بيانات خارج جهازك.", "The app reads sleep, steps and calories from the Health app and Apple Watch, read-only, and sends nothing off your device."))
                 .font(.body).multilineTextAlignment(.center)
                 .foregroundStyle(.primary.opacity(0.90)).padding(.horizontal)
             if !health.isAvailable {
                 Text(tr("HealthKit غير متاح على هذا الجهاز.", "HealthKit is not available on this device.")).foregroundStyle(.orange).bold()
             } else if health.authorizationDenied {
-                Text(tr("لم يتم منح الصلاحية. فعّلها من الإعدادات ← الخصوصية والأمان ← الصحة ← لونا ستيبس، وفعّل كل الخيارات.", "Permission was not granted. Enable it in Settings → Privacy & Security → Health → LunaSteps, and turn on all options."))
+                Text(tr("لم يتم منح الصلاحية. فعّلها من الإعدادات ← الخصوصية والأمان ← الصحة ← قمر، وفعّل كل الخيارات.", "Permission was not granted. Enable it in Settings → Privacy & Security → Health → Qamar, and turn on all options."))
                     .multilineTextAlignment(.center).foregroundStyle(.orange).padding(.horizontal)
             }
             Button {
@@ -308,6 +351,36 @@ struct SleepView: View {
                             Text(tr("متوسط نومك هذا الأسبوع \(Format.duration(cur)) مقابل \(Format.duration(prev)) الأسبوع الماضي",
                                     "This week you average \(Format.duration(cur)) vs \(Format.duration(prev)) last week"))
                                 .font(.subheadline.bold()).foregroundStyle(.primary)
+                        }
+                    }
+
+                    GlassCard(title: tr("تحليل نومك: إيجابيات وسلبيات ونصائح", "Sleep analysis: positives, negatives & tips"), icon: "text.magnifyingglass",
+                              footnote: tr("تحليل تلقائي من بيانات نومك الفعلية آخر ليلة وأسبوع، للإرشاد العام وليس تشخيصًا طبيًا.", "Automatic analysis from your real last-night and weekly data. General guidance, not a diagnosis.")) {
+                        let analysis = SleepAnalyzer.analyze(
+                            night: night, weekly: health.weeklySleep,
+                            goalHours: settings.sleepGoalHours,
+                            awakenings: health.awakeningsCount,
+                            latencyMinutes: health.sleepLatencyMinutes)
+                        analysisSection(tr("إيجابيات نومك ✅", "Positives ✅"), analysis.positives, "checkmark.circle.fill", .green)
+                        analysisSection(tr("سلبيات تحتاج انتباه ⚠️", "Needs attention ⚠️"), analysis.negatives, "exclamationmark.triangle.fill", .orange)
+                        analysisSection(tr("نصائح لليلة الجاية 💡", "Tips for tonight 💡"), analysis.tips, "lightbulb.fill", .cyan)
+                        Divider()
+                        HStack(spacing: 14) {
+                            BigStat(label: tr("وقت الغفو", "Time to fall asleep"),
+                                    value: health.sleepLatencyMinutes.map { tr("\(Int($0.rounded())) د", "\(Int($0.rounded())) min") } ?? "—", color: .purple)
+                            BigStat(label: tr("عدد الاستيقاظات", "Awakenings"),
+                                    value: health.awakeningsCount.map { "\($0)" } ?? "—", color: .orange)
+                        }
+                        HStack(spacing: 14) {
+                            if let wake = night.wakeTime {
+                                BigStat(label: tr("موعد نومك المثالي", "Your ideal bedtime"),
+                                        value: SleepAnalyzer.idealBedtime(wakeTime: wake, goalHours: settings.sleepGoalHours)
+                                            .formatted(date: .omitted, time: .shortened), color: .indigo)
+                            }
+                            if let dev = Insights.bedtimeConsistencyMinutes(nights: health.weeklySleep) {
+                                BigStat(label: tr("درجة ثبات الموعد", "Consistency score"),
+                                        value: "\(SleepAnalyzer.consistencyScore(deviationMinutes: dev))/100", color: .teal)
+                            }
                         }
                     }
                     GlassCard(title: tr("حيويات الليل", "Overnight vitals"), icon: "heart.fill",
@@ -393,6 +466,29 @@ struct SleepView: View {
         .refreshable { await health.refresh() }
     }
 
+    @ViewBuilder
+    private func analysisSection(_ title: String, _ lines: [String], _ icon: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.title3.bold()).foregroundStyle(color)
+            if lines.isEmpty {
+                Text(tr("لا شي يذكر هنا، وضعك تمام.", "Nothing to flag here."))
+                    .foregroundStyle(.primary.opacity(0.80))
+            } else {
+                ForEach(lines, id: \.self) { line in
+                    Label {
+                        Text(line).foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: icon).foregroundStyle(color)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(color.opacity(0.35), lineWidth: 0.8))
+                }
+            }
+        }
+    }
     private func stageRow(_ name: String, _ seconds: TimeInterval, _ total: TimeInterval, _ color: Color) -> some View {
         VStack(spacing: 6) {
             HStack {
@@ -421,9 +517,17 @@ struct SleepView: View {
 }
 
 func header(_ title: String, _ icon: String) -> some View {
-    HStack(spacing: 10) {
-        Image(systemName: icon).font(.title).foregroundStyle(.cyan)
-        Text(title).font(.system(size: 32, weight: .bold)).foregroundStyle(.primary)
+    HStack(spacing: 12) {
+        Image(systemName: icon).font(.system(size: 34))
+            .foregroundStyle(LinearGradient(colors: [.yellow, .cyan],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing))
+            .shadow(color: .cyan.opacity(0.45), radius: 10)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.system(size: 32, weight: .bold, design: .rounded))
+                .foregroundStyle(.primary)
+            Text(Date().formatted(date: .complete, time: .omitted))
+                .font(.subheadline).foregroundStyle(.primary.opacity(0.72))
+        }
         Spacer()
     }
 }
@@ -525,6 +629,26 @@ struct ActivityView: View {
                         let avg = health.weeklySteps.reduce(0) { $0 + $1.value } / Double(health.weeklySteps.count)
                         Text(tr("متوسط خطواتك: \(Format.number(avg)) خطوة في اليوم", "Your average: \(Format.number(avg)) steps per day"))
                             .font(.headline).foregroundStyle(.primary)
+                    }
+                }
+
+                GlassCard(title: tr("لياقة القلب وسرعة المشي", "Cardio fitness & walking speed"), icon: "heart.circle.fill",
+                          footnote: tr("VO2 Max تقدير لياقة قلبك من ساعة آبل، وسرعة مشيك متوسط اليوم. شرطة تعني بيانات غير متاحة بعد.", "VO2 Max is your Apple Watch cardio-fitness estimate; walking speed is today's average. A dash means no data yet.")) {
+                    HStack(spacing: 14) {
+                        BigStat(label: tr("لياقة القلب VO2 Max", "Cardio fitness VO2 Max"),
+                                value: health.vo2Max.map { String(format: "%.1f", $0) } ?? "—", color: .red)
+                        BigStat(label: tr("سرعة المشي", "Walking speed"),
+                                value: health.walkingSpeedKmh.map {
+                                    settings.useMiles
+                                        ? String(format: "%.1f ", $0 * 0.621371) + tr("ميل/س", "mph")
+                                        : String(format: "%.1f ", $0) + tr("كم/س", "km/h")
+                                } ?? "—", color: .teal)
+                    }
+                    HStack(spacing: 14) {
+                        BigStat(label: tr("متوسط النبض اليوم", "Average HR today"),
+                                value: health.avgHeartRateToday.map { "\(Int($0.rounded())) " + tr("ن/د", "bpm") } ?? "—", color: .pink)
+                        BigStat(label: tr("أعلى نبض اليوم", "Max HR today"),
+                                value: health.maxHeartRateToday.map { "\(Int($0.rounded())) " + tr("ن/د", "bpm") } ?? "—", color: .orange)
                     }
                 }
                 if settings.showWorkouts {
@@ -725,7 +849,7 @@ struct SettingsView: View {
                     .buttonStyle(.bordered).tint(.primary).controlSize(.large)
                 }
                 VStack(spacing: 6) {
-                    Text(tr("لونا ستيبس • الإصدار ١.١.٠", "LunaSteps • Version 1.1.0"))
+                    Text(tr("قمر • الإصدار ١.٢.٠", "Qamar • Version 1.2.0"))
                         .font(.headline).foregroundStyle(.primary)
                     Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                         .font(.subheadline.bold()).foregroundStyle(.cyan)
@@ -769,7 +893,17 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                header(tr("لونا ستيبس", "LunaSteps"), "moon.stars.fill")
+                header(tr("قمر", "Qamar"), "moon.stars.fill")
+                HStack(spacing: 12) {
+                    quickStat("shoeprints.fill", .green,
+                              tr("خطوات", "Steps"), Format.number(health.stepsToday))
+                    quickStat("moon.zzz.fill", .indigo,
+                              tr("نوم", "Sleep"),
+                              health.lastNight.map { Format.duration($0.totalAsleep) } ?? "—")
+                    quickStat("flame.fill", .red,
+                              tr("سعرات نشطة", "Active kcal"),
+                              Format.number(health.activeEnergyToday))
+                }
                 let sleepScore = health.lastNight.map { Insights.sleepScore($0, goalHours: settings.sleepGoalHours) }
                 let recovery = RecoveryLogic.recoveryScore(sleepScore: sleepScore, hrv: health.hrvSDNN, restingHR: health.restingHeartRate)
                 let strain = RecoveryLogic.strainScore(activeKcal: health.activeEnergyToday,
@@ -856,15 +990,29 @@ struct HomeView: View {
         .scrollContentBackground(.hidden)
         .refreshable { await health.refresh() }
     }
+    private func quickStat(_ icon: String, _ color: Color, _ label: String, _ value: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon).font(.title3).foregroundStyle(color)
+            Text(value).font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(.caption).foregroundStyle(.primary.opacity(0.72))
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22)
+            .stroke(LinearGradient(colors: [.white.opacity(0.7), color.opacity(0.35)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1))
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
+    }
     private func summaryText(recovery: Int?, sleepScore: Int?, strain: Double) -> String {
         tr("""
-        🌙 لونا ستيبس — ملخص اليوم
+        🌙 قمر — ملخص اليوم
         الاستشفاء: \(recovery.map(String.init) ?? "—")/١٠٠ • درجة النوم: \(sleepScore.map(String.init) ?? "—")/١٠٠
         الخطوات: \(Format.number(health.stepsToday)) • الإجهاد: \(String(format: "%.1f", strain))/٢١
         السعرات النشطة: \(settings.energy(health.activeEnergyToday))
         تم تصميمه وتطويره من قبل XPLZ
         """, """
-        🌙 LunaSteps — Today's summary
+        🌙 Qamar — Today's summary
         Recovery: \(recovery.map(String.init) ?? "—")/100 • Sleep score: \(sleepScore.map(String.init) ?? "—")/100
         Steps: \(Format.number(health.stepsToday)) • Strain: \(String(format: "%.1f", strain))/21
         Active calories: \(settings.energy(health.activeEnergyToday))
@@ -897,7 +1045,7 @@ struct HistoryView: View {
                                             .font(.caption2)
                                     }
                                     .frame(maxWidth: .infinity).padding(.vertical, 8)
-                                    .background(Color.indigo.opacity(0.15 + 0.75 * min(1, night.totalAsleep / (settings.sleepGoalHours * 3600))),
+                                    .background(Color.indigo.opacity(0.15 + 0.75 * SleepAnalyzer.heatFraction(value: night.totalAsleep, goal: settings.sleepGoalHours * 3600)),
                                                 in: RoundedRectangle(cornerRadius: 12))
                                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35), lineWidth: 0.8))
                                     .foregroundStyle(.white)
@@ -925,7 +1073,7 @@ struct HistoryView: View {
                                     Text(String(format: "%.1fk", day.value / 1000)).font(.caption2)
                                 }
                                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                                .background(Color.green.opacity(0.12 + 0.78 * min(1, day.value / Double(max(1, settings.stepGoal)))),
+                                .background(Color.green.opacity(0.12 + 0.78 * SleepAnalyzer.heatFraction(value: day.value, goal: Double(max(1, settings.stepGoal)))),
                                             in: RoundedRectangle(cornerRadius: 12))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.35), lineWidth: 0.8))
                                 .foregroundStyle(.white)

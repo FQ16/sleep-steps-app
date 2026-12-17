@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>LunaSteps</string>
+	<string>Qamar</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>يقرأ التطبيق بيانات النوم والخطوات والسعرات من تطبيق الصحة لعرضها لك، قراءة فقط ودون إرسالها لأي جهة.</string>
 	<key>NSHealthUpdateUsageDescription</key>
@@ -13,7 +13,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleName</key>
-	<string>LunaSteps</string>
+	<string>Qamar</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

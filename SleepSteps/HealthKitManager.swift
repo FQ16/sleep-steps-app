@@ -49,6 +49,10 @@ final class HealthKitManager: ObservableObject {
     @Published var avgHeartRateToday: Double? = nil
     @Published var workoutsWeek: [WorkoutInfo] = []
     @Published var authStatusText: String = ""
+    @Published var awakeningsCount: Int? = nil
+    @Published var sleepLatencyMinutes: Double? = nil
+    @Published var vo2Max: Double? = nil
+    @Published var walkingSpeedKmh: Double? = nil
 
     private let store = HKHealthStore()
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -59,7 +63,7 @@ final class HealthKitManager: ObservableObject {
             .stepCount, .activeEnergyBurned, .basalEnergyBurned,
             .flightsClimbed, .distanceWalkingRunning, .walkingSpeed, .runningSpeed,
             .restingHeartRate, .heartRateVariabilitySDNN, .oxygenSaturation, .respiratoryRate,
-            .appleExerciseTime, .appleStandTime, .heartRate
+            .appleExerciseTime, .appleStandTime, .heartRate, .vo2Max
         ]
         for id in ids {
             if let t = HKObjectType.quantityType(forIdentifier: id) { types.insert(t) }
@@ -125,8 +129,17 @@ final class HealthKitManager: ObservableObject {
         lastNight = nights.last
         if let last = nights.last {
             lastNightSegments = (segmentsByNight[last.nightDate] ?? []).sorted { $0.start < $1.start }
+            let awakeSegs = lastNightSegments.filter { $0.stage == .awake && $0.duration >= 60 }
+            awakeningsCount = awakeSegs.count
+            if let bed = last.bedtime,
+               let firstAsleep = lastNightSegments.first(where: { $0.stage.isAsleep }) {
+                let mins = firstAsleep.start.timeIntervalSince(bed) / 60
+                sleepLatencyMinutes = (mins >= 0 && mins < 180) ? mins : nil
+            } else { sleepLatencyMinutes = nil }
         } else {
             lastNightSegments = []
+            awakeningsCount = nil
+            sleepLatencyMinutes = nil
         }
     }
 
@@ -151,6 +164,13 @@ final class HealthKitManager: ObservableObject {
         hrvSDNN = await latestAverage(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli))
         if let spo2 = await latestAverage(.oxygenSaturation, unit: .percent()) { bloodOxygen = spo2 * 100 }
         respiratoryRate = await latestAverage(.respiratoryRate, unit: HKUnit.count().unitDivided(by: .minute()))
+        let vo2Unit = HKUnit.literUnit(with: .milli)
+            .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
+        vo2Max = await latestAverage(.vo2Max, unit: vo2Unit)
+        if let speed = await average(.walkingSpeed, unit: .meter().unitDivided(by: .second()),
+                                     from: todayStart, to: Date()) {
+            walkingSpeedKmh = speed * 3.6
+        } else { walkingSpeedKmh = nil }
         workoutsToday = await loadWorkouts(from: todayStart)
         workoutsWeek = await loadWorkouts(from: weekStart)
         let monthStart = cal.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
@@ -188,6 +208,18 @@ final class HealthKitManager: ObservableObject {
             let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: predicate,
                                           options: .cumulativeSum) { _, stats, _ in
                 cont.resume(returning: stats?.sumQuantity()?.doubleValue(for: unit) ?? 0)
+            }
+            store.execute(query)
+        }
+    }
+
+    private func average(_ id: HKQuantityTypeIdentifier, unit: HKUnit, from: Date, to: Date) async -> Double? {
+        guard let type = HKObjectType.quantityType(forIdentifier: id) else { return nil }
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: to, options: .strictStartDate)
+        return await withCheckedContinuation { cont in
+            let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: predicate,
+                                          options: .discreteAverage) { _, stats, _ in
+                cont.resume(returning: stats?.averageQuantity()?.doubleValue(for: unit))
             }
             store.execute(query)
         }

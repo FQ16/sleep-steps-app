@@ -71,4 +71,61 @@ final class LogicTests: XCTestCase {
         let zones = RecoveryLogic.heartRateZones(samples: [(80, 10), (110, 5), (130, 3), (150, 2), (170, 1)])
         XCTAssertEqual(zones, [10, 5, 3, 2, 1])
     }
+
+    private func night(asleep: Double, inBed: Double, deep: Double, rem: Double,
+                       awake: Double, bedHour: Int = 23) -> SleepNightSummary {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 3 * 3600)!
+        let bed = cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: bedHour))!
+        return SleepNightSummary(nightDate: bed, bedtime: bed,
+                                 wakeTime: bed.addingTimeInterval(inBed * 3600),
+                                 totalAsleep: asleep * 3600, timeInBed: inBed * 3600,
+                                 deep: deep * 3600, core: max(0, asleep - deep - rem) * 3600,
+                                 rem: rem * 3600, awake: awake * 3600)
+    }
+
+    func testAnalyzerGoodNight() {
+        let good = night(asleep: 8, inBed: 8.4, deep: 1.4, rem: 1.8, awake: 0.2)
+        let r = SleepAnalyzer.analyze(night: good, weekly: [good, good, good],
+                                      goalHours: 8, awakenings: 1, latencyMinutes: 10)
+        XCTAssertFalse(r.positives.isEmpty)
+        XCTAssertTrue(r.negatives.isEmpty, "negatives: \(r.negatives)")
+        XCTAssertFalse(r.tips.isEmpty)
+    }
+
+    func testAnalyzerBadNight() {
+        let bad = night(asleep: 5, inBed: 7, deep: 0.3, rem: 0.5, awake: 1, bedHour: 2)
+        let r = SleepAnalyzer.analyze(night: bad, weekly: [bad, bad, bad],
+                                      goalHours: 8, awakenings: 7, latencyMinutes: 45)
+        XCTAssertGreaterThanOrEqual(r.negatives.count, 4)
+        XCTAssertGreaterThanOrEqual(r.tips.count, 3)
+    }
+
+    func testIdealBedtimeAndConsistencyAndHeat() {
+        let wake = Date(timeIntervalSince1970: 1_700_000_000)
+        let bed = SleepAnalyzer.idealBedtime(wakeTime: wake, goalHours: 8)
+        XCTAssertEqual(wake.timeIntervalSince(bed), 8.25 * 3600, accuracy: 1)
+        XCTAssertEqual(SleepAnalyzer.consistencyScore(deviationMinutes: 0), 100)
+        XCTAssertEqual(SleepAnalyzer.consistencyScore(deviationMinutes: 130), 0)
+        XCTAssertEqual(SleepAnalyzer.heatFraction(value: 5000, goal: 10000), 0.5, accuracy: 0.001)
+        XCTAssertEqual(SleepAnalyzer.heatFraction(value: 20000, goal: 10000), 1)
+        XCTAssertEqual(SleepAnalyzer.heatFraction(value: 5, goal: 0), 0)
+    }
+
+    func testStreakAndConsistency() {
+        struct D: DayValueLike { let value: Double }
+        let days = [D(value: 12000), D(value: 11000), D(value: 3000)]
+        XCTAssertEqual(Insights.stepStreak(days: days, goal: 10000), 2)
+        let n1 = night(asleep: 8, inBed: 8.4, deep: 1.4, rem: 1.8, awake: 0.2, bedHour: 23)
+        let n2 = night(asleep: 8, inBed: 8.4, deep: 1.4, rem: 1.8, awake: 0.2, bedHour: 23)
+        let dev = Insights.bedtimeConsistencyMinutes(nights: [n1, n2])
+        XCTAssertNotNil(dev)
+        XCTAssertEqual(dev ?? -1, 0, accuracy: 1)
+    }
+
+    func testRecoveryNilAndStrainCap() {
+        XCTAssertNil(RecoveryLogic.recoveryScore(sleepScore: nil, hrv: nil, restingHR: nil))
+        XCTAssertLessThanOrEqual(RecoveryLogic.strainScore(activeKcal: 5000, exerciseMinutes: 600, steps: 100000), 21)
+        XCTAssertEqual(RecoveryLogic.heartRateZones(samples: []), [0, 0, 0, 0, 0])
+    }
 }

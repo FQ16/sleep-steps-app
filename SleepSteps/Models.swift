@@ -243,3 +243,148 @@ enum RecoveryLogic {
         days.max { $0.value < $1.value }
     }
 }
+
+// MARK: - تحليل النوم: إيجابيات وسلبيات ونصائح من بيانات فعلية
+struct SleepAnalysisResult: Equatable {
+    var positives: [String] = []
+    var negatives: [String] = []
+    var tips: [String] = []
+}
+
+enum SleepAnalyzer {
+    /// نسبة مرحلة من إجمالي النوم ٠...١
+    static func share(_ part: TimeInterval, of total: TimeInterval) -> Double {
+        total > 0 ? part / total : 0
+    }
+    /// درجة ثبات موعد النوم ٠...١٠٠ من الانحراف بالدقائق
+    static func consistencyScore(deviationMinutes: Double) -> Int {
+        max(0, 100 - Int(min(100, deviationMinutes).rounded()))
+    }
+    /// موعد نوم مقترح للاستيقاظ في وقت معيّن مع هامش ١٥ دقيقة للدخول في النوم
+    static func idealBedtime(wakeTime: Date, goalHours: Double) -> Date {
+        wakeTime.addingTimeInterval(-(goalHours * 3600 + 15 * 60))
+    }
+    /// كسر حرارة خلية تقويم ٠...١
+    static func heatFraction(value: Double, goal: Double) -> Double {
+        guard goal > 0 else { return 0 }
+        return min(1, max(0, value / goal))
+    }
+
+    static func analyze(night: SleepNightSummary, weekly: [SleepNightSummary],
+                        goalHours: Double, awakenings: Int? = nil,
+                        latencyMinutes: Double? = nil) -> SleepAnalysisResult {
+        var r = SleepAnalysisResult()
+        let goal = goalHours * 3600
+        // المدة
+        if night.totalAsleep >= goal {
+            r.positives.append(tr("نمت \(Format.duration(night.totalAsleep)) وحققت هدفك كاملًا، جسمك أخذ حاجته من الراحة.",
+                                  "You slept \(Format.duration(night.totalAsleep)) and hit your full goal."))
+        } else if night.totalAsleep >= goal - 3600 {
+            r.negatives.append(tr("نومك \(Format.duration(night.totalAsleep)) أقل من هدفك بـ\(Format.duration(goal - night.totalAsleep)).",
+                                  "You slept \(Format.duration(night.totalAsleep)), \(Format.duration(goal - night.totalAsleep)) short of your goal."))
+            r.tips.append(tr("قدّم موعد نومك الليلة بنفس مقدار النقص تقريبًا عشان تعوّض بدون ما تغيّر وقت استيقاظك.",
+                             "Move tonight's bedtime earlier by about the shortfall, keeping your wake time fixed."))
+        } else {
+            r.negatives.append(tr("نومك قصير: \(Format.duration(night.totalAsleep)) فقط مقابل هدف \(Format.duration(goal)).",
+                                  "Short sleep: only \(Format.duration(night.totalAsleep)) vs a \(Format.duration(goal)) goal."))
+            r.tips.append(tr("خلّ الليلة أولوية للنوم: ابدأ التهدئة قبل موعدك بساعة وقلّل الشاشات والكافيين من العصر.",
+                             "Make tonight a sleep priority: wind down an hour before bed and cut screens and late caffeine."))
+        }
+        // الكفاءة
+        if night.efficiency >= 0.90 {
+            r.positives.append(tr("كفاءة نومك ممتازة، أغلب وقتك في السرير نوم فعلي بدون تقطع كثير.",
+                                  "Excellent sleep efficiency; most of your time in bed was real sleep."))
+        } else if night.efficiency < 0.85 {
+            r.negatives.append(tr("كفاءة نومك منخفضة، قضيت وقتًا طويلًا في السرير صاحيًا أو متقلبًا.",
+                                  "Low sleep efficiency; you spent a long time in bed awake or restless."))
+            r.tips.append(tr("لا تدخل السرير إلا وانت نعسان فعلًا، وخلّ الجوال بعيدًا عنك قبل النوم بنصف ساعة.",
+                             "Only get into bed when truly sleepy, and keep your phone away for 30 minutes before bed."))
+        }
+        // العميق والأحلام
+        let deepShare = share(night.deep, of: night.totalAsleep)
+        if night.deep > 0 && deepShare >= 0.13 {
+            r.positives.append(tr("نومك العميق جيد، وهو المسؤول عن ترميم الجسم والطاقة.",
+                                  "Good deep sleep, which restores your body and energy."))
+        } else if night.deep > 0 && deepShare < 0.10 {
+            r.negatives.append(tr("نسبة نومك العميق قليلة الليلة، وقد تحس إن نومك ما شبّعك.",
+                                  "Deep sleep share was low tonight, so sleep may not feel refreshing."))
+            r.tips.append(tr("الرياضة نهارًا وبرودة الغرفة وظلمتها تساعد على نوم عميق أكثر.",
+                             "Daytime exercise plus a cool, dark room help deepen sleep."))
+        }
+        let remShare = share(night.rem, of: night.totalAsleep)
+        if night.rem > 0 && remShare >= 0.18 {
+            r.positives.append(tr("نوم الأحلام (REM) عندك بنسبة صحية، مهم للذاكرة والمزاج.",
+                                  "Healthy REM share, important for memory and mood."))
+        } else if night.rem > 0 && remShare < 0.15 {
+            r.negatives.append(tr("نسبة نوم الأحلام (REM) أقل من المعتاد الليلة.",
+                                  "REM share was lower than usual tonight."))
+            r.tips.append(tr("النوم الكافي وموعد ثابت كل ليلة يرفعان نسبة الأحلام تدريجيًا.",
+                             "Enough sleep at a consistent time gradually raises REM share."))
+        }
+        // اليقظة والاستيقاظات
+        if night.awake > 30 * 60 {
+            r.negatives.append(tr("استيقظت أثناء الليل لمدة \(Format.duration(night.awake)) إجمالًا.",
+                                  "You were awake for \(Format.duration(night.awake)) during the night."))
+            r.tips.append(tr("قلّل السوائل قبل النوم بساعتين، وإذا صحيت لا تشيك على الجوال عشان ترجع تنام أسرع.",
+                             "Reduce fluids two hours before bed, and avoid checking your phone if you wake."))
+        } else if night.timeInBed > 0 {
+            r.positives.append(tr("تقطّع نومك قليل، نمت باستمرارية جيدة.",
+                                  "Little fragmentation; your sleep was nicely continuous."))
+        }
+        if let awakenings, awakenings > 4 {
+            r.negatives.append(tr("عدد استيقاظاتك \(awakenings) مرات، أكثر من المعتاد.",
+                                  "You woke \(awakenings) times, more than usual."))
+        }
+        if let latencyMinutes, latencyMinutes > 30 {
+            r.negatives.append(tr("أخذت \(Int(latencyMinutes.rounded())) دقيقة عشان تغفو بعد دخولك السرير.",
+                                  "It took \(Int(latencyMinutes.rounded())) minutes to fall asleep."))
+            r.tips.append(tr("روتين تهدئة ثابت قبل النوم (إضاءة خافتة وتنفس هادئ) يختصر وقت الغفو.",
+                             "A fixed wind-down routine shortens time to fall asleep."))
+        } else if let latencyMinutes, latencyMinutes <= 20 {
+            r.positives.append(tr("غفوت بسرعة خلال \(Int(latencyMinutes.rounded())) دقيقة تقريبًا.",
+                                  "You fell asleep quickly, in about \(Int(latencyMinutes.rounded())) minutes."))
+        }
+        // توقيت النوم
+        if let bed = night.bedtime {
+            let hour = Calendar.current.component(.hour, from: bed)
+            if hour >= 1 && hour < 5 {
+                r.negatives.append(tr("نمت متأخرًا بعد منتصف الليل، والتأخير يقلل جودة أول الليل.",
+                                      "You went to bed late after midnight, which lowers early-night quality."))
+                r.tips.append(tr("جرّب تقدّم موعدك ربع ساعة كل يومين لين توصل لموعد أبكر يناسبك.",
+                                 "Shift bedtime 15 minutes earlier every two days until it suits you."))
+            } else if hour >= 21 || hour == 0 {
+                r.positives.append(tr("موعد نومك في وقت مناسب من الليل.",
+                                      "Your bedtime was at a good time of night."))
+            }
+        }
+        // الثبات والدين أسبوعيًا
+        if weekly.count > 2, let dev = Insights.bedtimeConsistencyMinutes(nights: weekly) {
+            if dev <= 30 {
+                r.positives.append(tr("موعد نومك ثابت هالأسبوع، وساعتك البيولوجية تحب الثبات.",
+                                      "Your bedtime was consistent this week; your body clock loves that."))
+            } else if dev > 60 {
+                r.negatives.append(tr("موعد نومك متقلب هالأسبوع بانحراف ±\(Int(dev.rounded())) دقيقة.",
+                                      "Your bedtime varied this week by ±\(Int(dev.rounded())) minutes."))
+                r.tips.append(tr("ثبّت وقت الاستيقاظ أولًا كل يوم، وموعد النوم بيستقر معه.",
+                                 "Fix your wake time first every day; bedtime will stabilize with it."))
+            }
+        }
+        if weekly.count > 2 {
+            let debt = Insights.sleepDebt(nights: weekly, goalHours: goalHours)
+            if debt > 2 * 3600 {
+                r.negatives.append(tr("عندك دين نوم \(Format.duration(debt)) متراكم هالأسبوع.",
+                                      "You have \(Format.duration(debt)) of accumulated sleep debt this week."))
+                r.tips.append(tr("عوّض الدين تدريجيًا بنوم أبكر، ولا تعتمد على نومة طويلة وحدة بالويكند.",
+                                 "Repay debt gradually with earlier nights, not one long weekend sleep."))
+            } else if debt <= 0 {
+                r.positives.append(tr("ما عندك دين نوم هالأسبوع، نومك متوازن.",
+                                      "No sleep debt this week; your sleep is balanced."))
+            }
+        }
+        if r.tips.isEmpty {
+            r.tips.append(tr("حافظ على نفس الموعد والروتين الليلة، الثبات هو سر نومك الجيد.",
+                             "Keep the same time and routine tonight; consistency is your secret."))
+        }
+        return r
+    }
+}
