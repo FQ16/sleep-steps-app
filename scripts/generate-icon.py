@@ -65,3 +65,14 @@ for name, size in SLOTS.items():
     if size not in cache: cache[size] = render(size)
     open(os.path.join(out, name), 'wb').write(cache[size])
     print('wrote', name, size)
+
+# Loose icon files at bundle root: some signing tools strip Assets.car,
+# and 3x devices need AppIcon60x60@3x.png present as a real file.
+import shutil
+app_dir = os.path.join(os.path.dirname(__file__), '..', 'SleepSteps')
+for src, dst in [("icon-60@2x.png", "AppIcon60x60@2x.png"),
+                 ("icon-60@3x.png", "AppIcon60x60@3x.png"),
+                 ("icon-76@2x-ipad.png", "AppIcon76x76@2x~ipad.png"),
+                 ("icon-83.5@2x-ipad.png", "AppIcon83.5x83.5@2x~ipad.png")]:
+    shutil.copyfile(os.path.join(out, src), os.path.join(app_dir, dst))
+    print('loose', dst)
