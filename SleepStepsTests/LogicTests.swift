@@ -128,4 +128,78 @@ final class LogicTests: XCTestCase {
         XCTAssertLessThanOrEqual(RecoveryLogic.strainScore(activeKcal: 5000, exerciseMinutes: 600, steps: 100000), 21)
         XCTAssertEqual(RecoveryLogic.heartRateZones(samples: []), [0, 0, 0, 0, 0])
     }
+
+    // MARK: - v2.0.0: ١٠٠ ميزة ومقاييس الجسم
+    func testFeatureCatalogAtLeast100Unique() {
+        XCTAssertGreaterThanOrEqual(FeatureCatalog.count, 100)
+        let arabic = FeatureCatalog.all.map(\.ar)
+        XCTAssertEqual(Set(arabic).count, arabic.count, "أسماء المميزات العربية مكررة")
+        let english = FeatureCatalog.all.map(\.en)
+        XCTAssertEqual(Set(english).count, english.count, "Feature names duplicated")
+    }
+
+    func testMetricCatalogCoversBodySystems() {
+        XCTAssertGreaterThanOrEqual(MetricCatalog.all.count, 45)
+        let ids = MetricCatalog.all.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+        for section in MetricSection.allCases {
+            XCTAssertFalse(MetricCatalog.defs(in: section).isEmpty, "قسم فارغ: \(section)")
+        }
+        for required in ["heartRate", "restingHR", "hrv", "respiratory", "spo2", "wristTemp",
+                         "weight", "bmi", "bpSystolic", "glucose", "water", "daylight",
+                         "steps", "distanceCycling", "flights", "walkingSpeed", "steadiness"] {
+            XCTAssertNotNil(MetricCatalog.def(id: required), "مقياس مفقود: \(required)")
+        }
+    }
+
+    func testMetricDataTrendBestLowest() {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        var series: [DayValue] = []
+        for i in 0..<14 {
+            let d = cal.date(byAdding: .day, value: i - 13, to: today)!
+            series.append(DayValue(date: d, value: i < 7 ? 50 : 100))
+        }
+        let data = MetricData(today: 100, series: series)
+        XCTAssertEqual(data.weekAverage ?? 0, 100, accuracy: 0.01)
+        XCTAssertEqual(data.previousWeekAverage ?? 0, 50, accuracy: 0.01)
+        XCTAssertEqual(data.trendPercent ?? 0, 100, accuracy: 0.01)
+        XCTAssertEqual(data.best?.value ?? 0, 100)
+        XCTAssertEqual(data.lowest?.value ?? 0, 50)
+        XCTAssertTrue(data.hasData)
+        XCTAssertFalse(MetricData().hasData)
+        XCTAssertNil(MetricData().trendPercent)
+    }
+
+    func testBodyAnalyzersProduceGuidance() {
+        let heart = BodyAnalyzer.analyzeHeart(restingHR: 55, hrv: 70, spo2: 98, avgHR: 72, maxHR: 150)
+        XCTAssertFalse(heart.positives.isEmpty)
+        XCTAssertFalse(heart.tips.isEmpty)
+        let weakHeart = BodyAnalyzer.analyzeHeart(restingHR: 92, hrv: 20, spo2: 92, avgHR: 90, maxHR: 120)
+        XCTAssertFalse(weakHeart.negatives.isEmpty)
+        XCTAssertFalse(weakHeart.tips.isEmpty)
+        let breathing = BodyAnalyzer.analyzeBreathing(respiratory: 15, spo2: 97, wristTemp: 36.5)
+        XCTAssertFalse(breathing.positives.isEmpty)
+        let activity = BodyAnalyzer.analyzeActivity(steps: 12000, stepGoal: 10000,
+                                                    exerciseMinutes: 45, standHours: 13, activeKcal: 700)
+        XCTAssertGreaterThanOrEqual(activity.positives.count, 3)
+        let lazy = BodyAnalyzer.analyzeActivity(steps: 1000, stepGoal: 10000,
+                                                exerciseMinutes: 5, standHours: 4, activeKcal: 100)
+        XCTAssertFalse(lazy.negatives.isEmpty)
+        XCTAssertFalse(lazy.tips.isEmpty)
+    }
+
+    func testEnergyAndRegularityBounds() {
+        let energy = BodyAnalyzer.energyScore(sleepScore: 90, recovery: 80, steps: 10000, stepGoal: 10000)
+        XCTAssertNotNil(energy)
+        XCTAssertTrue((0...100).contains(energy ?? -1))
+        XCTAssertNil(BodyAnalyzer.energyScore(sleepScore: nil, recovery: nil, steps: 0, stepGoal: 10000))
+        let nights = (0..<5).map { _ in
+            night(asleep: 8, inBed: 8.4, deep: 1.4, rem: 1.8, awake: 0.2, bedHour: 23)
+        }
+        let regularity = BodyAnalyzer.sleepRegularity(nights: nights)
+        XCTAssertNotNil(regularity)
+        XCTAssertTrue((0...100).contains(regularity ?? -1))
+        XCTAssertNil(BodyAnalyzer.sleepRegularity(nights: []))
+    }
 }

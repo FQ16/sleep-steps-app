@@ -19,6 +19,8 @@ final class AppSettings: ObservableObject {
     @Published var bedtimeHour: Int { didSet { UserDefaults.standard.set(bedtimeHour, forKey: "bedtimeHour") } }
     @Published var bedtimeMinute: Int { didSet { UserDefaults.standard.set(bedtimeMinute, forKey: "bedtimeMinute") } }
     @Published var weeklyStepGoal: Int { didSet { UserDefaults.standard.set(weeklyStepGoal, forKey: "weeklyStepGoal") } }
+    @Published var showHeart: Bool { didSet { UserDefaults.standard.set(showHeart, forKey: "showHeart") } }
+    @Published var showBody: Bool { didSet { UserDefaults.standard.set(showBody, forKey: "showBody") } }
 
     init() {
         let d = UserDefaults.standard
@@ -36,6 +38,8 @@ final class AppSettings: ObservableObject {
         bedtimeHour = d.object(forKey: "bedtimeHour") as? Int ?? 23
         bedtimeMinute = d.object(forKey: "bedtimeMinute") as? Int ?? 0
         weeklyStepGoal = d.object(forKey: "weeklyStepGoal") as? Int ?? 70000
+        showHeart = d.object(forKey: "showHeart") as? Bool ?? true
+        showBody = d.object(forKey: "showBody") as? Bool ?? true
     }
 
     func distance(_ meters: Double) -> String {
@@ -76,6 +80,14 @@ struct ContentView: View {
                     if settings.showSleep {
                         SleepView(health: health, settings: settings)
                             .tabItem { Label(tr("النوم", "Sleep"), systemImage: "moon.zzz.fill") }.tag(1)
+                    }
+                    if settings.showHeart {
+                        HeartView(health: health, settings: settings)
+                            .tabItem { Label(tr("القلب", "Heart"), systemImage: "heart.fill") }.tag(5)
+                    }
+                    if settings.showBody {
+                        BodyView(health: health, settings: settings)
+                            .tabItem { Label(tr("الجسم", "Body"), systemImage: "person.fill") }.tag(6)
                     }
                     if settings.showActivity {
                         ActivityView(health: health, settings: settings)
@@ -573,6 +585,12 @@ struct ActivityView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                AnalysisCard(title: tr("تحليل نشاطك", "Activity analysis"), icon: "figure.run.circle.fill",
+                             result: BodyAnalyzer.analyzeActivity(
+                                steps: health.stepsToday, stepGoal: settings.stepGoal,
+                                exerciseMinutes: health.exerciseMinutesToday,
+                                standHours: health.standHoursToday,
+                                activeKcal: health.activeEnergyToday))
                 GlassCard(title: tr("خطوات اليوم وهدفك", "Today's steps and goal"), icon: "shoeprints.fill",
                           footnote: tr("هدفك اليومي \(Format.number(Double(settings.stepGoal))) خطوة، تقدر تغيّره من الإعدادات.", "Your daily goal is \(Format.number(Double(settings.stepGoal))) steps. Change it in Settings.")) {
                     BigStat(label: tr("الخطوات حتى الآن", "Steps so far"), value: Format.number(health.stepsToday), color: .green)
@@ -673,6 +691,43 @@ struct ActivityView: View {
                         }
                     }
                 }
+                if settings.showWorkouts {
+                    GlassCard(title: tr("تمارين الأسبوع", "Weekly workouts"), icon: "calendar.badge.checkmark",
+                              footnote: tr("مجموع تمارينك آخر ٧ أيام وأنواعها ومتوسط سرعتها.",
+                                           "Your last 7 days of workouts, their types and average pace.")) {
+                        let totalDuration = health.workoutsWeek.reduce(0) { $0 + $1.duration }
+                        let totalKcal = health.workoutsWeek.reduce(0) { $0 + $1.energyKcal }
+                        let totalDistance = health.workoutsWeek.reduce(0) { $0 + $1.distanceMeters }
+                        HStack(spacing: 14) {
+                            BigStat(label: tr("عدد التمارين", "Workouts"), value: "\(health.workoutsWeek.count)", color: .green)
+                            BigStat(label: tr("المدة الكلية", "Total duration"), value: Format.duration(totalDuration), color: .cyan)
+                        }
+                        HStack(spacing: 14) {
+                            BigStat(label: tr("الحرق الكلي", "Total burn"), value: settings.energy(totalKcal), color: .red)
+                            BigStat(label: tr("المسافة الكلية", "Total distance"), value: settings.distance(totalDistance), color: .orange)
+                        }
+                        let avgSpeed = StepClassifier.speedKmh(distanceMeters: totalDistance, duration: totalDuration)
+                        BigStat(label: tr("متوسط سرعة التمارين", "Average workout pace"),
+                                value: settings.useMiles
+                                    ? String(format: "%.1f ", avgSpeed * 0.621371) + tr("ميل/س", "mph")
+                                    : String(format: "%.1f ", avgSpeed) + tr("كم/س", "km/h"), color: .purple)
+                        let types = Dictionary(grouping: health.workoutsWeek, by: \.name)
+                            .map { (name: $0.key, count: $0.value.count) }
+                            .sorted { $0.count > $1.count }
+                        if types.isEmpty {
+                            Text(tr("لا تمارين مسجلة هذا الأسبوع.", "No workouts recorded this week."))
+                                .foregroundStyle(.primary.opacity(0.85))
+                        } else {
+                            ForEach(types, id: \.name) { t in
+                                HStack {
+                                    Text(t.name).font(.headline).foregroundStyle(.primary)
+                                    Spacer()
+                                    Text(tr("\(t.count) مرة", "\(t.count)x")).foregroundStyle(.primary.opacity(0.85))
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .padding(18)
         }
@@ -727,6 +782,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        NavigationStack {
         ScrollView {
             VStack(spacing: 18) {
                 header(tr("الإعدادات", "Settings"), "gearshape.fill")
@@ -772,6 +828,8 @@ struct SettingsView: View {
                     Toggle(tr("قسم النوم", "Sleep section"), isOn: $settings.showSleep).tint(.indigo)
                     Toggle(tr("قسم النشاط", "Activity section"), isOn: $settings.showActivity).tint(.green)
                     Toggle(tr("تمارين اليوم", "Today's workouts"), isOn: $settings.showWorkouts).tint(.orange)
+                    Toggle(tr("قسم القلب والتنفس", "Heart & breathing section"), isOn: $settings.showHeart).tint(.red)
+                    Toggle(tr("قسم الجسم", "Body section"), isOn: $settings.showBody).tint(.purple)
                 }
                 .foregroundStyle(.primary)
                 GlassCard(title: tr("اللغة والمظهر", "Language & appearance"), icon: "globe",
@@ -848,8 +906,20 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered).tint(.primary).controlSize(.large)
                 }
+                GlassCard(title: tr("كل مميزات قمر", "All Qamar features"), icon: "list.star") {
+                    Text(tr("التطبيق فيه \(FeatureCatalog.count) ميزة مرقمة، من النوم والقلب والتنفس إلى كل مقاييس جسمك.",
+                            "The app has \(FeatureCatalog.count) numbered features, from sleep, heart and breathing to every body metric."))
+                        .foregroundStyle(.primary)
+                    NavigationLink {
+                        FeaturesView()
+                    } label: {
+                        Label(tr("عرض كل المميزات", "View all features"), systemImage: "sparkles")
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
+                }
                 VStack(spacing: 6) {
-                    Text(tr("قمر • الإصدار ١.٢.٠", "Qamar • Version 1.2.0"))
+                    Text(tr("قمر • الإصدار ٢.٠.٠", "Qamar • Version 2.0.0"))
                         .font(.headline).foregroundStyle(.primary)
                     Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                         .font(.subheadline.bold()).foregroundStyle(.cyan)
@@ -863,6 +933,7 @@ struct SettingsView: View {
             .padding(18)
         }
         .scrollContentBackground(.hidden)
+        }
     }
 }
 
@@ -977,12 +1048,30 @@ struct HomeView: View {
                     Text(tr("تمارين هذا الأسبوع: \(health.workoutsWeek.count) تمرين", "Workouts this week: \(health.workoutsWeek.count)"))
                         .foregroundStyle(.primary).font(.headline)
                 }
+                GlassCard(title: tr("طاقة اليوم وانتظام نومك", "Today's energy & sleep regularity"), icon: "bolt.heart.fill",
+                          footnote: tr("الطاقة من نومك واستشفائك وحركتك، والانتظام من ثبات موعدي نومك واستيقاظك آخر أسبوع.",
+                                       "Energy from sleep, recovery and movement; regularity from bedtime and wake-time stability this week.")) {
+                    HStack(spacing: 14) {
+                        BigStat(label: tr("درجة طاقة اليوم", "Energy score"),
+                                value: BodyAnalyzer.energyScore(sleepScore: sleepScore, recovery: recovery,
+                                                                steps: health.stepsToday, stepGoal: settings.stepGoal)
+                                    .map { "\($0)/100" } ?? "—", color: .yellow)
+                        BigStat(label: tr("مؤشر انتظام النوم", "Sleep regularity"),
+                                value: BodyAnalyzer.sleepRegularity(nights: health.weeklySleep)
+                                    .map { "\($0)/100" } ?? "—", color: .indigo)
+                    }
+                }
                 GlassCard(title: tr("ملخصك للمشاركة", "Share your summary"), icon: "square.and.arrow.up") {
                     ShareLink(item: summaryText(recovery: recovery, sleepScore: sleepScore, strain: strain)) {
                         Label(tr("مشاركة ملخص اليوم", "Share today's summary"), systemImage: "square.and.arrow.up")
                             .font(.headline).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
+                    ShareLink(item: weeklySummaryText()) {
+                        Label(tr("تصدير ملخص الأسبوع", "Export weekly summary"), systemImage: "calendar.badge.plus")
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered).tint(.cyan).controlSize(.large)
                 }
             }
             .padding(18)
@@ -1016,6 +1105,22 @@ struct HomeView: View {
         Recovery: \(recovery.map(String.init) ?? "—")/100 • Sleep score: \(sleepScore.map(String.init) ?? "—")/100
         Steps: \(Format.number(health.stepsToday)) • Strain: \(String(format: "%.1f", strain))/21
         Active calories: \(settings.energy(health.activeEnergyToday))
+        Designed & developed by XPLZ
+        """)
+    }
+    private func weeklySummaryText() -> String {
+        let weekSteps = health.weeklySteps.reduce(0) { $0 + $1.value }
+        let avgSleep = health.weeklySleep.isEmpty ? 0
+            : health.weeklySleep.reduce(0) { $0 + $1.totalAsleep } / Double(health.weeklySleep.count)
+        return tr("""
+        🌙 قمر — ملخص الأسبوع
+        خطوات الأسبوع: \(Format.number(weekSteps)) • متوسط النوم: \(Format.duration(avgSleep))
+        تمارين الأسبوع: \(health.workoutsWeek.count) تمرين
+        تم تصميمه وتطويره من قبل XPLZ
+        """, """
+        🌙 Qamar — Weekly summary
+        Weekly steps: \(Format.number(weekSteps)) • Average sleep: \(Format.duration(avgSleep))
+        Workouts this week: \(health.workoutsWeek.count)
         Designed & developed by XPLZ
         """)
     }

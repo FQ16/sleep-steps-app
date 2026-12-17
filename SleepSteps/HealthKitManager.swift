@@ -53,6 +53,8 @@ final class HealthKitManager: ObservableObject {
     @Published var sleepLatencyMinutes: Double? = nil
     @Published var vo2Max: Double? = nil
     @Published var walkingSpeedKmh: Double? = nil
+    @Published var metricData: [String: MetricData] = [:]
+    @Published var minHeartRateToday: Double? = nil
 
     private let store = HKHealthStore()
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -67,6 +69,9 @@ final class HealthKitManager: ObservableObject {
         ]
         for id in ids {
             if let t = HKObjectType.quantityType(forIdentifier: id) { types.insert(t) }
+        }
+        for def in MetricCatalog.all {
+            if let t = HKObjectType.quantityType(forIdentifier: def.identifier) { types.insert(t) }
         }
         if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) { types.insert(sleep) }
         return types
@@ -89,7 +94,8 @@ final class HealthKitManager: ObservableObject {
         defer { isLoading = false }
         async let sleep: () = loadSleep()
         async let activity: () = loadActivity()
-        _ = await (sleep, activity)
+        async let metrics: () = loadMetrics()
+        _ = await (sleep, activity, metrics)
         hasAnyData = lastNight != nil || stepsToday > 0 || !weeklySteps.isEmpty
     }
 
@@ -301,6 +307,80 @@ extension HealthKitManager {
         }
         heartRateZonesMinutes = RecoveryLogic.heartRateZones(samples: mapped)
         maxHeartRateToday = mapped.map(\.bpm).max()
+        minHeartRateToday = mapped.map(\.bpm).min()
         avgHeartRateToday = mapped.isEmpty ? nil : mapped.reduce(0) { $0 + $1.bpm } / Double(mapped.count)
+    }
+}
+
+
+extension HealthKitManager {
+    /// قراءة كل مقاييس الجسم: سلسلة ١٤ يومًا وقيمة اليوم/الأحدث لكل مقياس
+    func loadMetrics() async {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        let start = cal.date(byAdding: .day, value: -13, to: todayStart) ?? todayStart
+        var results: [String: MetricData] = [:]
+        await withTaskGroup(of: (String, MetricData).self) { group in
+            for def in MetricCatalog.all {
+                group.addTask { [weak self] in
+                    guard let self else { return (def.id, MetricData()) }
+                    return (def.id, await self.loadMetric(def, from: start, todayStart: todayStart))
+                }
+            }
+            for await (id, data) in group { results[id] = data }
+        }
+        metricData = results
+    }
+
+    private func loadMetric(_ def: MetricDef, from start: Date, todayStart: Date) async -> MetricData {
+        guard let type = HKObjectType.quantityType(forIdentifier: def.identifier) else { return MetricData() }
+        let options: HKStatisticsOptions = def.kind == .sum ? .cumulativeSum : .discreteAverage
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let series: [DayValue] = await withCheckedContinuation { cont in
+            let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: predicate,
+                                                    options: options, anchorDate: start,
+                                                    intervalComponents: DateComponents(day: 1))
+            query.initialResultsHandler = { _, collection, _ in
+                var values: [DayValue] = []
+                if let collection {
+                    let end = Calendar.current.date(byAdding: .day, value: 14, to: start) ?? Date()
+                    collection.enumerateStatistics(from: start, to: end) { stats, _ in
+                        let q = def.kind == .sum ? stats.sumQuantity() : stats.averageQuantity()
+                        if let q {
+                            values.append(DayValue(date: stats.startDate,
+                                                   value: q.doubleValue(for: def.unit) * def.scale))
+                        } else if def.kind == .sum {
+                            values.append(DayValue(date: stats.startDate, value: 0))
+                        }
+                    }
+                }
+                cont.resume(returning: values)
+            }
+            store.execute(query)
+        }
+        var data = MetricData(series: series)
+        if def.kind == .latest {
+            data.today = await latestValue(def, days: 30)
+        } else {
+            data.today = series.last(where: { Calendar.current.isDate($0.date, inSameDayAs: todayStart) })?.value
+            if def.kind == .average && data.today == 0 { data.today = nil }
+        }
+        return data
+    }
+
+    private func latestValue(_ def: MetricDef, days: Int) async -> Double? {
+        guard let type = HKObjectType.quantityType(forIdentifier: def.identifier) else { return nil }
+        let start = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
+        let samples: [HKQuantitySample] = await withCheckedContinuation { cont in
+            let query = HKSampleQuery(sampleType: type, predicate: predicate,
+                                      limit: 1, sortDescriptors: [sort]) { _, results, _ in
+                cont.resume(returning: (results as? [HKQuantitySample]) ?? [])
+            }
+            store.execute(query)
+        }
+        guard let sample = samples.first else { return nil }
+        return sample.quantity.doubleValue(for: def.unit) * def.scale
     }
 }
