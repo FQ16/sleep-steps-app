@@ -145,7 +145,7 @@ enum Insights {
     static func sleepScore(_ n: SleepNightSummary, goalHours: Double) -> Int {
         let duration = min(1, n.totalAsleep / max(1, goalHours * 3600)) * 50
         let efficiency = n.efficiency * 25
-        let restorative = n.totalAsleep > 0 ? min(1, (n.deep + n.rem) / n.totalAsleep / 0.45) * 25 : 0
+        let restorative = n.totalAsleep > 0 ? min(1, (n.deep + n.rem) / n.totalAsleep / 0.40) * 25 : 0
         return Int((duration + efficiency + restorative).rounded())
     }
     static func scoreLabel(_ score: Int) -> String {
@@ -175,7 +175,7 @@ enum Insights {
         return variance.squareRoot()
     }
     /// سلسلة أيام متتالية حققت هدف الخطوات (تنتهي اليوم أو أمس)
-    static func stepStreak(days: [DayValueLike], goal: Int) -> Int {
+    static func stepStreak<T: DayValueLike>(days: [T], goal: Int) -> Int {
         var streak = 0
         for day in days.reversed() {
             if day.value >= Double(goal) { streak += 1 }
