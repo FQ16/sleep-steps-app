@@ -15,6 +15,16 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: SleepSteps
+    preBuildScripts:
+      - name: Diagnose Swift typecheck
+        basedOnDependencyAnalysis: false
+        script: |
+          LOG=$(mktemp)
+          xcrun -sdk iphoneos swiftc -typecheck -parse-as-library -target arm64-apple-ios17.0 \
+            -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            SleepSteps/*.swift > "$LOG" 2>&1 || true
+          head -c 3000 "$LOG" | while IFS= read -r line; do echo "::error::$line"; done
+          echo "diagnose done"
     entitlements:
       path: SleepSteps/SleepSteps.entitlements
       properties:
