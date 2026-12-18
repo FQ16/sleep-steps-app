@@ -320,6 +320,9 @@ struct WorkoutAnalyticsCard: View {
                     StatRow(label: tr("أسرع تمرين", "Fastest workout"),
                             value: "\(fastest.name) • \(String(format: "%.1f", fastest.speedKmh)) " + tr("كم/س", "km/h"), color: .orange)
                 }
+                let types = Dictionary(grouping: month, by: \.name)
+                    .map { (name: $0.key, workouts: $0.value) }
+                    .sorted { $0.workouts.count > $1.workouts.count }
                 VStack(alignment: .leading, spacing: 10) {
                 StatRow(label: tr("متوسط مدة التمرين", "Average workout duration"),
                         value: Format.duration(month.reduce(0) { $0 + $1.duration } / Double(month.count)), color: .cyan)
@@ -334,9 +337,6 @@ struct WorkoutAnalyticsCard: View {
                 let monthWeeklyAvg = month.reduce(0) { $0 + $1.duration } / 4
                 StatRow(label: tr("حمل تدريبك مقابل متوسط الشهر", "Training load vs monthly average"),
                         value: trendText(Stats.trendPercent(current: thisWeekLoad, previous: monthWeeklyAvg)), color: .yellow)
-                let types = Dictionary(grouping: month, by: \.name)
-                    .map { (name: $0.key, workouts: $0.value) }
-                    .sorted { $0.workouts.count > $1.workouts.count }
                 if let top = types.first {
                     StatRow(label: tr("أكثر نوع تمرين", "Most frequent workout"),
                             value: tr("\(top.name) • \(top.workouts.count) مرة", "\(top.name) • \(top.workouts.count)x"), color: .teal)
