@@ -176,7 +176,7 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(data.trendPercent ?? 0, 100, accuracy: 0.01)
         XCTAssertEqual(data.best?.value ?? 0, 100)
         XCTAssertEqual(data.lowest?.value ?? 0, 50)
-        XCTAssertEqual(data.average(days: 30) ?? 0, (23 * 50 + 7 * 100) / 30, accuracy: 0.01)
+        XCTAssertEqual(data.average(days: 30) ?? 0, 1850.0 / 30.0, accuracy: 0.01)
         XCTAssertEqual(data.total(days: 7), 700, accuracy: 0.01)
         XCTAssertEqual(data.daysRecorded, 30)
         XCTAssertEqual(data.range30 ?? 0, 50, accuracy: 0.01)
