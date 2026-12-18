@@ -21,6 +21,13 @@ targets:
         com.apple.developer.healthkit: true
         com.apple.security.application-groups:
           - group.com.ayoub.sleepsteps
+    preBuildScripts:
+      - name: Diagnose release build
+        script: |
+          if [ -z "$QAMAR_DIAG" ]; then
+            QAMAR_DIAG=1 xcodebuild -project SleepSteps.xcodeproj -scheme SleepSteps -configuration Release -sdk iphoneos -derivedDataPath /tmp/qamar-diag-dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | grep -E "error: |BUILD" | grep -v "export " | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit 0
     dependencies:
       - target: QamarWidget
         embed: true
