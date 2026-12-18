@@ -140,6 +140,7 @@ struct ContentView: View {
                     // سحب بالإصبع بين القوائم بمسحّب مخصص يتبع الإصبع،
                     // متزامن مع الشريط الزجاجي واتجاه اللغة، دون تعارض مع التمرير العمودي
                     SwipePager(tags: tabItems.map(\.tag),
+                               titles: Dictionary(uniqueKeysWithValues: tabItems.map { ($0.tag, $0.title) }),
                                selection: Binding(get: { effectiveTab },
                                                   set: { selectedTab = $0 }),
                                isRTL: !isEnglishUI) { tag in
@@ -170,6 +171,7 @@ struct ContentView: View {
 /// والسحب العمودي يُترك للتمرير داخل الصفحة دون أي تدخل.
 struct SwipePager<Content: View>: View {
     let tags: [Int]
+    var titles: [Int: String] = [:]
     @Binding var selection: Int
     let isRTL: Bool
     @ViewBuilder var content: (Int) -> Content
@@ -190,11 +192,23 @@ struct SwipePager<Content: View>: View {
             let width = geo.size.width
             ZStack {
                 ForEach(Array(tags.enumerated()), id: \.offset) { pos, tag in
-                    if pos == currentPos || (dragX != 0 && abs(pos - currentPos) == 1) {
+                    if pos == currentPos {
                         content(tag)
                             .frame(width: width, height: geo.size.height)
                             .offset(x: pageOffset(pos: pos, width: width))
-                            .zIndex(pos == currentPos ? 1 : 0)
+                            .zIndex(1)
+                    } else if dragX != 0 && abs(pos - currentPos) == 1 {
+                        // صفحة مجاورة خفيفة أثناء السحب فقط حتى لا يُبنى تبويب
+                        // كامل ببطاقاته ورسومه لحظة بدء السحب فيتقطع؛ الصفحة
+                        // الحقيقية تُبنى بعد الاستقرار
+                        VStack(spacing: 14) {
+                            Image(systemName: "moon.stars.fill").font(.system(size: 44))
+                                .foregroundStyle(.cyan.opacity(0.8))
+                            Text(titles[tag] ?? "").font(.title.bold()).foregroundStyle(.primary)
+                        }
+                        .frame(width: width, height: geo.size.height)
+                        .offset(x: pageOffset(pos: pos, width: width))
+                        .zIndex(0)
                     }
                 }
             }
@@ -225,13 +239,13 @@ struct SwipePager<Content: View>: View {
                         let effective = dragX + predicted * 0.35
                         var newPos = currentPos
                         if isRTL {
-                            if effective > 72 { newPos = min(tags.count - 1, currentPos + 1) }
-                            else if effective < -72 { newPos = max(0, currentPos - 1) }
+                            if effective > 56 { newPos = min(tags.count - 1, currentPos + 1) }
+                            else if effective < -56 { newPos = max(0, currentPos - 1) }
                         } else {
-                            if effective < -72 { newPos = min(tags.count - 1, currentPos + 1) }
-                            else if effective > 72 { newPos = max(0, currentPos - 1) }
+                            if effective < -56 { newPos = min(tags.count - 1, currentPos + 1) }
+                            else if effective > 56 { newPos = max(0, currentPos - 1) }
                         }
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                        withAnimation(.spring(response: 0.27, dampingFraction: 0.92)) {
                             if tags.indices.contains(newPos) { selection = tags[newPos] }
                             dragX = 0
                         }
