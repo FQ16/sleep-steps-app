@@ -175,7 +175,7 @@ struct GlassTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
             }
         }
         .padding(6)
@@ -1126,6 +1126,7 @@ struct HomeView: View {
                                 value: String(format: "%.1f", strain) + " • " + RecoveryLogic.strainLabel(strain), color: .orange)
                     }
                     ProgressBar(fraction: strain / 21, color: .orange)
+                    Group {
                     Divider()
                     Text(tr("مكوّنات استشفائك", "Your recovery components")).font(.headline).foregroundStyle(.primary)
                     StatRow(label: tr("من نومك", "From sleep"),
@@ -1142,6 +1143,7 @@ struct HomeView: View {
                     }
                     Text(tr("الإجهاد من ٢١، من سعراتك النشطة ودقائق تمرينك وخطواتك. وازن إجهادك مع استشفائك.", "Strain out of 21, from active calories, exercise minutes and steps. Balance strain with recovery."))
                         .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                    }
                 }
                 GlassCard(title: tr("مناطق النبض اليوم", "Heart-rate zones today"), icon: "heart.fill",
                           footnote: tr("دقائق قضيتها في كل منطقة نبض اليوم من قراءات الساعة، حدود تقريبية.", "Minutes in each heart-rate zone today from watch readings. Approximate bounds.")) {

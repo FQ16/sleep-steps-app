@@ -36,6 +36,7 @@ struct SleepAnalyticsCard: View {
                 EmptyState(message: tr("لا ليالٍ مسجلة بعد لحساب التحليلات.", "No recorded nights yet for analytics."))
             } else {
               VStack(alignment: .leading, spacing: 10) {
+                Group {
                 StatRow(label: tr("متوسط موعد النوم (أسبوع)", "Average bedtime (week)"),
                         value: SleepAnalytics.clockText(minutes: SleepAnalytics.averageBedtimeMinutes(week)), color: .indigo)
                 StatRow(label: tr("متوسط الاستيقاظ (أسبوع)", "Average wake time (week)"),
@@ -48,6 +49,8 @@ struct SleepAnalyticsCard: View {
                     StatRow(label: tr("درجة توازن المراحل", "Stage balance score"),
                             value: SleepAnalytics.stageBalanceScore(last).map { "\($0)/100" } ?? "—", color: .teal)
                 }
+                }
+                Group {
                 StatRow(label: tr("متوسط نوم العطلة", "Weekend sleep average"),
                         value: SleepAnalytics.weekendAverage(nights).map { Format.duration($0) } ?? "—")
                 StatRow(label: tr("متوسط نوم الدوام", "Weekday sleep average"),
@@ -74,6 +77,7 @@ struct SleepAnalyticsCard: View {
                     StatRow(label: tr("أضعف ليلة بالدرجة", "Weakest night by score"),
                             value: "\(Insights.sleepScore(worst, goalHours: settings.sleepGoalHours))/100 • \(worst.nightDate.formatted(date: .abbreviated, time: .omitted))",
                             color: .orange)
+                }
                 }
               }
               VStack(alignment: .leading, spacing: 10) {
