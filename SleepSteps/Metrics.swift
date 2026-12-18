@@ -114,11 +114,6 @@ enum MetricCatalog {
                   identifier: .appleSleepingWristTemperature, unit: .degreeCelsius(), decimals: 1,
                   suffixAr: "°م", suffixEn: "°C", kind: .latest),
         // البيئة والضوء (تسجلها الساعة/الآيفون)
-                  suffixAr: "سم", suffixEn: "cm", kind: .latest),
-                  suffixAr: "مم زئبق", suffixEn: "mmHg", kind: .latest),
-                  suffixAr: "مم زئبق", suffixEn: "mmHg", kind: .latest),
-                  suffixAr: "ملغ/دل", suffixEn: "mg/dL", kind: .latest),
-                  suffixAr: "ملغ", suffixEn: "mg", kind: .sum),
         MetricDef(id: "daylight", ar: "ضوء النهار اليوم", en: "Time in daylight today", icon: "sun.max.fill", section: .body,
                   identifier: .timeInDaylight, unit: .minute(), suffixAr: "دقيقة", suffixEn: "min", kind: .sum),
         MetricDef(id: "envAudio", ar: "ضوضاء البيئة", en: "Environmental sound level", icon: "ear.fill", section: .body,

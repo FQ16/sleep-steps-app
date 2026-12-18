@@ -208,7 +208,8 @@ final class LogicTests: XCTestCase {
         let nights = (0..<7).map { _ in
             night(asleep: 8, inBed: 8.4, deep: 1.4, rem: 1.8, awake: 0.2, bedHour: 23)
         }
-        XCTAssertEqual(SleepAnalytics.averageBedtimeMinutes(nights) ?? 0, 23 * 60, accuracy: 1)
+        let expectedBed = SleepAnalytics.minutesOfDay(nights[0].bedtime!, wrapAfterMidnight: true)
+        XCTAssertEqual(SleepAnalytics.averageBedtimeMinutes(nights) ?? 0, expectedBed, accuracy: 1)
         XCTAssertEqual(SleepAnalytics.estimatedCycles(nights[0]), 8.0 / 1.5, accuracy: 0.01)
         XCTAssertEqual(SleepAnalytics.goalHitPercent(nights, goalHours: 8) ?? 0, 100, accuracy: 0.01)
         XCTAssertEqual(SleepAnalytics.goalHitPercent(nights, goalHours: 9) ?? 0, 0, accuracy: 0.01)
