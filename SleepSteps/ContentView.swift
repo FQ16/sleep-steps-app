@@ -665,6 +665,7 @@ struct ActivityView: View {
                             .font(.subheadline.bold()).foregroundStyle(.primary)
                     }
                 }
+                VStack(spacing: 18) {
                 GlassCard(title: tr("رؤى من بياناتك", "Insights from your data"), icon: "lightbulb.fill") {
                     ForEach(insightLines(), id: \.self) { line in
                         Label(line, systemImage: "sparkles").foregroundStyle(.primary)
@@ -718,6 +719,7 @@ struct ActivityView: View {
                     legend(tr("مشي عادي", "Normal walking"), health.breakdown.walkingSteps, .green)
                     legend(tr("ركض", "Running"), health.breakdown.runningSteps, .red)
                     legend(tr("صعود درج", "Stair climbing"), health.breakdown.stairSteps, .orange)
+                }
                 }
                 if health.weeklySteps.count > 1 {
                     GlassCard(title: tr("خطوات الأسبوع", "Weekly steps"), icon: "calendar",
@@ -944,6 +946,7 @@ struct SettingsView: View {
                         }
                     }.tint(.green)
                 }
+                VStack(spacing: 18) {
                 GlassCard(title: tr("الأقسام الظاهرة", "Visible sections"), icon: "rectangle.3.group.fill",
                           footnote: tr("أخفِ أي قسم ما تحتاجه، ويبقى تبويب الإعدادات ظاهرًا دائمًا.", "Hide any section you do not need. Settings always stays visible.")) {
                     Toggle(tr("قسم النوم", "Sleep section"), isOn: $settings.showSleep).tint(.indigo)
@@ -998,6 +1001,7 @@ struct SettingsView: View {
                                    }),
                                displayedComponents: .hourAndMinute)
                     .foregroundStyle(.primary)
+                }
                 }
                 GlassCard(title: tr("صلاحيات الصحة", "Health permissions"), icon: "heart.fill",
                           footnote: tr("لازم كل الخيارات مفعّلة (النوم، الخطوات، السعرات، الطوابق، المسافة، التمارين) عشان تظهر كل البيانات.", "All options must be on (sleep, steps, calories, flights, distance, workouts) for all data to appear.")) {

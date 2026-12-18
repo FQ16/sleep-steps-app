@@ -35,6 +35,7 @@ struct SleepAnalyticsCard: View {
             if nights.isEmpty {
                 EmptyState(message: tr("لا ليالٍ مسجلة بعد لحساب التحليلات.", "No recorded nights yet for analytics."))
             } else {
+              VStack(alignment: .leading, spacing: 10) {
                 StatRow(label: tr("متوسط موعد النوم (أسبوع)", "Average bedtime (week)"),
                         value: SleepAnalytics.clockText(minutes: SleepAnalytics.averageBedtimeMinutes(week)), color: .indigo)
                 StatRow(label: tr("متوسط الاستيقاظ (أسبوع)", "Average wake time (week)"),
@@ -74,6 +75,8 @@ struct SleepAnalyticsCard: View {
                             value: "\(Insights.sleepScore(worst, goalHours: settings.sleepGoalHours))/100 • \(worst.nightDate.formatted(date: .abbreviated, time: .omitted))",
                             color: .orange)
                 }
+              }
+              VStack(alignment: .leading, spacing: 10) {
                 StatRow(label: tr("ليالي تحقيق الهدف بالشهر", "Nights hitting goal this month"),
                         value: SleepAnalytics.goalHitPercent(nights, goalHours: settings.sleepGoalHours)
                             .map { "\(Int($0.rounded()))٪" } ?? "—", color: .cyan)
@@ -95,6 +98,8 @@ struct SleepAnalyticsCard: View {
                 StatRow(label: tr("دين النوم ٣٠ ليلة", "30-night sleep debt"),
                         value: debt30 > 0 ? Format.duration(debt30) : tr("لا دين 🎉", "No debt 🎉"),
                         color: debt30 > 0 ? .orange : .green)
+              }
+              VStack(alignment: .leading, spacing: 10) {
                 StatRow(label: tr("ثبات وقت الاستيقاظ", "Wake-time consistency"),
                         value: SleepAnalytics.wakeConsistencyMinutes(week).map { "±\(Int($0.rounded())) " + tr("د", "min") } ?? "—",
                         color: .teal)
@@ -119,6 +124,7 @@ struct SleepAnalyticsCard: View {
                             value: "\(Format.duration(mostDeep.deep)) • \(mostDeep.nightDate.formatted(date: .abbreviated, time: .omitted))",
                             color: .indigo)
                 }
+              }
             }
         }
     }
@@ -188,6 +194,7 @@ struct HeartAnalyticsCard: View {
                 StatRow(label: tr("فارق نبض النهار عن النوم", "Day vs sleep HR gap"),
                         value: "\(Int((day - night).rounded())) " + tr("ن/د", "bpm"), color: .purple)
             }
+            VStack(alignment: .leading, spacing: 10) {
             metricTrendRow(id: "restingHR", label: tr("نبض الراحة: متوسط أسبوع واتجاه", "Resting HR: weekly average & trend"))
             metricTrendRow(id: "hrv", label: tr("HRV: متوسط أسبوع واتجاه", "HRV: weekly average & trend"))
             if let hrv = health.hrvSDNN, let baseline = health.metricData["hrv"]?.average(days: 30) {
@@ -203,6 +210,7 @@ struct HeartAnalyticsCard: View {
             }
             StatRow(label: tr("تصنيف لياقة قلبك", "Cardio fitness category"),
                     value: HeartAnalytics.vo2Category(health.vo2Max), color: .green)
+            }
         }
     }
     @ViewBuilder
@@ -243,6 +251,7 @@ struct ActivityAnalyticsCard: View {
                 StatRow(label: tr("أطول خمول تقديري", "Longest sedentary stretch"),
                         value: tr("\(ActivityAnalytics.longestSedentaryHours(health.hourlyStepsToday)) ساعة",
                                   "\(ActivityAnalytics.longestSedentaryHours(health.hourlyStepsToday)) hours"), color: .orange)
+                VStack(alignment: .leading, spacing: 10) {
                 StatRow(label: tr("خطوات الصباح", "Morning steps"),
                         value: Format.number(ActivityAnalytics.periodSteps(health.hourlyStepsToday, hours: 5...11)), color: .yellow)
                 StatRow(label: tr("خطوات العصر", "Afternoon steps"),
@@ -256,8 +265,10 @@ struct ActivityAnalyticsCard: View {
                         value: ActivityAnalytics.paceMinutesPerKm(distanceMeters: health.distanceTodayMeters,
                                                                  exerciseMinutes: health.exerciseMinutesToday)
                             .map { String(format: "%.1f ", $0) + tr("د/كم", "min/km") } ?? "—", color: .pink)
+                }
             }
             Divider()
+            VStack(alignment: .leading, spacing: 10) {
             StatRow(label: tr("مسافة الأسبوع", "Weekly distance"),
                     value: settings.distance((health.metricData["distanceWalkRun"]?.total(days: 7) ?? 0) * 1000), color: .cyan)
             StatRow(label: tr("مسافة الشهر", "Monthly distance"),
@@ -280,6 +291,7 @@ struct ActivityAnalyticsCard: View {
                         : "\(Int((Double(hitDays) / Double(health.monthlySteps.count) * 100).rounded()))٪", color: .green)
             StatRow(label: tr("مجموع خطوات الشهر", "Monthly total steps"),
                     value: Format.number(health.monthlySteps.reduce(0) { $0 + $1.value }), color: .teal)
+            }
         }
     }
 }
@@ -308,6 +320,7 @@ struct WorkoutAnalyticsCard: View {
                     StatRow(label: tr("أسرع تمرين", "Fastest workout"),
                             value: "\(fastest.name) • \(String(format: "%.1f", fastest.speedKmh)) " + tr("كم/س", "km/h"), color: .orange)
                 }
+                VStack(alignment: .leading, spacing: 10) {
                 StatRow(label: tr("متوسط مدة التمرين", "Average workout duration"),
                         value: Format.duration(month.reduce(0) { $0 + $1.duration } / Double(month.count)), color: .cyan)
                 StatRow(label: tr("متوسط حرق التمرين", "Average workout burn"),
@@ -327,6 +340,7 @@ struct WorkoutAnalyticsCard: View {
                 if let top = types.first {
                     StatRow(label: tr("أكثر نوع تمرين", "Most frequent workout"),
                             value: tr("\(top.name) • \(top.workouts.count) مرة", "\(top.name) • \(top.workouts.count)x"), color: .teal)
+                }
                 }
                 Divider()
                 Text(tr("كل نوع تمرين بالشهر", "Each workout type this month"))
@@ -465,13 +479,16 @@ struct RecordsTrendsCard: View {
                 StatRow(label: tr("أعلى درجة نوم", "Highest sleep score"),
                         value: "\(Insights.sleepScore(bestScore, goalHours: settings.sleepGoalHours))/100", color: .yellow)
             }
+            VStack(alignment: .leading, spacing: 10) {
             recordRow(id: "heartRate", label: tr("أعلى نبض بالشهر", "Highest heart rate this month"))
             recordRow(id: "restingHR", label: tr("أدنى نبض راحة", "Lowest resting heart rate"), lowest: true)
             recordRow(id: "hrv", label: tr("أعلى HRV", "Highest HRV"))
             recordRow(id: "distanceWalkRun", label: tr("أطول مسافة بيوم", "Longest distance day"))
             recordRow(id: "flights", label: tr("أكثر طوابق بيوم", "Most flights in a day"))
             recordRow(id: "activeKcal", label: tr("أعلى حرق نشط بيوم", "Highest active burn day"))
+            }
             Divider()
+            VStack(alignment: .leading, spacing: 10) {
             trendRow(id: "steps", label: tr("اتجاه الخطوات", "Steps trend"))
             trendRow(id: "restingHR", label: tr("اتجاه نبض الراحة", "Resting HR trend"))
             trendRow(id: "hrv", label: tr("اتجاه HRV", "HRV trend"))
@@ -490,6 +507,7 @@ struct RecordsTrendsCard: View {
             let activeStreak = longestActiveStreak()
             StatRow(label: tr("أطول سلسلة أيام نشطة بالشهر", "Longest active streak this month"),
                     value: tr("\(activeStreak) يوم", "\(activeStreak) days"), color: .teal)
+            }
         }
     }
     @ViewBuilder

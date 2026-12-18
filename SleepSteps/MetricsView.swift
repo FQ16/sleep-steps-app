@@ -185,6 +185,7 @@ struct MetricDetailView: View {
                                 StatRow(label: tr("مجموع الشهر", "Monthly total"),
                                         value: def.format(data.total(days: 30)), color: .green)
                             }
+                            VStack(alignment: .leading, spacing: 10) {
                             StatRow(label: tr("اتجاه الأسبوع", "Weekly trend"),
                                     value: trendText(data.trendPercent), color: .cyan)
                             StatRow(label: tr("اتجاه ١٤ يومًا", "14-day trend"),
@@ -205,6 +206,7 @@ struct MetricDetailView: View {
                                     value: data.todayPercentile.map { "\($0)٪" } ?? "—", color: .pink)
                             StatRow(label: tr("توقع الغد التقديري", "Estimated tomorrow"),
                                     value: def.format(data.forecastTomorrow), color: .yellow)
+                            }
                         }
                     }
                 }
