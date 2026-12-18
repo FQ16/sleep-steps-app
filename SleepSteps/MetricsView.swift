@@ -114,17 +114,14 @@ struct MetricGridCard: View {
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(LinearGradient(colors: [color.opacity(0.22), .white.opacity(0.05)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
+            RoundedRectangle(cornerRadius: 20)
+                .fill(LinearGradient(colors: [color.opacity(0.26), .white.opacity(0.10)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
         }
         .overlay(RoundedRectangle(cornerRadius: 20)
             .stroke(LinearGradient(colors: [.white.opacity(0.65), color.opacity(0.30)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1))
-        .shadow(color: color.opacity(0.18), radius: 10, y: 4)
+        .shadow(color: color.opacity(0.14), radius: 6, y: 3)
     }
 }
 
@@ -139,7 +136,7 @@ struct MetricDetailView: View {
         ZStack {
             GlassBackground()
             ScrollView {
-                VStack(spacing: 18) {
+                LazyVStack(spacing: 18) {
                     HStack {
                         Spacer()
                         Button { dismiss() } label: {
@@ -223,7 +220,7 @@ struct HeartView: View {
     @ObservedObject var settings: AppSettings
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            LazyVStack(spacing: 18) {
                 header(tr("قلبك", "Your heart"), "heart.fill")
                 GlassCard(title: tr("نبضك اليوم", "Your heart rate today"), icon: "waveform.path.ecg",
                           footnote: tr("متوسط وأعلى وأدنى نبض سجلته ساعتك اليوم.", "Average, highest and lowest heart rate your watch recorded today.")) {
@@ -262,7 +259,7 @@ struct BodyView: View {
     @ObservedObject var settings: AppSettings
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            LazyVStack(spacing: 18) {
                 header(tr("جسمك", "Your body"), "person.fill")
                 GlassCard(title: tr("كل ما تسجله ساعتك عن جسمك", "Everything your watch records about your body"),
                           icon: "applewatch",
@@ -297,12 +294,13 @@ struct FeaturesView: View {
         ZStack {
             GlassBackground()
             ScrollView {
-                VStack(spacing: 18) {
+                LazyVStack(spacing: 18) {
                     header(tr("كل مميزات قمر", "All Qamar features"), "list.star")
                     GlassCard(title: tr("\(FeatureCatalog.count) ميزة", "\(FeatureCatalog.count) features"),
                               icon: "sparkles",
                               footnote: tr("كلها ببيانات تطبيق الصحة وساعة آبل على جهازك، وبحالة فارغة واضحة إن غابت البيانات.",
                                            "All powered by Health app and Apple Watch data on your device, with clear empty states when data is missing.")) {
+                        LazyVStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(FeatureCatalog.all.enumerated()), id: \.offset) { index, feature in
                             HStack(spacing: 12) {
                                 Text("\(index + 1)")
@@ -319,9 +317,10 @@ struct FeaturesView: View {
                             }
                             .padding(.vertical, 3)
                         }
+                        }
                     }
                     VStack(spacing: 6) {
-                        Text(tr("قمر • الإصدار ٣.٠.٠", "Qamar • Version 3.0.0"))
+                        Text(tr("قمر • الإصدار ٣.٠.١", "Qamar • Version 3.0.1"))
                             .font(.headline).foregroundStyle(.primary)
                         Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                             .font(.subheadline.bold()).foregroundStyle(.cyan)

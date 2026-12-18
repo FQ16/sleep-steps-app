@@ -87,6 +87,25 @@ struct ContentView: View {
         tabItems.contains { $0.tag == selectedTab } ? selectedTab : 0
     }
 
+    @ViewBuilder
+    private func pageView(tag: Int) -> some View {
+        if tag == 1 {
+            SleepView(health: health, settings: settings)
+        } else if tag == 5 {
+            HeartView(health: health, settings: settings)
+        } else if tag == 6 {
+            BodyView(health: health, settings: settings)
+        } else if tag == 2 {
+            ActivityView(health: health, settings: settings)
+        } else if tag == 3 {
+            HistoryView(health: health, settings: settings)
+        } else if tag == 4 {
+            SettingsView(settings: settings, health: health)
+        } else {
+            HomeView(health: health, settings: settings)
+        }
+    }
+
     var body: some View {
         ZStack {
             GlassBackground()
@@ -99,25 +118,17 @@ struct ContentView: View {
                 }
             } else {
                 ZStack(alignment: .bottom) {
-                    Group {
-                        if effectiveTab == 1 {
-                            SleepView(health: health, settings: settings)
-                        } else if effectiveTab == 5 {
-                            HeartView(health: health, settings: settings)
-                        } else if effectiveTab == 6 {
-                            BodyView(health: health, settings: settings)
-                        } else if effectiveTab == 2 {
-                            ActivityView(health: health, settings: settings)
-                        } else if effectiveTab == 3 {
-                            HistoryView(health: health, settings: settings)
-                        } else if effectiveTab == 4 {
-                            SettingsView(settings: settings, health: health)
-                        } else {
-                            HomeView(health: health, settings: settings)
+                    // سحب بالإصبع بين القوائم، متزامن مع الشريط الزجاجي
+                    TabView(selection: Binding(get: { effectiveTab },
+                                               set: { selectedTab = $0 })) {
+                        ForEach(tabItems, id: \.tag) { item in
+                            pageView(tag: item.tag)
+                                .tag(item.tag)
                         }
                     }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
                     .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 86) }
-                    GlassTabBar(items: tabItems, selection: $selectedTab)
+                    GlassTabBar(items: tabItems, selection: Binding(get: { effectiveTab }, set: { selectedTab = $0 }))
                         .padding(.horizontal, 14)
                         .padding(.bottom, 8)
                 }
@@ -190,61 +201,63 @@ struct GlassTabBar: View {
                                               startPoint: .top, endPoint: .center))
                     .padding(.horizontal, 18).padding(.top, 3).frame(height: 22)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .blur(radius: 6)
             }
         }
         .overlay(Capsule().stroke(
             LinearGradient(colors: [.white.opacity(0.85), .cyan.opacity(0.35), .white.opacity(0.12)],
                            startPoint: .topLeading, endPoint: .bottomTrailing),
             lineWidth: 1.3))
-        .shadow(color: .black.opacity(0.38), radius: 22, y: 10)
-        .shadow(color: .cyan.opacity(0.16), radius: 26, y: 0)
+        .shadow(color: .black.opacity(0.32), radius: 14, y: 7)
     }
 }
 
-// MARK: - خلفية زجاجية ليلية حية تملأ الشاشة
+// MARK: - خلفية زجاجية ليلية تملأ الشاشة (ثابتة: لا إعادة رسم مستمرة)
 struct GlassBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            ZStack {
-                LinearGradient(colors: scheme == .dark
-                    ? [Color(red: 0.02, green: 0.04, blue: 0.16),
-                       Color(red: 0.18, green: 0.09, blue: 0.45),
-                       Color(red: 0.02, green: 0.22, blue: 0.34)]
-                    : [Color(red: 0.80, green: 0.87, blue: 1.0),
-                       Color(red: 0.93, green: 0.84, blue: 1.0),
-                       Color(red: 0.78, green: 0.96, blue: 0.98)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                orb(.purple, 360, -130 + 26 * sin(t / 9), -330 + 20 * cos(t / 11))
-                orb(.cyan, 320, 155 + 22 * cos(t / 8), 310 + 24 * sin(t / 10))
-                orb(.indigo, 280, 125 + 18 * sin(t / 7), -70 + 26 * cos(t / 9))
-                orb(.pink, 200, -160 + 16 * cos(t / 12), 190 + 18 * sin(t / 8))
-                if scheme == .dark {
-                    ForEach(0..<42, id: \.self) { i in
-                        let x = Double((i * 173) % 390) - 195
-                        let y = Double((i * 271) % 780) - 390
-                        let tw = 0.35 + 0.65 * abs(sin(t / 1.7 + Double(i)))
-                        Circle().fill(Color.white.opacity(0.75 * tw))
-                            .frame(width: i % 5 == 0 ? 3 : 2, height: i % 5 == 0 ? 3 : 2)
-                            .offset(x: x, y: y)
+        ZStack {
+            LinearGradient(colors: scheme == .dark
+                ? [Color(red: 0.02, green: 0.04, blue: 0.16),
+                   Color(red: 0.18, green: 0.09, blue: 0.45),
+                   Color(red: 0.02, green: 0.22, blue: 0.34)]
+                : [Color(red: 0.80, green: 0.87, blue: 1.0),
+                   Color(red: 0.93, green: 0.84, blue: 1.0),
+                   Color(red: 0.78, green: 0.96, blue: 0.98)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            orb(.purple, 560, -130, -330)
+            orb(.cyan, 500, 155, 310)
+            orb(.indigo, 440, 125, -70)
+            orb(.pink, 320, -160, 190)
+            if scheme == .dark {
+                Canvas { context, size in
+                    for i in 0..<42 {
+                        let x = Double((i * 173) % 390) / 390 * size.width
+                        let y = Double((i * 271) % 780) / 780 * size.height
+                        let r: Double = i % 5 == 0 ? 1.6 : 1.1
+                        let opacity = 0.30 + 0.45 * abs(sin(Double(i) * 1.7))
+                        context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r,
+                                                            width: r * 2, height: r * 2)),
+                                     with: .color(.white.opacity(opacity)))
                     }
-                    Image(systemName: "moon.fill")
-                        .font(.system(size: 54))
-                        .foregroundStyle(LinearGradient(colors: [.yellow, .orange],
-                                                        startPoint: .top, endPoint: .bottom))
-                        .shadow(color: .yellow.opacity(0.65), radius: 26)
-                        .offset(x: 138, y: -348 + 6 * sin(t / 5))
-                        .opacity(0.92)
                 }
+                Image(systemName: "moon.fill")
+                    .font(.system(size: 54))
+                    .foregroundStyle(LinearGradient(colors: [.yellow, .orange],
+                                                    startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .yellow.opacity(0.55), radius: 16)
+                    .offset(x: 138, y: -348)
+                    .opacity(0.92)
             }
         }
         .ignoresSafeArea()
+        .drawingGroup()
     }
     private func orb(_ color: Color, _ size: CGFloat, _ x: Double, _ y: Double) -> some View {
-        Circle().fill(color.opacity(0.42)).frame(width: size, height: size)
-            .blur(radius: 90).offset(x: x, y: y)
+        Circle()
+            .fill(RadialGradient(colors: [color.opacity(0.42), color.opacity(0)],
+                                 center: .center, startRadius: 0, endRadius: size / 2))
+            .frame(width: size, height: size)
+            .offset(x: x, y: y)
     }
 }
 
@@ -253,7 +266,6 @@ struct GlassCard<Content: View>: View {
     let title: String
     let icon: String
     var footnote: String? = nil
-    @State private var appeared = false
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -268,29 +280,15 @@ struct GlassCard<Content: View>: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 28).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 28)
-                    .fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .cyan.opacity(0.10)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                // انعكاس زجاجي علوي
-                Ellipse().fill(LinearGradient(colors: [.white.opacity(0.35), .clear],
-                                              startPoint: .top, endPoint: .bottom))
-                    .frame(height: 70).offset(y: -70).blur(radius: 18)
-                    .clipShape(RoundedRectangle(cornerRadius: 28))
-            }
+            // زجاج بتدرج شفاف بدل material: نفس المظهر دون ضبابية مكلفة عند التمرير
+            RoundedRectangle(cornerRadius: 28)
+                .fill(LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.08), .cyan.opacity(0.12)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
         }
         .overlay(RoundedRectangle(cornerRadius: 28)
             .stroke(LinearGradient(colors: [.white.opacity(0.85), .cyan.opacity(0.35), .white.opacity(0.10)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4))
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-        .shadow(color: .cyan.opacity(0.12), radius: 24, y: 0)
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 22)
-        .scaleEffect(appeared ? 1 : 0.97)
-        .onAppear {
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { appeared = true }
-        }
+        .shadow(color: .black.opacity(0.28), radius: 10, y: 5)
     }
 }
 
@@ -427,7 +425,7 @@ struct SleepView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            LazyVStack(spacing: 18) {
                 header(tr("نوم الليلة الماضية", "Last night's sleep"), "moon.zzz.fill")
                 if let night = health.lastNight {
                     let goalSeconds = settings.sleepGoalHours * 3600
@@ -647,7 +645,7 @@ struct ActivityView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            LazyVStack(spacing: 18) {
                 header(tr("نشاط اليوم", "Today's activity"), "figure.walk")
                 GlassCard(title: tr("حلقات النشاط", "Activity rings"), icon: "circle.circle.fill",
                           footnote: tr("الحركة مقابل هدف السعرات النشطة، والتمرين مقابل ٣٠ دقيقة، والوقوف مقابل ١٢ ساعة.", "Move vs your active-calorie goal, exercise vs 30 minutes, stand vs 12 hours.")) {
@@ -884,7 +882,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
         ScrollView {
-            VStack(spacing: 18) {
+            LazyVStack(spacing: 18) {
                 header(tr("الإعدادات", "Settings"), "gearshape.fill")
                 GlassCard(title: tr("الأهداف اليومية", "Daily goals"), icon: "target",
                           footnote: tr("الأهداف تظهر كأشرطة تقدم وخطوط في رسوم الأسبوع.", "Goals appear as progress bars and lines in the weekly charts.")) {
@@ -1094,7 +1092,7 @@ struct HomeView: View {
     @ObservedObject var settings: AppSettings
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            LazyVStack(spacing: 18) {
                 header(tr("قمر", "Qamar"), "moon.stars.fill")
                 HStack(spacing: 12) {
                     quickStat("shoeprints.fill", .green,
@@ -1245,7 +1243,7 @@ struct HomeView: View {
             Text(label).font(.caption).foregroundStyle(.primary.opacity(0.72))
         }
         .frame(maxWidth: .infinity).padding(.vertical, 14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .background(LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22)
             .stroke(LinearGradient(colors: [.white.opacity(0.7), color.opacity(0.35)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1))
@@ -1307,7 +1305,7 @@ struct HistoryView: View {
     @State private var selectedNight: SleepNightSummary? = nil
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            LazyVStack(spacing: 18) {
                 header(tr("سجل آخر شهر", "Last month"), "calendar")
                 GlassCard(title: tr("تقويم النوم", "Sleep calendar"), icon: "moon.fill",
                           footnote: tr("كل مربع ليلة، وكل ما زاد اللون كان نومك أطول. اضغط ليلة لعرض تفاصيلها.", "Each square is a night; stronger color means longer sleep. Tap a night for details.")) {
