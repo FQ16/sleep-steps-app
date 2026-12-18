@@ -345,7 +345,7 @@ struct WorkoutAnalyticsCard: View {
                 Divider()
                 Text(tr("كل نوع تمرين بالشهر", "Each workout type this month"))
                     .font(.headline).foregroundStyle(.primary)
-                ForEach(types, id: \.name) { type in
+                ForEach(Array(types.enumerated()), id: \.offset) { _, type in
                     let duration = type.workouts.reduce(0) { $0 + $1.duration }
                     let distance = type.workouts.reduce(0) { $0 + $1.distanceMeters }
                     let burn = type.workouts.reduce(0) { $0 + $1.energyKcal }
@@ -557,7 +557,8 @@ struct WeekdayCorrelationCard: View {
             let stepDays = WeekdayPatterns.averages(health.monthlySteps)
             if !stepDays.isEmpty {
                 Text(tr("متوسط خطواتك حسب اليوم", "Average steps by weekday")).font(.headline).foregroundStyle(.primary)
-                Chart(stepDays, id: \.weekday) { item in
+                Chart(Array(stepDays.enumerated()), id: \.offset) { pair in
+                    let item = pair.element
                     BarMark(x: .value(tr("اليوم", "Day"), WeekdayPatterns.name(item.weekday)),
                             y: .value(tr("خطوات", "Steps"), item.average))
                     .foregroundStyle(.green.gradient).cornerRadius(5)
@@ -571,7 +572,8 @@ struct WeekdayCorrelationCard: View {
             let sleepDays = WeekdayPatterns.sleepAverages(health.allNights)
             if !sleepDays.isEmpty {
                 Text(tr("متوسط نومك حسب اليوم", "Average sleep by weekday")).font(.headline).foregroundStyle(.primary)
-                Chart(sleepDays, id: \.weekday) { item in
+                Chart(Array(sleepDays.enumerated()), id: \.offset) { pair in
+                    let item = pair.element
                     BarMark(x: .value(tr("اليوم", "Day"), WeekdayPatterns.name(item.weekday)),
                             y: .value(tr("ساعات", "Hours"), item.average))
                     .foregroundStyle(.indigo.gradient).cornerRadius(5)

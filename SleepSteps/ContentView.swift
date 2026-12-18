@@ -100,14 +100,20 @@ struct ContentView: View {
             } else {
                 ZStack(alignment: .bottom) {
                     Group {
-                        switch effectiveTab {
-                        case 1: SleepView(health: health, settings: settings)
-                        case 5: HeartView(health: health, settings: settings)
-                        case 6: BodyView(health: health, settings: settings)
-                        case 2: ActivityView(health: health, settings: settings)
-                        case 3: HistoryView(health: health, settings: settings)
-                        case 4: SettingsView(settings: settings, health: health)
-                        default: HomeView(health: health, settings: settings)
+                        if effectiveTab == 1 {
+                            SleepView(health: health, settings: settings)
+                        } else if effectiveTab == 5 {
+                            HeartView(health: health, settings: settings)
+                        } else if effectiveTab == 6 {
+                            BodyView(health: health, settings: settings)
+                        } else if effectiveTab == 2 {
+                            ActivityView(health: health, settings: settings)
+                        } else if effectiveTab == 3 {
+                            HistoryView(health: health, settings: settings)
+                        } else if effectiveTab == 4 {
+                            SettingsView(settings: settings, health: health)
+                        } else {
+                            HomeView(health: health, settings: settings)
                         }
                     }
                     .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 86) }
@@ -134,7 +140,7 @@ struct GlassTabBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(items, id: \.tag) { item in
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let selected = selection == item.tag
                 Button {
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
