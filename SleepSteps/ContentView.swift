@@ -1070,13 +1070,22 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
                 }
+                GlassCard(title: tr("خصوصيتك: كل شي على جهازك", "Your privacy: everything stays on your device"),
+                          icon: "lock.shield.fill") {
+                    Label(tr("كل شي يشتغل على جهازك: البيانات من تطبيق الصحة وساعتك، والحسابات محليًا، والإعدادات على جهازك فقط.",
+                             "Everything runs on your device: data comes from Health and your watch, calculations are local, and settings stay on your device."),
+                          systemImage: "iphone").foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label(tr("لا خوادم، لا حسابات، لا تخزين سحابي، ولا يُرسَل أو يُخزَّن أي شي خارجيًا، ولا تتبّع ولا إعلانات.",
+                             "No servers, no accounts, no cloud storage, and nothing is sent or stored externally. No tracking, no ads."),
+                          systemImage: "network.slash").foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 VStack(spacing: 6) {
-                    Text(tr("قمر • الإصدار ٣.٠.٠", "Qamar • Version 3.0.0"))
+                    Text(tr("قمر • الإصدار ٣.٠.١", "Qamar • Version 3.0.1"))
                         .font(.headline).foregroundStyle(.primary)
                     Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                         .font(.subheadline.bold()).foregroundStyle(.cyan)
-                    Text(tr("البيانات تُقرأ من تطبيق الصحة على جهازك فقط.", "Data is read from the Health app on your device only."))
-                        .font(.footnote).foregroundStyle(.primary.opacity(0.65))
                 }
                 .multilineTextAlignment(.center)
                     .font(.footnote).multilineTextAlignment(.center)
