@@ -457,9 +457,9 @@ struct BadgeCell: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: badge.icon)
-                .foregroundStyle(badge.earned ? .yellow : .primary.opacity(0.35))
+                .foregroundStyle(badge.earned ? Color.yellow : Color.primary.opacity(0.35))
             Text(badge.title).font(.subheadline.bold())
-                .foregroundStyle(badge.earned ? .primary : .primary.opacity(0.45))
+                .foregroundStyle(badge.earned ? Color.primary : Color.primary.opacity(0.45))
                 .lineLimit(2).minimumScaleFactor(0.75)
             Spacer()
             if badge.earned {
