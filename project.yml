@@ -25,7 +25,8 @@ targets:
       - name: Diagnose build
         script: |
           if [ -z "$QAMAR_DIAG" ]; then
-            QAMAR_DIAG=1 xcodebuild -project SleepSteps.xcodeproj -scheme SleepSteps -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/qamar-diag-dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c "import json,sys; data=json.load(sys.stdin); [print(d['udid']) or sys.exit() for runtime, devices in data['devices'].items() if 'iOS' in runtime for d in devices if d.get('isAvailable') and 'iPhone' in d['name']]")
+            QAMAR_DIAG=1 xcodebuild test -project SleepSteps.xcodeproj -scheme SleepSteps -destination "id=$DEVICE_ID" -derivedDataPath /tmp/qamar-diag-dd CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|failed|TEST|Executed" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
           fi
           exit 0
     dependencies:
