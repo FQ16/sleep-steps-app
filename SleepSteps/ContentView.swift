@@ -147,7 +147,7 @@ struct ContentView: View {
                     }
                     GlassTabBar(items: tabItems, selection: Binding(get: { effectiveTab }, set: { selectedTab = $0 }))
                         .padding(.horizontal, 14)
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 10)
                 }
                 .sensoryFeedback(.selection, trigger: settings.hapticsEnabled ? selectedTab : -1)
             }
@@ -190,7 +190,7 @@ struct SwipePager<Content: View>: View {
             let width = geo.size.width
             ZStack {
                 ForEach(Array(tags.enumerated()), id: \.offset) { pos, tag in
-                    if abs(pos - currentPos) <= 1 {
+                    if pos == currentPos || (dragX != 0 && abs(pos - currentPos) == 1) {
                         content(tag)
                             .frame(width: width, height: geo.size.height)
                             .offset(x: pageOffset(pos: pos, width: width))
@@ -313,48 +313,53 @@ struct GlassTabBar: View {
 struct GlassBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        ZStack {
-            LinearGradient(colors: scheme == .dark
-                ? [Color(red: 0.01, green: 0.02, blue: 0.13),
-                   Color(red: 0.13, green: 0.06, blue: 0.38),
-                   Color(red: 0.05, green: 0.16, blue: 0.42),
-                   Color(red: 0.01, green: 0.10, blue: 0.24)]
-                : [Color(red: 0.72, green: 0.82, blue: 1.0),
-                   Color(red: 0.88, green: 0.78, blue: 1.0),
-                   Color(red: 0.70, green: 0.93, blue: 0.98)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            orb(.purple, 620, -140, -340)
-            orb(.cyan, 560, 165, 330)
-            orb(.indigo, 480, 135, -60)
-            orb(.pink, 360, -170, 210)
-            orb(.teal, 420, 60, 430)
-            // تعتيم سفلي خفيف يرفع تباين النصوص والشريط الزجاجي
-            LinearGradient(colors: [.clear, .black.opacity(scheme == .dark ? 0.34 : 0.10)],
-                           startPoint: .center, endPoint: .bottom)
-            if scheme == .dark {
-                Canvas { context, size in
-                    for i in 0..<42 {
-                        let x = Double((i * 173) % 390) / 390 * size.width
-                        let y = Double((i * 271) % 780) / 780 * size.height
-                        let r: Double = i % 5 == 0 ? 1.6 : 1.1
-                        let opacity = 0.30 + 0.45 * abs(sin(Double(i) * 1.7))
-                        context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r,
-                                                            width: r * 2, height: r * 2)),
-                                     with: .color(.white.opacity(opacity)))
+        // التدرج هو الأساس الذي يحدد الحجم، والتوهجات والنجوم طبقة overlay
+        // لا تؤثر في التخطيط أبدًا — سابقًا كانت دوائر بعرض ٦٢٠ داخل ZStack
+        // فوسّعت التخطيط كله عن الشاشة وقُصّ المحتوى من الطرفين والأسفل.
+        LinearGradient(colors: scheme == .dark
+            ? [Color(red: 0.01, green: 0.02, blue: 0.13),
+               Color(red: 0.13, green: 0.06, blue: 0.38),
+               Color(red: 0.05, green: 0.16, blue: 0.42),
+               Color(red: 0.01, green: 0.10, blue: 0.24)]
+            : [Color(red: 0.72, green: 0.82, blue: 1.0),
+               Color(red: 0.88, green: 0.78, blue: 1.0),
+               Color(red: 0.70, green: 0.93, blue: 0.98)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay {
+                ZStack {
+                    orb(.purple, 620, -140, -340)
+                    orb(.cyan, 560, 165, 330)
+                    orb(.indigo, 480, 135, -60)
+                    orb(.pink, 360, -170, 210)
+                    orb(.teal, 420, 60, 430)
+                    LinearGradient(colors: [.clear, .black.opacity(scheme == .dark ? 0.34 : 0.10)],
+                                   startPoint: .center, endPoint: .bottom)
+                    if scheme == .dark {
+                        Canvas { context, size in
+                            for i in 0..<42 {
+                                let x = Double((i * 173) % 390) / 390 * size.width
+                                let y = Double((i * 271) % 780) / 780 * size.height
+                                let r: Double = i % 5 == 0 ? 1.6 : 1.1
+                                let opacity = 0.30 + 0.45 * abs(sin(Double(i) * 1.7))
+                                context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r,
+                                                                    width: r * 2, height: r * 2)),
+                                             with: .color(.white.opacity(opacity)))
+                            }
+                        }
+                        Image(systemName: "moon.fill")
+                            .font(.system(size: 46))
+                            .foregroundStyle(LinearGradient(colors: [.yellow, .orange],
+                                                            startPoint: .top, endPoint: .bottom))
+                            .shadow(color: .yellow.opacity(0.55), radius: 16)
+                            .opacity(0.90)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                            .padding(.top, 64).padding(.trailing, 26)
                     }
                 }
-                Image(systemName: "moon.fill")
-                    .font(.system(size: 46))
-                    .foregroundStyle(LinearGradient(colors: [.yellow, .orange],
-                                                    startPoint: .top, endPoint: .bottom))
-                    .shadow(color: .yellow.opacity(0.55), radius: 16)
-                    .opacity(0.90)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.top, 64).padding(.trailing, 26)
             }
-        }
-        .ignoresSafeArea()
-        .drawingGroup()
+            .clipped()
+            .ignoresSafeArea()
+            .drawingGroup()
     }
     private func orb(_ color: Color, _ size: CGFloat, _ x: Double, _ y: Double) -> some View {
         Circle()
@@ -387,9 +392,10 @@ struct GlassCard<Content: View>: View {
             // زجاج حقيقي: مادة ضبابية فوق خلفية ثابتة (الخفة محفوظة لأن
             // الخلفية لا تتحرك فلا إعادة ضبابية كل إطار) مع لمعة وتدرج
             ZStack {
-                RoundedRectangle(cornerRadius: 28).fill(.ultraThinMaterial)
+                // زجاج خفيف: تدرج شفاف بدل ultraThinMaterial — الضبابية على
+                // عشرات البطاقات كانت سبب البطء الشديد عند التمرير
                 RoundedRectangle(cornerRadius: 28)
-                    .fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .cyan.opacity(0.14)],
+                    .fill(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.06), .cyan.opacity(0.12)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                 // انعكاس زجاجي علوي
                 RoundedRectangle(cornerRadius: 28)
@@ -402,7 +408,7 @@ struct GlassCard<Content: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 28)
             .stroke(LinearGradient(colors: [.white.opacity(0.90), .cyan.opacity(0.40), .white.opacity(0.12)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4))
-        .shadow(color: .black.opacity(0.30), radius: 12, y: 6)
+        .shadow(color: .black.opacity(0.22), radius: 6, y: 3)
     }
 }
 
@@ -741,8 +747,10 @@ func header(_ title: String, _ icon: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(.primary)
-            Text(Date().formatted(date: .complete, time: .omitted))
+            Text(Date().formatted(Date.FormatStyle(date: .complete, time: .omitted,
+                                                   locale: Locale(identifier: isEnglishUI ? "en" : "ar"))))
                 .font(.subheadline).foregroundStyle(.primary.opacity(0.72))
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
         Spacer()
     }
