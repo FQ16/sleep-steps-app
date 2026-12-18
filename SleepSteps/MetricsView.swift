@@ -239,6 +239,7 @@ struct HeartView: View {
                                 spo2: health.bloodOxygen, avgHR: health.avgHeartRateToday,
                                 maxHR: health.maxHeartRateToday))
                 HeartAnalyticsCard(health: health)
+                HeartZonesCard(health: health)
                 MetricGridCard(health: health, settings: settings, section: .heart)
                 MetricGridCard(health: health, settings: settings, section: .breathing)
                 AnalysisCard(title: tr("تحليل تنفسك", "Breathing analysis"), icon: "wind",
@@ -330,6 +331,80 @@ struct FeaturesView: View {
                 .padding(18)
             }
             .scrollContentBackground(.hidden)
+        }
+    }
+}
+
+// MARK: - مناطق نبض القلب وقت الرياضة
+struct HeartZonesCard: View {
+    @ObservedObject var health: HealthKitManager
+    private let colors: [Color] = [.blue, .green, .yellow, .orange, .red]
+    var body: some View {
+        GlassCard(title: tr("مناطق نبضك وقت الرياضة", "Your workout heart-rate zones"),
+                  icon: "heart.circle.fill",
+                  footnote: tr("المناطق نسبة من نبضك الأقصى التقديري \(Int(health.estimatedMaxHeartRate.rounded())) ن/د\(health.maxHeartRateFromAge ? " (٢٢٠ ناقص عمرك)" : " (تقدير افتراضي لعدم توفر عمرك)")، للإرشاد العام وليست تشخيصًا طبيًا.",
+                               "Zones are a share of your estimated max HR \(Int(health.estimatedMaxHeartRate.rounded())) bpm\(health.maxHeartRateFromAge ? " (220 minus your age)" : " (default estimate; age unavailable)"). General guidance, not a diagnosis.")) {
+            if let latest = health.latestHeartRate {
+                let zone = HeartZones.zoneIndex(bpm: latest,
+                                                maxHeartRate: health.estimatedMaxHeartRate)
+                HStack(spacing: 12) {
+                    BigStat(label: tr("آخر نبض مسجل", "Latest heart rate"),
+                            value: "\(Int(latest.rounded())) " + tr("ن/د", "bpm"), color: .red)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tr("منطقتك الحالية", "Your current zone"))
+                            .font(.subheadline).foregroundStyle(.primary.opacity(0.75))
+                        Text(HeartZones.zoneName(zone))
+                            .font(.headline.bold()).foregroundStyle(colors[zone])
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let date = health.latestHeartRateDate {
+                    Text(tr("آخر قراءة: \(date.formatted(date: .omitted, time: .shortened))",
+                            "Last reading: \(date.formatted(date: .omitted, time: .shortened))"))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.70))
+                }
+            } else {
+                EmptyState(message: tr("لا قراءات نبض بعد. البس ساعتك وستظهر منطقتك هنا.",
+                                       "No heart-rate readings yet. Wear your watch and your zone will appear here."))
+            }
+            Divider()
+            Text(health.workoutZonesFromWorkouts
+                 ? tr("توزيع وقت تمارينك آخر ٧ أيام على المناطق:", "Your workout time by zone, last 7 days:")
+                 : tr("لا تمارين مسجلة آخر ٧ أيام، فهذا توزيع نبضك اليوم:", "No workouts in the last 7 days, so this is today's heart-rate spread:"))
+                .font(.headline).foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            let total = max(1, health.workoutZoneMinutes.reduce(0, +))
+            ForEach(0..<5, id: \.self) { i in
+                let bounds = HeartZones.bpmBounds(zone: i,
+                                                  maxHeartRate: health.estimatedMaxHeartRate)
+                let pct = HeartZones.percentBounds[i]
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Circle().fill(colors[i]).frame(width: 12, height: 12)
+                        Text(HeartZones.zoneName(i)).font(.headline).foregroundStyle(.primary)
+                        Spacer()
+                        Text(tr("\(Int(health.workoutZoneMinutes[i].rounded())) د",
+                                "\(Int(health.workoutZoneMinutes[i].rounded())) min"))
+                            .font(.headline).foregroundStyle(colors[i])
+                    }
+                    Text(tr("\(bounds.low)–\(bounds.high) ن/د • \(Int(pct.low))–\(Int(pct.high))٪ من الأقصى • \(HeartZones.zoneTip(i))",
+                            "\(bounds.low)–\(bounds.high) bpm • \(Int(pct.low))–\(Int(pct.high))% of max • \(HeartZones.zoneTip(i))"))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                        .fixedSize(horizontal: false, vertical: true)
+                    ProgressBar(fraction: health.workoutZoneMinutes[i] / total, color: colors[i])
+                }
+            }
+            if let peak = health.longestWorkoutPeakBpm,
+               let longest = health.workoutsWeek.max(by: { $0.duration < $1.duration }) {
+                let zone = HeartZones.zoneIndex(bpm: peak,
+                                                maxHeartRate: health.estimatedMaxHeartRate)
+                Divider()
+                Text(tr("أطول تمرين آخر ٧ أيام: \(longest.name) \(Format.duration(longest.duration))، وأعلى نبض فيه \(Int(peak.rounded())) ن/د ووصل \(HeartZones.zoneName(zone)).",
+                        "Longest workout in 7 days: \(longest.name), \(Format.duration(longest.duration)); peak \(Int(peak.rounded())) bpm, reaching \(HeartZones.zoneName(zone))."))
+                    .font(.subheadline.bold()).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

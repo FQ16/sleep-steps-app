@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>قمر</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>Qamar</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>WKApplication</key>
+	<true/>
+	<key>WKCompanionAppBundleIdentifier</key>
+	<string>com.ayoub.sleepsteps</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>يقرأ قمر على الساعة نومك وخطواتك ونبضك من تطبيق الصحة لعرضها ومناطق نبضك وقت التمرين.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>يحفظ قمر تمرينك الذي تبدأه من الساعة في تطبيق الصحة.</string>
+</dict>
+</plist>

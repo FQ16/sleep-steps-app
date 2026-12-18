@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import UserNotifications
+import WidgetKit
 
 // MARK: - إعدادات المستخدم (كل تغيير يؤثر فورًا ويُحفظ)
 @MainActor
@@ -87,6 +88,24 @@ struct ContentView: View {
         tabItems.contains { $0.tag == selectedTab } ? selectedTab : 0
     }
 
+    /// كتابة آخر القيم لمجموعة التطبيق المشتركة حتى يقرأها الويدجت
+    private func writeWidgetSnapshot() {
+        guard let defaults = UserDefaults(suiteName: "group.com.ayoub.sleepsteps") else { return }
+        let score = health.lastNight.map {
+            Insights.sleepScore($0, goalHours: settings.sleepGoalHours)
+        }
+        defaults.set(score ?? -1, forKey: "sleepScore")
+        defaults.set(health.stepsToday, forKey: "stepsToday")
+        defaults.set(settings.stepGoal, forKey: "stepGoal")
+        defaults.set(health.latestHeartRate ?? -1, forKey: "latestHeartRate")
+        defaults.set(health.latestHeartRate.map {
+            HeartZones.zoneIndex(bpm: $0, maxHeartRate: health.estimatedMaxHeartRate)
+        } ?? -1, forKey: "heartZone")
+        defaults.set(settings.appLanguage, forKey: "appLanguage")
+        defaults.set(Date().timeIntervalSince1970, forKey: "updatedAt")
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     @ViewBuilder
     private func pageView(tag: Int) -> some View {
         if tag == 1 {
@@ -140,6 +159,9 @@ struct ContentView: View {
         .preferredColorScheme(settings.appearance == "light" ? .light : (settings.appearance == "dark" ? .dark : nil))
         .id(settings.appLanguage + settings.appearance)
         .task { if health.isAvailable { await health.refresh() } }
+        .onChange(of: health.stepsToday) { _, _ in writeWidgetSnapshot() }
+        .onChange(of: health.latestHeartRate) { _, _ in writeWidgetSnapshot() }
+        .onChange(of: settings.stepGoal) { _, _ in writeWidgetSnapshot() }
     }
 }
 
@@ -647,6 +669,7 @@ struct ActivityView: View {
         ScrollView {
             LazyVStack(spacing: 18) {
                 header(tr("نشاط اليوم", "Today's activity"), "figure.walk")
+                WorkoutSessionCard(health: health)
                 GlassCard(title: tr("حلقات النشاط", "Activity rings"), icon: "circle.circle.fill",
                           footnote: tr("الحركة مقابل هدف السعرات النشطة، والتمرين مقابل ٣٠ دقيقة، والوقوف مقابل ١٢ ساعة.", "Move vs your active-calorie goal, exercise vs 30 minutes, stand vs 12 hours.")) {
                     ActivityRings(move: health.activeEnergyToday / Double(max(1, settings.moveGoalKcal)),
@@ -1145,9 +1168,11 @@ struct HomeView: View {
                 }
                 GlassCard(title: tr("مناطق النبض اليوم", "Heart-rate zones today"), icon: "heart.fill",
                           footnote: tr("دقائق قضيتها في كل منطقة نبض اليوم من قراءات الساعة، حدود تقريبية.", "Minutes in each heart-rate zone today from watch readings. Approximate bounds.")) {
-                    let names = [tr("راحة <١٠٠", "Rest <100"), tr("خفيف ١٠٠–١١٩", "Light 100–119"),
-                                 tr("متوسط ١٢٠–١٣٩", "Moderate 120–139"), tr("عالٍ ١٤٠–١٥٩", "High 140–159"),
-                                 tr("أقصى ١٦٠+", "Peak 160+")]
+                    let names = (0..<5).map { i -> String in
+                        let b = HeartZones.bpmBounds(zone: i,
+                                                     maxHeartRate: health.estimatedMaxHeartRate)
+                        return "\(HeartZones.zoneName(i)) • \(b.low)–\(b.high)"
+                    }
                     let colors: [Color] = [.blue, .green, .yellow, .orange, .red]
                     ForEach(0..<5, id: \.self) { i in
                         VStack(spacing: 5) {

@@ -236,3 +236,61 @@ enum WeekdayPatterns {
         return tr(namesAr[weekday], namesEn[weekday])
     }
 }
+
+// MARK: - مناطق نبض القلب وقت الرياضة (نسبة من النبض الأقصى التقديري)
+enum HeartZones {
+    /// حدود كل منطقة كنسبة من النبض الأقصى
+    static let percentBounds: [(low: Double, high: Double)] =
+        [(50, 60), (60, 70), (70, 80), (80, 90), (90, 100)]
+
+    /// النبض الأقصى التقديري: ٢٢٠ ناقص العمر، وإلا الأعلى المشاهد أو ١٩٠
+    static func estimatedMaxHeartRate(age: Int?, observedMax: Double?) -> Double {
+        if let age, age > 5, age < 110 { return Double(220 - age) }
+        return max(190, observedMax ?? 0)
+    }
+    /// منطقة نبض معين ٠...٤، وتحت ٥٠٪ تُحسب بالأولى
+    static func zoneIndex(bpm: Double, maxHeartRate: Double) -> Int {
+        guard maxHeartRate > 0 else { return 0 }
+        let pct = bpm / maxHeartRate * 100
+        switch pct {
+        case ..<60: return 0
+        case ..<70: return 1
+        case ..<80: return 2
+        case ..<90: return 3
+        default: return 4
+        }
+    }
+    /// حدود المنطقة بالنبضة/دقيقة
+    static func bpmBounds(zone: Int, maxHeartRate: Double) -> (low: Int, high: Int) {
+        let b = percentBounds[min(4, max(0, zone))]
+        return (Int((maxHeartRate * b.low / 100).rounded()),
+                Int((maxHeartRate * b.high / 100).rounded()))
+    }
+    /// دقائق كل منطقة من عينات (نبض، دقائق)
+    static func zoneMinutes(samples: [(bpm: Double, minutes: Double)],
+                            maxHeartRate: Double) -> [Double] {
+        var zones = [Double](repeating: 0, count: 5)
+        for s in samples where s.minutes > 0 {
+            zones[zoneIndex(bpm: s.bpm, maxHeartRate: maxHeartRate)] += s.minutes
+        }
+        return zones
+    }
+    static func zoneName(_ zone: Int) -> String {
+        switch zone {
+        case 0: return tr("المنطقة ١ • إحماء واستشفاء", "Zone 1 • Warm-up & recovery")
+        case 1: return tr("المنطقة ٢ • خفيف وحرق دهون", "Zone 2 • Light & fat burn")
+        case 2: return tr("المنطقة ٣ • هوائي متوسط", "Zone 3 • Aerobic")
+        case 3: return tr("المنطقة ٤ • عتبة عالية", "Zone 4 • Threshold")
+        default: return tr("المنطقة ٥ • أقصى جهد", "Zone 5 • Peak")
+        }
+    }
+    static func zoneTip(_ zone: Int) -> String {
+        switch zone {
+        case 0: return tr("مثالية للإحماء والتهدئة وأيام الاستشفاء.", "Ideal for warm-ups, cool-downs and recovery days.")
+        case 1: return tr("جهد تقدر تتكلم فيه براحة، يبني قاعدة التحمل.", "Conversational effort that builds your endurance base.")
+        case 2: return tr("جهد متوسط يحسّن لياقة القلب والتحمل.", "Moderate effort that improves cardio fitness.")
+        case 3: return tr("جهد عالٍ قصير نسبيًا، يحتاج استشفاء بعده.", "Hard effort for shorter stretches; recover well after.")
+        default: return tr("أقصى جهد لدفعات قصيرة جدًا فقط.", "Maximum effort for very short bursts only.")
+        }
+    }
+}

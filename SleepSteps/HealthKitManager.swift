@@ -59,6 +59,13 @@ final class HealthKitManager: ObservableObject {
     @Published var workoutsMonth: [WorkoutInfo] = []
     @Published var sleepHeartRateAverage: Double? = nil
     @Published var sleepHeartRateMinimum: Double? = nil
+    @Published var latestHeartRate: Double? = nil
+    @Published var latestHeartRateDate: Date? = nil
+    @Published var estimatedMaxHeartRate: Double = 190
+    @Published var maxHeartRateFromAge = false
+    @Published var workoutZoneMinutes: [Double] = [0,0,0,0,0]
+    @Published var workoutZonesFromWorkouts = false
+    @Published var longestWorkoutPeakBpm: Double? = nil
 
     private let store = HKHealthStore()
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -78,6 +85,7 @@ final class HealthKitManager: ObservableObject {
             if let t = HKObjectType.quantityType(forIdentifier: def.identifier) { types.insert(t) }
         }
         if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) { types.insert(sleep) }
+        if let dob = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) { types.insert(dob) }
         return types
     }
 
@@ -339,25 +347,89 @@ extension HealthKitManager {
     func requestAllPermissions() async {
         await requestAuthorization()
     }
-    func loadHeartRateZones(from: Date) async {
+    func loadHeartRateZones(from todayStart: Date) async {
         guard let type = HKObjectType.quantityType(forIdentifier: .heartRate) else { return }
-        let predicate = HKQuery.predicateForSamples(withStart: from, end: Date(), options: .strictStartDate)
+        let cal = Calendar.current
+        let weekStart = cal.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
+        // العمر لتقدير النبض الأقصى (٢٢٠ - العمر) إن سمحت الصلاحية
+        var age: Int? = nil
+        if let dob = try? store.dateOfBirthComponents().date {
+            age = cal.dateComponents([.year], from: dob, to: Date()).year
+        }
+        let intervals: [(start: Date, end: Date, duration: TimeInterval)] = workoutsWeek.map {
+            ($0.start, $0.start.addingTimeInterval($0.duration), $0.duration)
+        }
+        let longest = intervals.max { $0.duration < $1.duration }
+        let predicate = HKQuery.predicateForSamples(withStart: weekStart, end: Date(),
+                                                    options: .strictStartDate)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
-        let samples: [HKQuantitySample] = await withCheckedContinuation { cont in
+        // كل الحساب داخل معالج الاستعلام (خلفية) حتى لا يثقل الواجهة
+        struct ZonesResult {
+            var today: [Double]; var workout: [Double]; var fromWorkouts: Bool
+            var maxToday: Double?; var minToday: Double?; var avgToday: Double?
+            var latest: Double?; var latestDate: Date?
+            var estimatedMax: Double; var fromAge: Bool; var longestPeak: Double?
+        }
+        let result: ZonesResult = await withCheckedContinuation { cont in
             let q = HKSampleQuery(sampleType: type, predicate: predicate,
                                   limit: HKObjectQueryNoLimit, sortDescriptors: [sort]) { _, r, _ in
-                cont.resume(returning: (r as? [HKQuantitySample]) ?? [])
+                let samples = (r as? [HKQuantitySample]) ?? []
+                let unit = HKUnit.count().unitDivided(by: .minute())
+                // دقائق كل عينة = الفاصل للعينة التالية بحد أقصى دقيقتين
+                var points: [(date: Date, bpm: Double, minutes: Double)] = []
+                points.reserveCapacity(samples.count)
+                for (i, sample) in samples.enumerated() {
+                    let gap = i + 1 < samples.count
+                        ? samples[i + 1].startDate.timeIntervalSince(sample.startDate)
+                        : sample.endDate.timeIntervalSince(sample.startDate)
+                    points.append((sample.startDate,
+                                   sample.quantity.doubleValue(for: unit),
+                                   min(max(gap, 0), 120) / 60))
+                }
+                let observedMax = points.map(\.bpm).max()
+                let estimatedMax = HeartZones.estimatedMaxHeartRate(age: age,
+                                                                     observedMax: observedMax)
+                let todayPoints = points.filter { $0.date >= todayStart }
+                let workoutPoints = points.filter { point in
+                    intervals.contains { point.date >= $0.start && point.date <= $0.end }
+                }
+                let fromWorkouts = !workoutPoints.isEmpty
+                let longestPeak = longest.flatMap { iv in
+                    points.filter { $0.date >= iv.start && $0.date <= iv.end }
+                        .map(\.bpm).max()
+                }
+                cont.resume(returning: ZonesResult(
+                    today: HeartZones.zoneMinutes(
+                        samples: todayPoints.map { ($0.bpm, $0.minutes) },
+                        maxHeartRate: estimatedMax),
+                    workout: HeartZones.zoneMinutes(
+                        samples: (fromWorkouts ? workoutPoints : todayPoints)
+                            .map { ($0.bpm, $0.minutes) },
+                        maxHeartRate: estimatedMax),
+                    fromWorkouts: fromWorkouts,
+                    maxToday: todayPoints.map(\.bpm).max(),
+                    minToday: todayPoints.map(\.bpm).min(),
+                    avgToday: todayPoints.isEmpty ? nil
+                        : todayPoints.reduce(0) { $0 + $1.bpm } / Double(todayPoints.count),
+                    latest: points.last?.bpm,
+                    latestDate: points.last?.date,
+                    estimatedMax: estimatedMax,
+                    fromAge: age != nil,
+                    longestPeak: longestPeak))
             }
             store.execute(q)
         }
-        let unit = HKUnit.count().unitDivided(by: .minute())
-        let mapped: [(bpm: Double, minutes: Double)] = samples.map {
-            ($0.quantity.doubleValue(for: unit), max(0.2, $0.endDate.timeIntervalSince($0.startDate) / 60))
-        }
-        heartRateZonesMinutes = RecoveryLogic.heartRateZones(samples: mapped)
-        maxHeartRateToday = mapped.map(\.bpm).max()
-        minHeartRateToday = mapped.map(\.bpm).min()
-        avgHeartRateToday = mapped.isEmpty ? nil : mapped.reduce(0) { $0 + $1.bpm } / Double(mapped.count)
+        heartRateZonesMinutes = result.today
+        workoutZoneMinutes = result.workout
+        workoutZonesFromWorkouts = result.fromWorkouts
+        maxHeartRateToday = result.maxToday
+        minHeartRateToday = result.minToday
+        avgHeartRateToday = result.avgToday
+        latestHeartRate = result.latest
+        latestHeartRateDate = result.latestDate
+        estimatedMaxHeartRate = result.estimatedMax
+        maxHeartRateFromAge = result.fromAge
+        longestWorkoutPeakBpm = result.longestPeak
     }
 }
 

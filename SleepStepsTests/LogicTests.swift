@@ -285,4 +285,35 @@ final class LogicTests: XCTestCase {
         XCTAssertTrue((0...100).contains(regularity ?? -1))
         XCTAssertNil(BodyAnalyzer.sleepRegularity(nights: []))
     }
+
+    func testHeartZonesByPercentOfMax() {
+        XCTAssertEqual(HeartZones.estimatedMaxHeartRate(age: 25, observedMax: nil), 195)
+        XCTAssertEqual(HeartZones.estimatedMaxHeartRate(age: nil, observedMax: 180), 190)
+        XCTAssertEqual(HeartZones.zoneIndex(bpm: 100, maxHeartRate: 200), 0)
+        XCTAssertEqual(HeartZones.zoneIndex(bpm: 130, maxHeartRate: 200), 2)
+        XCTAssertEqual(HeartZones.zoneIndex(bpm: 185, maxHeartRate: 200), 4)
+        let bounds = HeartZones.bpmBounds(zone: 2, maxHeartRate: 200)
+        XCTAssertEqual(bounds.low, 140)
+        XCTAssertEqual(bounds.high, 160)
+        let minutes = HeartZones.zoneMinutes(
+            samples: [(110, 10), (150, 5), (185, 2)], maxHeartRate: 200)
+        XCTAssertEqual(minutes, [10, 0, 5, 0, 2])
+    }
+
+    func testWorkoutSessionLogic() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let elapsed = WorkoutSessionLogic.elapsed(
+            start: start, pausedAccumulated: 60, pauseStart: nil,
+            now: start.addingTimeInterval(660))
+        XCTAssertEqual(elapsed, 600)
+        let paused = WorkoutSessionLogic.elapsed(
+            start: start, pausedAccumulated: 0,
+            pauseStart: start.addingTimeInterval(300),
+            now: start.addingTimeInterval(660))
+        XCTAssertEqual(paused, 300)
+        let zones = WorkoutSessionLogic.addingZoneSeconds(
+            [0, 0, 0, 0, 0], bpm: 150, seconds: 30, maxHeartRate: 200)
+        XCTAssertEqual(zones, [0, 0, 30, 0, 0])
+        XCTAssertEqual(WorkoutSessionLogic.clockText(3661), "1:01:01")
+    }
 }
