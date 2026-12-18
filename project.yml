@@ -21,6 +21,14 @@ targets:
         com.apple.developer.healthkit: true
         com.apple.security.application-groups:
           - group.com.ayoub.sleepsteps
+    preBuildScripts:
+      - name: Diagnose typecheck
+        script: |
+          for spec in "iphonesimulator arm64-apple-ios17.0-simulator SleepSteps" "iphonesimulator arm64-apple-ios17.0-simulator QamarWidget" "watchsimulator arm64-apple-watchos10.0-simulator QamarWatch"; do
+            set -- $spec
+            xcrun --sdk $1 swiftc -typecheck $3/*.swift -target $2 2>&1 | grep -E "error:" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+          done
+          exit 0
     dependencies:
       - target: QamarWidget
         embed: true
