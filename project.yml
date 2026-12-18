@@ -33,8 +33,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_DEBUG_DYLIB: NO
-        MARKETING_VERSION: "3.0.1"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "3.0.2"
+        CURRENT_PROJECT_VERSION: "9"
         CODE_SIGN_STYLE: Manual
   QamarWidget:
     type: app-extension
@@ -52,8 +52,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.widget
         INFOPLIST_FILE: QamarWidget/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "3.0.1"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "3.0.2"
+        CURRENT_PROJECT_VERSION: "9"
         CODE_SIGN_STYLE: Manual
         SKIP_INSTALL: YES
   QamarWatch:
@@ -73,8 +73,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.watchkitapp
         INFOPLIST_FILE: QamarWatch/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "3.0.1"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "3.0.2"
+        CURRENT_PROJECT_VERSION: "9"
         CODE_SIGN_STYLE: Manual
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES

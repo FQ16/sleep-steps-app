@@ -207,7 +207,7 @@ struct MetricDetailView: View {
                         }
                     }
                 }
-                .padding(18)
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
             }
             .scrollContentBackground(.hidden)
         }
@@ -247,7 +247,7 @@ struct HeartView: View {
                                 respiratory: health.respiratoryRate, spo2: health.bloodOxygen,
                                 wristTemp: health.metricData["wristTemp"]?.today))
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
         .refreshable { await health.refresh() }
@@ -282,7 +282,7 @@ struct BodyView: View {
                 MetricGridCard(health: health, settings: settings, section: .body)
                 MetricGridCard(health: health, settings: settings, section: .activity)
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
         .refreshable { await health.refresh() }
@@ -328,7 +328,7 @@ struct FeaturesView: View {
                     }
                     .multilineTextAlignment(.center)
                 }
-                .padding(18)
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
             }
             .scrollContentBackground(.hidden)
         }

@@ -137,16 +137,14 @@ struct ContentView: View {
                 }
             } else {
                 ZStack(alignment: .bottom) {
-                    // سحب بالإصبع بين القوائم، متزامن مع الشريط الزجاجي
-                    TabView(selection: Binding(get: { effectiveTab },
-                                               set: { selectedTab = $0 })) {
-                        ForEach(tabItems, id: \.tag) { item in
-                            pageView(tag: item.tag)
-                                .tag(item.tag)
-                        }
+                    // سحب بالإصبع بين القوائم بمسحّب مخصص يتبع الإصبع،
+                    // متزامن مع الشريط الزجاجي واتجاه اللغة، دون تعارض مع التمرير العمودي
+                    SwipePager(tags: tabItems.map(\.tag),
+                               selection: Binding(get: { effectiveTab },
+                                                  set: { selectedTab = $0 }),
+                               isRTL: !isEnglishUI) { tag in
+                        pageView(tag: tag)
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 86) }
                     GlassTabBar(items: tabItems, selection: Binding(get: { effectiveTab }, set: { selectedTab = $0 }))
                         .padding(.horizontal, 14)
                         .padding(.bottom, 8)
@@ -162,6 +160,84 @@ struct ContentView: View {
         .onChange(of: health.stepsToday) { _, _ in writeWidgetSnapshot() }
         .onChange(of: health.latestHeartRate) { _, _ in writeWidgetSnapshot() }
         .onChange(of: settings.stepGoal) { _, _ in writeWidgetSnapshot() }
+    }
+}
+
+// MARK: - مسحّب صفحات بالإصبع بين القوائم
+/// بديل موثوق عن TabView بأسلوب الصفحات، الذي تعارض عند أيوب مع اتجاه RTL
+/// والتمرير العمودي داخل الصفحات فلم يستجب للسحب. هنا الصفحة تتبع الإصبع
+/// لحظيًا، والسحب الأفقي الواضح ينقل للتبويب التالي/السابق بحركة ناعمة،
+/// والسحب العمودي يُترك للتمرير داخل الصفحة دون أي تدخل.
+struct SwipePager<Content: View>: View {
+    let tags: [Int]
+    @Binding var selection: Int
+    let isRTL: Bool
+    @ViewBuilder var content: (Int) -> Content
+
+    @State private var dragX: CGFloat = 0
+    @State private var axisLocked: Int = 0 // 0 غير محسوم، 1 أفقي، 2 عمودي
+
+    private var currentPos: Int { tags.firstIndex(of: selection) ?? 0 }
+
+    private func pageOffset(pos: Int, width: CGFloat) -> CGFloat {
+        // في العربية التبويب التالي على اليسار فيدخل من اليسار، والعكس بالإنجليزية
+        let direction: CGFloat = isRTL ? -1 : 1
+        return CGFloat(pos - currentPos) * width * direction + dragX
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            ZStack {
+                ForEach(Array(tags.enumerated()), id: \.offset) { pos, tag in
+                    if abs(pos - currentPos) <= 1 {
+                        content(tag)
+                            .frame(width: width, height: geo.size.height)
+                            .offset(x: pageOffset(pos: pos, width: width))
+                            .zIndex(pos == currentPos ? 1 : 0)
+                    }
+                }
+            }
+            .frame(width: width, height: geo.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                    .onChanged { value in
+                        if axisLocked == 0 {
+                            axisLocked = abs(value.translation.width) > abs(value.translation.height) ? 1 : 2
+                        }
+                        guard axisLocked == 1 else { return }
+                        var x = value.translation.width
+                        // مقاومة عند أول وآخر تبويب حتى لا تنسحب الصفحة للفراغ
+                        let towardNext = isRTL ? x > 0 : x < 0
+                        if (towardNext && currentPos >= tags.count - 1)
+                            || (!towardNext && currentPos <= 0) {
+                            x *= 0.32
+                        }
+                        dragX = x
+                    }
+                    .onEnded { value in
+                        let wasHorizontal = axisLocked == 1
+                        axisLocked = 0
+                        guard wasHorizontal else { dragX = 0; return }
+                        let predicted = value.predictedEndTranslation.width
+                        let effective = dragX + predicted * 0.35
+                        var newPos = currentPos
+                        if isRTL {
+                            if effective > 72 { newPos = min(tags.count - 1, currentPos + 1) }
+                            else if effective < -72 { newPos = max(0, currentPos - 1) }
+                        } else {
+                            if effective < -72 { newPos = min(tags.count - 1, currentPos + 1) }
+                            else if effective > 72 { newPos = max(0, currentPos - 1) }
+                        }
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                            if tags.indices.contains(newPos) { selection = tags[newPos] }
+                            dragX = 0
+                        }
+                    }
+            )
+        }
     }
 }
 
@@ -239,17 +315,22 @@ struct GlassBackground: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: scheme == .dark
-                ? [Color(red: 0.02, green: 0.04, blue: 0.16),
-                   Color(red: 0.18, green: 0.09, blue: 0.45),
-                   Color(red: 0.02, green: 0.22, blue: 0.34)]
-                : [Color(red: 0.80, green: 0.87, blue: 1.0),
-                   Color(red: 0.93, green: 0.84, blue: 1.0),
-                   Color(red: 0.78, green: 0.96, blue: 0.98)],
+                ? [Color(red: 0.01, green: 0.02, blue: 0.13),
+                   Color(red: 0.13, green: 0.06, blue: 0.38),
+                   Color(red: 0.05, green: 0.16, blue: 0.42),
+                   Color(red: 0.01, green: 0.10, blue: 0.24)]
+                : [Color(red: 0.72, green: 0.82, blue: 1.0),
+                   Color(red: 0.88, green: 0.78, blue: 1.0),
+                   Color(red: 0.70, green: 0.93, blue: 0.98)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-            orb(.purple, 560, -130, -330)
-            orb(.cyan, 500, 155, 310)
-            orb(.indigo, 440, 125, -70)
-            orb(.pink, 320, -160, 190)
+            orb(.purple, 620, -140, -340)
+            orb(.cyan, 560, 165, 330)
+            orb(.indigo, 480, 135, -60)
+            orb(.pink, 360, -170, 210)
+            orb(.teal, 420, 60, 430)
+            // تعتيم سفلي خفيف يرفع تباين النصوص والشريط الزجاجي
+            LinearGradient(colors: [.clear, .black.opacity(scheme == .dark ? 0.34 : 0.10)],
+                           startPoint: .center, endPoint: .bottom)
             if scheme == .dark {
                 Canvas { context, size in
                     for i in 0..<42 {
@@ -263,12 +344,13 @@ struct GlassBackground: View {
                     }
                 }
                 Image(systemName: "moon.fill")
-                    .font(.system(size: 54))
+                    .font(.system(size: 46))
                     .foregroundStyle(LinearGradient(colors: [.yellow, .orange],
                                                     startPoint: .top, endPoint: .bottom))
                     .shadow(color: .yellow.opacity(0.55), radius: 16)
-                    .offset(x: 138, y: -348)
-                    .opacity(0.92)
+                    .opacity(0.90)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 64).padding(.trailing, 26)
             }
         }
         .ignoresSafeArea()
@@ -276,7 +358,7 @@ struct GlassBackground: View {
     }
     private func orb(_ color: Color, _ size: CGFloat, _ x: Double, _ y: Double) -> some View {
         Circle()
-            .fill(RadialGradient(colors: [color.opacity(0.42), color.opacity(0)],
+            .fill(RadialGradient(colors: [color.opacity(0.52), color.opacity(0)],
                                  center: .center, startRadius: 0, endRadius: size / 2))
             .frame(width: size, height: size)
             .offset(x: x, y: y)
@@ -295,22 +377,32 @@ struct GlassCard<Content: View>: View {
                 .font(.title3.bold()).foregroundStyle(.primary)
             content
             if let footnote {
-                Text(footnote).font(.footnote).foregroundStyle(.primary.opacity(0.70))
+                Text(footnote).font(.footnote).foregroundStyle(.primary.opacity(0.80))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            // زجاج بتدرج شفاف بدل material: نفس المظهر دون ضبابية مكلفة عند التمرير
-            RoundedRectangle(cornerRadius: 28)
-                .fill(LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.08), .cyan.opacity(0.12)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+            // زجاج حقيقي: مادة ضبابية فوق خلفية ثابتة (الخفة محفوظة لأن
+            // الخلفية لا تتحرك فلا إعادة ضبابية كل إطار) مع لمعة وتدرج
+            ZStack {
+                RoundedRectangle(cornerRadius: 28).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 28)
+                    .fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04), .cyan.opacity(0.14)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                // انعكاس زجاجي علوي
+                RoundedRectangle(cornerRadius: 28)
+                    .fill(LinearGradient(colors: [.white.opacity(0.20), .clear],
+                                         startPoint: .top, endPoint: .center))
+                    .padding(.horizontal, 14).padding(.top, 2).frame(height: 44)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
         }
         .overlay(RoundedRectangle(cornerRadius: 28)
-            .stroke(LinearGradient(colors: [.white.opacity(0.85), .cyan.opacity(0.35), .white.opacity(0.10)],
+            .stroke(LinearGradient(colors: [.white.opacity(0.90), .cyan.opacity(0.40), .white.opacity(0.12)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4))
-        .shadow(color: .black.opacity(0.28), radius: 10, y: 5)
+        .shadow(color: .black.opacity(0.30), radius: 12, y: 6)
     }
 }
 
@@ -584,7 +676,7 @@ struct SleepView: View {
                 SleepAnalyticsCard(health: health, settings: settings)
                 StageAnalyticsCard(health: health)
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
         .refreshable { await health.refresh() }
@@ -850,7 +942,7 @@ struct ActivityView: View {
                     WorkoutAnalyticsCard(health: health, settings: settings)
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
         .refreshable { await health.refresh() }
@@ -1091,7 +1183,7 @@ struct SettingsView: View {
                     .font(.footnote).multilineTextAlignment(.center)
                     .foregroundStyle(.primary.opacity(0.65))
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
         }
@@ -1264,7 +1356,7 @@ struct HomeView: View {
                     .buttonStyle(.bordered).tint(.purple).controlSize(.large)
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
         .refreshable { await health.refresh() }
@@ -1410,7 +1502,7 @@ struct HistoryView: View {
                 RecordsTrendsCard(health: health, settings: settings)
                 WeekdayCorrelationCard(health: health, settings: settings)
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
         .refreshable { await health.refresh() }
