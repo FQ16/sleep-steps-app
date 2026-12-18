@@ -378,38 +378,11 @@ struct ChallengesBadgesCard: View {
         GlassCard(title: tr("تحديات الأسبوع وشاراتك", "Weekly challenges & badges"), icon: "trophy.fill",
                   footnote: tr("تحديات وشارات محسوبة من بيانات ساعتك الفعلية.",
                                "Challenges and badges computed from your real watch data.")) {
-            ForEach(challenges) { challenge in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Label(challenge.title, systemImage: challenge.icon)
-                            .font(.headline).foregroundStyle(.primary)
-                        Spacer()
-                        Text(challenge.detail).font(.subheadline.bold()).foregroundStyle(.cyan)
-                    }
-                    ProgressBar(fraction: challenge.progress, color: challenge.progress >= 1 ? .green : .cyan)
-                }
-            }
+            ForEach(challenges) { challenge in ChallengeRow(challenge: challenge) }
             Divider()
             Text(tr("شاراتك", "Your badges")).font(.headline).foregroundStyle(.primary)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(badges) { badge in
-                    HStack(spacing: 8) {
-                        Image(systemName: badge.icon)
-                            .foregroundStyle(badge.earned ? .yellow : .primary.opacity(0.35))
-                        Text(badge.title).font(.subheadline.bold())
-                            .foregroundStyle(badge.earned ? .primary : .primary.opacity(0.45))
-                            .lineLimit(2).minimumScaleFactor(0.75)
-                        Spacer()
-                        if badge.earned {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        }
-                    }
-                    .padding(10)
-                    .background((badge.earned ? Color.yellow.opacity(0.16) : Color.white.opacity(0.06)),
-                                in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .stroke(badge.earned ? Color.yellow.opacity(0.55) : Color.white.opacity(0.18), lineWidth: 1))
-                }
+                ForEach(badges) { badge in BadgeCell(badge: badge) }
             }
         }
     }
@@ -460,6 +433,44 @@ struct ChallengesBadgesCard: View {
             Badge(id: "exercise", title: tr("هدف التمرين اليوم", "Exercise goal today"), icon: "bolt.fill",
                   earned: health.exerciseMinutesToday >= Double(settings.exerciseGoalMinutes)),
         ]
+    }
+}
+
+
+struct ChallengeRow: View {
+    let challenge: Challenge
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label(challenge.title, systemImage: challenge.icon)
+                    .font(.headline).foregroundStyle(.primary)
+                Spacer()
+                Text(challenge.detail).font(.subheadline.bold()).foregroundStyle(.cyan)
+            }
+            ProgressBar(fraction: challenge.progress, color: challenge.progress >= 1 ? .green : .cyan)
+        }
+    }
+}
+
+struct BadgeCell: View {
+    let badge: Badge
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: badge.icon)
+                .foregroundStyle(badge.earned ? .yellow : .primary.opacity(0.35))
+            Text(badge.title).font(.subheadline.bold())
+                .foregroundStyle(badge.earned ? .primary : .primary.opacity(0.45))
+                .lineLimit(2).minimumScaleFactor(0.75)
+            Spacer()
+            if badge.earned {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+        }
+        .padding(10)
+        .background((badge.earned ? Color.yellow.opacity(0.16) : Color.white.opacity(0.06)),
+                    in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16)
+            .stroke(badge.earned ? Color.yellow.opacity(0.55) : Color.white.opacity(0.18), lineWidth: 1))
     }
 }
 
