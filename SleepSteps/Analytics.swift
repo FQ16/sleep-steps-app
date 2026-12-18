@@ -294,3 +294,28 @@ enum HeartZones {
         }
     }
 }
+
+// MARK: - منطق جلسة التمرين (قابل للاختبار)
+enum WorkoutSessionLogic {
+    /// زمن الجلسة الفعلي دون فترات الإيقاف المؤقت
+    static func elapsed(start: Date?, pausedAccumulated: TimeInterval,
+                        pauseStart: Date?, now: Date) -> TimeInterval {
+        guard let start else { return 0 }
+        var paused = pausedAccumulated
+        if let pauseStart { paused += now.timeIntervalSince(pauseStart) }
+        return max(0, now.timeIntervalSince(start) - paused)
+    }
+    /// إضافة ثوانٍ لمنطقة النبض الحالية
+    static func addingZoneSeconds(_ zones: [Double], bpm: Double?,
+                                  seconds: Double, maxHeartRate: Double) -> [Double] {
+        var result = zones
+        guard let bpm, seconds > 0, result.count == 5 else { return result }
+        result[HeartZones.zoneIndex(bpm: bpm, maxHeartRate: maxHeartRate)] += seconds
+        return result
+    }
+    static func clockText(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds.rounded())
+        return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+    }
+}
+

@@ -83,15 +83,14 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: SleepStepsTests
-    dependencies:
-      - target: SleepSteps
+      - path: SleepSteps/Models.swift
+      - path: SleepSteps/Analytics.swift
+      - path: SleepSteps/Metrics.swift
+      - path: SleepSteps/HealthKitManager.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.tests
         GENERATE_INFOPLIST_FILE: YES
-        MACH_O_TYPE: mh_bundle
-        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SleepSteps.app/SleepSteps
-        BUNDLE_LOADER: $(TEST_HOST)
 schemes:
   SleepSteps:
     build:

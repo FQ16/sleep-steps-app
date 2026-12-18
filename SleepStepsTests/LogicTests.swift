@@ -1,5 +1,4 @@
 import XCTest
-@testable import SleepSteps
 
 final class LogicTests: XCTestCase {
     func testStageMapping() {
