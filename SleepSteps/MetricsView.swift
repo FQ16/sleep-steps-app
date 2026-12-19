@@ -250,7 +250,7 @@ struct HeartView: View {
             .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
-        .refreshable { await health.refresh() }
+        .refreshable { await health.refresh(force: true) }
     }
 }
 
@@ -285,7 +285,7 @@ struct BodyView: View {
             .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
-        .refreshable { await health.refresh() }
+        .refreshable { await health.refresh(force: true) }
     }
 }
 
@@ -321,7 +321,7 @@ struct FeaturesView: View {
                         }
                     }
                     VStack(spacing: 6) {
-                        Text(tr("قمر • الإصدار ٣.٠.١", "Qamar • Version 3.0.1"))
+                        Text(tr("قمر • الإصدار ٣.٠.٤", "Qamar • Version 3.0.4"))
                             .font(.headline).foregroundStyle(.primary)
                         Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                             .font(.subheadline.bold()).foregroundStyle(.cyan)

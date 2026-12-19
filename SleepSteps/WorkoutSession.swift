@@ -180,8 +180,10 @@ struct WorkoutSessionCard: View {
             if session.phase == .idle || session.phase == .finished {
                 Text(tr("اختر رياضتك:", "Choose your sport:"))
                     .font(.headline).foregroundStyle(.primary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                // شبكة بكل الرياضات ظاهرة دفعة واحدة: لا صف أفقي يتعارض
+                // مع سحب التنقل بين القوائم ولا رياضات مخفية خارج الشاشة
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                          spacing: 10) {
                         ForEach(WorkoutSport.all) { sport in
                             Button { session.sport = sport } label: {
                                 VStack(spacing: 5) {
@@ -189,7 +191,7 @@ struct WorkoutSessionCard: View {
                                     Text(sport.title).font(.caption.bold())
                                 }
                                 .foregroundStyle(session.sport == sport ? .white : .primary)
-                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .frame(maxWidth: .infinity).padding(.vertical, 10)
                                 .background(session.sport == sport
                                             ? AnyShapeStyle(LinearGradient(colors: [.indigo, .cyan],
                                                                            startPoint: .topLeading,
@@ -201,7 +203,6 @@ struct WorkoutSessionCard: View {
                             }
                             .buttonStyle(.plain)
                         }
-                    }
                 }
                 if let summary = session.summaryText {
                     Text(summary).font(.headline).foregroundStyle(.green)

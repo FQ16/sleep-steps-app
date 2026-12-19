@@ -197,7 +197,7 @@ struct SwipePager<Content: View>: View {
                             .frame(width: width, height: geo.size.height)
                             .offset(x: pageOffset(pos: pos, width: width))
                             .zIndex(1)
-                    } else if dragX != 0 && abs(pos - currentPos) == 1 {
+                    } else if abs(dragX) > 4 && abs(pos - currentPos) == 1 {
                         // صفحة مجاورة خفيفة أثناء السحب فقط حتى لا يُبنى تبويب
                         // كامل ببطاقاته ورسومه لحظة بدء السحب فيتقطع؛ الصفحة
                         // الحقيقية تُبنى بعد الاستقرار
@@ -216,13 +216,16 @@ struct SwipePager<Content: View>: View {
             .clipped()
             .contentShape(Rectangle())
             .simultaneousGesture(
-                DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                // عتبة أعلى وسيطرة أفقية واضحة: النقر على الأزرار والتمرير
+                // العمودي والصفوف الداخلية لا تُسرق، والسحب بين القوائم
+                // لا يبدأ إلا بحركة أفقية مقصودة
+                DragGesture(minimumDistance: 26, coordinateSpace: .local)
                     .onChanged { value in
                         if axisLocked == 0 {
-                            axisLocked = abs(value.translation.width) > abs(value.translation.height) ? 1 : 2
+                            axisLocked = abs(value.translation.width) > abs(value.translation.height) * 1.5 ? 1 : 2
                         }
                         guard axisLocked == 1 else { return }
-                        var x = value.translation.width
+                        var x = value.translation.width - (value.translation.width > 0 ? 26 : -26)
                         // مقاومة عند أول وآخر تبويب حتى لا تنسحب الصفحة للفراغ
                         let towardNext = isRTL ? x > 0 : x < 0
                         if (towardNext && currentPos >= tags.count - 1)
@@ -304,7 +307,7 @@ struct GlassTabBar: View {
         .padding(6)
         .background {
             ZStack {
-                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.28).opacity(0.88), Color(red: 0.16, green: 0.10, blue: 0.34).opacity(0.88)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Capsule().fill(LinearGradient(
                     colors: [.white.opacity(0.20), .white.opacity(0.03), .indigo.opacity(0.14)],
                     startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -319,7 +322,7 @@ struct GlassTabBar: View {
             LinearGradient(colors: [.white.opacity(0.85), .cyan.opacity(0.35), .white.opacity(0.12)],
                            startPoint: .topLeading, endPoint: .bottomTrailing),
             lineWidth: 1.3))
-        .shadow(color: .black.opacity(0.32), radius: 14, y: 7)
+        .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
     }
 }
 
@@ -422,7 +425,7 @@ struct GlassCard<Content: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 28)
             .stroke(LinearGradient(colors: [.white.opacity(0.90), .cyan.opacity(0.40), .white.opacity(0.12)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4))
-        .shadow(color: .black.opacity(0.22), radius: 6, y: 3)
+        .shadow(color: .black.opacity(0.16), radius: 3, y: 2)
     }
 }
 
@@ -699,7 +702,7 @@ struct SleepView: View {
             .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
-        .refreshable { await health.refresh() }
+        .refreshable { await health.refresh(force: true) }
     }
 
     @ViewBuilder
@@ -967,7 +970,7 @@ struct ActivityView: View {
             .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
-        .refreshable { await health.refresh() }
+        .refreshable { await health.refresh(force: true) }
     }
 
     private func insightLines() -> [String] {
@@ -1014,7 +1017,10 @@ struct ActivityView: View {
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var health: HealthKitManager
-    @Environment(\.openURL) private var openURL
+    @State private var permissionMessage: String? = nil
+    @State private var requestingPermissions = false
+    @State private var refreshingData = false
+    @State private var refreshMessage: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -1148,7 +1154,12 @@ struct SettingsView: View {
                           footnote: tr("لازم كل الخيارات مفعّلة (النوم، الخطوات، السعرات، الطوابق، المسافة، التمارين) عشان تظهر كل البيانات.", "All options must be on (sleep, steps, calories, flights, distance, workouts) for all data to appear.")) {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
-                            openURL(url)
+                            UIApplication.shared.open(url) { ok in
+                                if !ok {
+                                    permissionMessage = tr("تعذّر فتح الإعدادات تلقائيًا، افتح إعدادات الآيفون ثم قمر ثم الصحة.",
+                                                           "Could not open Settings automatically; open iPhone Settings, then Qamar, then Health.")
+                                }
+                            }
                         }
                     } label: {
                         Label(tr("فتح إعدادات التطبيق وصلاحيات الصحة", "Open app settings and health permissions"), systemImage: "arrow.up.forward.app.fill")
@@ -1156,21 +1167,58 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(.pink).controlSize(.large)
                     Button {
-                        Task { await health.requestAllPermissions() }
+                        guard !requestingPermissions else { return }
+                        requestingPermissions = true
+                        permissionMessage = tr("جارٍ طلب الصلاحيات…", "Requesting permissions…")
+                        Task {
+                            let alreadyDecided = await health.requestAllPermissions()
+                            requestingPermissions = false
+                            permissionMessage = alreadyDecided
+                                ? tr("كل الصلاحيات محسومة سابقًا فلا تظهر شاشة جديدة. عدّلها من الزر الأحمر فوق: إعدادات التطبيق ثم الصحة، وتأكد أن كل الخيارات مفعّلة.",
+                                     "All permissions were already decided, so no new sheet appears. Edit them via the red button above: app settings, then Health, and make sure every option is on.")
+                                : tr("تم طلب الصلاحيات وتحديث البيانات.", "Permissions requested and data refreshed.")
+                        }
                     } label: {
-                        Label(tr("إعادة طلب كل صلاحيات الصحة (النوم والخطوات والكل)", "Re-request all health permissions (sleep, steps & all)"), systemImage: "heart.text.square.fill")
-                            .font(.headline).frame(maxWidth: .infinity)
+                        HStack(spacing: 8) {
+                            if requestingPermissions { ProgressView().tint(.white) }
+                            Label(tr("إعادة طلب كل صلاحيات الصحة (النوم والخطوات والكل)", "Re-request all health permissions (sleep, steps & all)"), systemImage: "heart.text.square.fill")
+                                .font(.headline)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
+                    .disabled(requestingPermissions)
+                    if let permissionMessage {
+                        Text(permissionMessage)
+                            .font(.subheadline.bold()).foregroundStyle(.cyan)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(tr("إذا سبق منح بعض الصلاحيات فلن تظهر من جديد في الشاشة، وتقدر تعدّلها من إعدادات الصحة. تأكد أن النوم والخطوات مفعّلة.", "Previously granted permissions will not reappear in the sheet; edit them in Health settings. Make sure Sleep and Steps are on."))
                         .font(.footnote).foregroundStyle(.primary.opacity(0.75))
                     Button {
-                        Task { await health.refresh() }
+                        guard !refreshingData else { return }
+                        refreshingData = true
+                        refreshMessage = tr("جارٍ تحديث البيانات…", "Refreshing data…")
+                        Task {
+                            await health.refresh(force: true)
+                            refreshingData = false
+                            let time = Date().formatted(date: .omitted, time: .shortened)
+                            refreshMessage = tr("تم التحديث \(time)", "Updated \(time)")
+                        }
                     } label: {
-                        Label(tr("تحديث البيانات الآن", "Refresh data now"), systemImage: "arrow.clockwise")
-                            .font(.headline).frame(maxWidth: .infinity)
+                        HStack(spacing: 8) {
+                            if refreshingData { ProgressView() }
+                            Label(tr("تحديث البيانات الآن", "Refresh data now"), systemImage: "arrow.clockwise")
+                                .font(.headline)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered).tint(.primary).controlSize(.large)
+                    .disabled(refreshingData)
+                    if let refreshMessage {
+                        Text(refreshMessage)
+                            .font(.subheadline.bold()).foregroundStyle(.green)
+                    }
                 }
                 GlassCard(title: tr("كل مميزات قمر", "All Qamar features"), icon: "list.star") {
                     Text(tr("التطبيق فيه \(FeatureCatalog.count) ميزة مرقمة، من النوم والقلب والتنفس إلى كل مقاييس جسمك.",
@@ -1196,7 +1244,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 6) {
-                    Text(tr("قمر • الإصدار ٣.٠.١", "Qamar • Version 3.0.1"))
+                    Text(tr("قمر • الإصدار ٣.٠.٤", "Qamar • Version 3.0.4"))
                         .font(.headline).foregroundStyle(.primary)
                     Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                         .font(.subheadline.bold()).foregroundStyle(.cyan)
@@ -1381,7 +1429,7 @@ struct HomeView: View {
             .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
-        .refreshable { await health.refresh() }
+        .refreshable { await health.refresh(force: true) }
     }
     private func quickStat(_ icon: String, _ color: Color, _ label: String, _ value: String) -> some View {
         VStack(spacing: 5) {
@@ -1527,6 +1575,6 @@ struct HistoryView: View {
             .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
         }
         .scrollContentBackground(.hidden)
-        .refreshable { await health.refresh() }
+        .refreshable { await health.refresh(force: true) }
     }
 }

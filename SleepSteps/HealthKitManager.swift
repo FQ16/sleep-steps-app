@@ -2,7 +2,7 @@ import Foundation
 import HealthKit
 
 struct DayValue: Identifiable, Equatable, DayValueLike {
-    let id = UUID()
+    var id: Double { date.timeIntervalSince1970 }
     let date: Date
     let value: Double
 }
@@ -69,6 +69,9 @@ final class HealthKitManager: ObservableObject {
 
     private let store = HKHealthStore()
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+    private var lastRefreshDate: Date? = nil
+    private var lastMetricsDate: Date? = nil
+    private var refreshInFlight = false
 
     private var readTypes: Set<HKObjectType> {
         var types: Set<HKObjectType> = [HKObjectType.workoutType()]
@@ -100,14 +103,26 @@ final class HealthKitManager: ObservableObject {
         }
     }
 
-    func refresh() async {
-        guard isAvailable else { return }
+    /// تحديث البيانات. بدون force يُتخطى إن حدث تحديث قبل أقل من ٤٥ ثانية
+    /// أو كان تحديث جارٍ، حتى لا تتراكم استعلامات الصحة وتثقل الواجهة.
+    func refresh(force: Bool = false) async {
+        guard isAvailable, !refreshInFlight else { return }
+        if !force, hasAnyData, let last = lastRefreshDate,
+           Date().timeIntervalSince(last) < 45 { return }
+        refreshInFlight = true
         isLoading = true
-        defer { isLoading = false }
+        defer { isLoading = false; refreshInFlight = false }
+        let metricsStale = force || lastMetricsDate.map { Date().timeIntervalSince($0) > 300 } ?? true
         async let sleep: () = loadSleep()
         async let activity: () = loadActivity()
-        async let metrics: () = loadMetrics()
-        _ = await (sleep, activity, metrics)
+        if metricsStale {
+            async let metrics: () = loadMetrics()
+            _ = await (sleep, activity, metrics)
+            lastMetricsDate = Date()
+        } else {
+            _ = await (sleep, activity)
+        }
+        lastRefreshDate = Date()
         hasAnyData = lastNight != nil || stepsToday > 0 || !weeklySteps.isEmpty
     }
 
@@ -188,21 +203,35 @@ final class HealthKitManager: ObservableObject {
         let todayStart = cal.startOfDay(for: Date())
         let weekStart = cal.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
 
-        stepsToday = await sum(.stepCount, unit: .count(), from: todayStart, to: Date())
-        activeEnergyToday = await sum(.activeEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
-        basalEnergyToday = await sum(.basalEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
-        flightsToday = await sum(.flightsClimbed, unit: .count(), from: todayStart, to: Date())
-        distanceTodayMeters = await sum(.distanceWalkingRunning, unit: .meter(), from: todayStart, to: Date())
-        weeklySteps = await dailySums(.stepCount, unit: .count(), from: weekStart, days: 7)
+        // استعلامات اليوم متوازية بدل متتابعة: زمن تحديث أقصر بكثير
+        async let stepsQ = sum(.stepCount, unit: .count(), from: todayStart, to: Date())
+        async let activeQ = sum(.activeEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
+        async let basalQ = sum(.basalEnergyBurned, unit: .kilocalorie(), from: todayStart, to: Date())
+        async let flightsQ = sum(.flightsClimbed, unit: .count(), from: todayStart, to: Date())
+        async let distanceQ = sum(.distanceWalkingRunning, unit: .meter(), from: todayStart, to: Date())
+        async let weeklyQ = dailySums(.stepCount, unit: .count(), from: weekStart, days: 7)
         let prevStart = cal.date(byAdding: .day, value: -13, to: todayStart) ?? todayStart
-        previousWeekSteps = await dailySums(.stepCount, unit: .count(), from: prevStart, days: 7)
-        exerciseMinutesToday = await sum(.appleExerciseTime, unit: .minute(), from: todayStart, to: Date())
-        let standMinutes = await sum(.appleStandTime, unit: .minute(), from: todayStart, to: Date())
+        async let prevWeeklyQ = dailySums(.stepCount, unit: .count(), from: prevStart, days: 7)
+        async let exerciseQ = sum(.appleExerciseTime, unit: .minute(), from: todayStart, to: Date())
+        async let standQ = sum(.appleStandTime, unit: .minute(), from: todayStart, to: Date())
+        stepsToday = await stepsQ
+        activeEnergyToday = await activeQ
+        basalEnergyToday = await basalQ
+        flightsToday = await flightsQ
+        distanceTodayMeters = await distanceQ
+        weeklySteps = await weeklyQ
+        previousWeekSteps = await prevWeeklyQ
+        exerciseMinutesToday = await exerciseQ
+        let standMinutes = await standQ
         standHoursToday = standMinutes > 0 ? min(24, (standMinutes / 60).rounded(.up)) : 0
-        restingHeartRate = await latestAverage(.restingHeartRate, unit: HKUnit.count().unitDivided(by: .minute()))
-        hrvSDNN = await latestAverage(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli))
-        if let spo2 = await latestAverage(.oxygenSaturation, unit: .percent()) { bloodOxygen = spo2 * 100 }
-        respiratoryRate = await latestAverage(.respiratoryRate, unit: HKUnit.count().unitDivided(by: .minute()))
+        async let restingQ = latestAverage(.restingHeartRate, unit: HKUnit.count().unitDivided(by: .minute()))
+        async let hrvQ = latestAverage(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli))
+        async let spo2Q = latestAverage(.oxygenSaturation, unit: .percent())
+        async let respQ = latestAverage(.respiratoryRate, unit: HKUnit.count().unitDivided(by: .minute()))
+        restingHeartRate = await restingQ
+        hrvSDNN = await hrvQ
+        if let spo2 = await spo2Q { bloodOxygen = spo2 * 100 }
+        respiratoryRate = await respQ
         let vo2Unit = HKUnit.literUnit(with: .milli)
             .unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))
         vo2Max = await latestAverage(.vo2Max, unit: vo2Unit)
@@ -210,12 +239,17 @@ final class HealthKitManager: ObservableObject {
                                      from: todayStart, to: Date()) {
             walkingSpeedKmh = speed * 3.6
         } else { walkingSpeedKmh = nil }
-        workoutsToday = await loadWorkouts(from: todayStart)
-        workoutsWeek = await loadWorkouts(from: weekStart)
         let monthStart = cal.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
-        workoutsMonth = await loadWorkouts(from: monthStart)
-        monthlySteps = await dailySums(.stepCount, unit: .count(), from: monthStart, days: 30)
-        hourlyStepsToday = await hourlySums(.stepCount, unit: .count(), from: todayStart)
+        async let workoutsTodayQ = loadWorkouts(from: todayStart)
+        async let workoutsWeekQ = loadWorkouts(from: weekStart)
+        async let workoutsMonthQ = loadWorkouts(from: monthStart)
+        async let monthlyQ = dailySums(.stepCount, unit: .count(), from: monthStart, days: 30)
+        async let hourlyQ = hourlySums(.stepCount, unit: .count(), from: todayStart)
+        workoutsToday = await workoutsTodayQ
+        workoutsWeek = await workoutsWeekQ
+        workoutsMonth = await workoutsMonthQ
+        monthlySteps = await monthlyQ
+        hourlyStepsToday = await hourlyQ
         await loadHeartRateZones(from: todayStart)
 
         let runningDistance = workoutsToday
@@ -343,9 +377,22 @@ final class HealthKitManager: ObservableObject {
 
 
 extension HealthKitManager {
-    /// إعادة طلب كل الصلاحيات صراحة (النوم والخطوات وكل الأنواع)
-    func requestAllPermissions() async {
+    /// إعادة طلب كل الصلاحيات صراحة (النوم والخطوات وكل الأنواع).
+    /// يرجع true إن كانت كلها محسومة سابقًا فلا تظهر شاشة نظام جديدة،
+    /// حتى تعرض الواجهة رسالة واضحة بدل الصمت.
+    func requestAllPermissions() async -> Bool {
+        guard isAvailable else { return false }
+        let status: HKAuthorizationRequestStatus = await withCheckedContinuation { cont in
+            store.getRequestStatusForAuthorization(toShare: [], read: readTypes) { status, _ in
+                cont.resume(returning: status)
+            }
+        }
+        if status == .unnecessary {
+            await refresh(force: true)
+            return true
+        }
         await requestAuthorization()
+        return false
     }
     func loadHeartRateZones(from todayStart: Date) async {
         guard let type = HKObjectType.quantityType(forIdentifier: .heartRate) else { return }
