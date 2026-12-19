@@ -317,3 +317,26 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(WorkoutSessionLogic.clockText(3661), "1:01:01")
     }
 }
+
+extension LogicTests {
+    func testThemesCatalogAndCustomColor() {
+        XCTAssertEqual(QamarThemes.all.count, 7)
+        XCTAssertEqual(Set(QamarThemes.all.map(\.id)).count, 7)
+        for palette in QamarThemes.all {
+            XCTAssertEqual(palette.bgDark.count, 4)
+            XCTAssertEqual(palette.bgLight.count, 3)
+            XCTAssertEqual(palette.orbs.count, 5)
+        }
+        // لون مخصص من سداسي واشتقاق تدرجاته
+        let custom = QamarThemes.palette(id: "custom", customHex: "FF8800")
+        XCTAssertEqual(custom.id, "custom")
+        XCTAssertEqual(custom.primary.hex, "FF8800")
+        XCTAssertNotEqual(custom.secondary.hex, custom.primary.hex)
+        XCTAssertEqual(custom.bgDark.count, 4)
+        // سداسي غير صالح أو ثيم مجهول يرجع للافتراضي
+        XCTAssertEqual(QamarThemes.palette(id: "custom", customHex: "xyz").id, "violet")
+        XCTAssertEqual(QamarThemes.palette(id: "unknown", customHex: "").id, "violet")
+        XCTAssertEqual(RGBColor(hex: "#0A84FF")?.hex, "0A84FF")
+        XCTAssertNil(RGBColor(hex: "12345"))
+    }
+}

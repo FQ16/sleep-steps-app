@@ -534,6 +534,10 @@ enum FeatureCatalog {
         ("إظهار وإخفاء أقسام التطبيق", "Show and hide app sections"),
         ("إعادة طلب كل صلاحيات الصحة", "Re-request all health permissions"),
         ("صفحة كل المميزات المرقمة", "Numbered all-features page"),
+        ("ثيمات ألوان جاهزة: ليلي ومحيطي وزمردي وغروب ووردي وذهبي وأحادي", "Ready color themes: violet, ocean, emerald, sunset, rose, gold and mono"),
+        ("لون أساسي مخصص من اختيارك يبني تدرجات التطبيق", "Custom primary color that builds the app gradients"),
+        ("معاينة حية للثيم قبل اعتماده", "Live theme preview"),
+        ("حفظ الثيم واللون على جهازك وتطبيقه فورًا على كل الشاشات", "Theme saved on device and applied instantly everywhere"),
         // تحليلات مراحل ومناطق وارتباطات
         ("متوسط النوم العميق ونسبته وأفضل ليلة له", "Deep sleep average, share and best night"),
         ("متوسط النوم الأساسي ونسبته وأفضل ليلة له", "Core sleep average, share and best night"),

@@ -388,3 +388,145 @@ enum SleepAnalyzer {
         return r
     }
 }
+
+// MARK: - ثيمات الألوان (منطق نقي قابل للاختبار)
+struct RGBColor: Equatable {
+    var r: Double; var g: Double; var b: Double
+    init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
+    /// من نص سداسي مثل FF8800 أو #FF8800
+    init?(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        r = Double((v >> 16) & 0xFF) / 255
+        g = Double((v >> 8) & 0xFF) / 255
+        b = Double(v & 0xFF) / 255
+    }
+    var hex: String {
+        String(format: "%02X%02X%02X",
+               Int((min(1, max(0, r)) * 255).rounded()),
+               Int((min(1, max(0, g)) * 255).rounded()),
+               Int((min(1, max(0, b)) * 255).rounded()))
+    }
+    func mixed(with other: RGBColor, _ t: Double) -> RGBColor {
+        RGBColor(r + (other.r - r) * t, g + (other.g - g) * t, b + (other.b - b) * t)
+    }
+    /// تدوير الدرجة اللونية بمقدار كسر من الدائرة الكاملة
+    func hueShifted(_ shift: Double) -> RGBColor {
+        let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn
+        guard d > 0.001 else { return self }
+        var h: Double
+        if mx == r { h = ((g - b) / d).truncatingRemainder(dividingBy: 6) }
+        else if mx == g { h = (b - r) / d + 2 }
+        else { h = (r - g) / d + 4 }
+        h = (h / 6 + shift).truncatingRemainder(dividingBy: 1)
+        if h < 0 { h += 1 }
+        let s = mx == 0 ? 0 : d / mx, v = mx
+        let i = Int(h * 6), f = h * 6 - Double(i)
+        let p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s)
+        switch i % 6 {
+        case 0: return RGBColor(v, t, p)
+        case 1: return RGBColor(q, v, p)
+        case 2: return RGBColor(p, v, t)
+        case 3: return RGBColor(p, q, v)
+        case 4: return RGBColor(t, p, v)
+        default: return RGBColor(v, p, q)
+        }
+    }
+}
+
+struct QamarPalette: Equatable {
+    let id: String
+    let arName: String
+    let enName: String
+    let primary: RGBColor
+    let secondary: RGBColor
+    let accent: RGBColor
+    let bgDark: [RGBColor]
+    let bgLight: [RGBColor]
+    let orbs: [RGBColor]
+}
+
+enum QamarThemes {
+    static let all: [QamarPalette] = [
+        QamarPalette(id: "violet", arName: "ليلي بنفسجي", enName: "Violet Night",
+                     primary: RGBColor(0.55, 0.36, 0.96), secondary: RGBColor(0.13, 0.83, 0.93),
+                     accent: RGBColor(0.93, 0.40, 0.85),
+                     bgDark: [RGBColor(0.01, 0.02, 0.13), RGBColor(0.13, 0.06, 0.38),
+                              RGBColor(0.05, 0.16, 0.42), RGBColor(0.01, 0.10, 0.24)],
+                     bgLight: [RGBColor(0.72, 0.82, 1.0), RGBColor(0.88, 0.78, 1.0), RGBColor(0.70, 0.93, 0.98)],
+                     orbs: [RGBColor(0.58, 0.20, 0.92), RGBColor(0.05, 0.75, 0.95), RGBColor(0.30, 0.27, 0.90),
+                            RGBColor(0.95, 0.35, 0.70), RGBColor(0.05, 0.75, 0.70)]),
+        QamarPalette(id: "ocean", arName: "محيطي", enName: "Ocean",
+                     primary: RGBColor(0.05, 0.65, 0.95), secondary: RGBColor(0.10, 0.90, 0.75),
+                     accent: RGBColor(0.35, 0.55, 1.0),
+                     bgDark: [RGBColor(0.0, 0.05, 0.16), RGBColor(0.0, 0.18, 0.38),
+                              RGBColor(0.0, 0.30, 0.40), RGBColor(0.0, 0.10, 0.26)],
+                     bgLight: [RGBColor(0.65, 0.90, 1.0), RGBColor(0.75, 0.97, 0.92), RGBColor(0.70, 0.85, 1.0)],
+                     orbs: [RGBColor(0.05, 0.55, 0.95), RGBColor(0.05, 0.90, 0.80), RGBColor(0.10, 0.35, 0.95),
+                            RGBColor(0.20, 0.85, 0.95), RGBColor(0.05, 0.70, 0.60)]),
+        QamarPalette(id: "emerald", arName: "زمردي", enName: "Emerald",
+                     primary: RGBColor(0.10, 0.85, 0.50), secondary: RGBColor(0.55, 0.95, 0.45),
+                     accent: RGBColor(0.05, 0.80, 0.75),
+                     bgDark: [RGBColor(0.0, 0.10, 0.08), RGBColor(0.02, 0.28, 0.18),
+                              RGBColor(0.03, 0.35, 0.28), RGBColor(0.0, 0.14, 0.12)],
+                     bgLight: [RGBColor(0.75, 0.98, 0.85), RGBColor(0.85, 1.0, 0.80), RGBColor(0.75, 0.97, 0.92)],
+                     orbs: [RGBColor(0.10, 0.85, 0.45), RGBColor(0.45, 0.95, 0.35), RGBColor(0.05, 0.75, 0.65),
+                            RGBColor(0.65, 0.95, 0.45), RGBColor(0.10, 0.70, 0.35)]),
+        QamarPalette(id: "sunset", arName: "غروب", enName: "Sunset",
+                     primary: RGBColor(0.98, 0.45, 0.20), secondary: RGBColor(0.98, 0.75, 0.25),
+                     accent: RGBColor(0.95, 0.30, 0.55),
+                     bgDark: [RGBColor(0.14, 0.03, 0.16), RGBColor(0.38, 0.08, 0.28),
+                              RGBColor(0.45, 0.18, 0.12), RGBColor(0.16, 0.05, 0.14)],
+                     bgLight: [RGBColor(1.0, 0.85, 0.70), RGBColor(1.0, 0.75, 0.80), RGBColor(1.0, 0.92, 0.70)],
+                     orbs: [RGBColor(0.98, 0.45, 0.15), RGBColor(0.98, 0.75, 0.20), RGBColor(0.95, 0.30, 0.55),
+                            RGBColor(0.90, 0.25, 0.35), RGBColor(0.98, 0.60, 0.30)]),
+        QamarPalette(id: "rose", arName: "وردي", enName: "Rose",
+                     primary: RGBColor(0.95, 0.35, 0.65), secondary: RGBColor(0.98, 0.60, 0.85),
+                     accent: RGBColor(0.70, 0.40, 0.98),
+                     bgDark: [RGBColor(0.13, 0.02, 0.14), RGBColor(0.35, 0.06, 0.30),
+                              RGBColor(0.40, 0.10, 0.35), RGBColor(0.15, 0.03, 0.18)],
+                     bgLight: [RGBColor(1.0, 0.82, 0.90), RGBColor(0.95, 0.85, 1.0), RGBColor(1.0, 0.90, 0.85)],
+                     orbs: [RGBColor(0.95, 0.35, 0.65), RGBColor(0.98, 0.60, 0.85), RGBColor(0.70, 0.40, 0.98),
+                            RGBColor(0.95, 0.45, 0.45), RGBColor(0.85, 0.35, 0.90)]),
+        QamarPalette(id: "gold", arName: "ذهبي", enName: "Gold",
+                     primary: RGBColor(0.95, 0.75, 0.25), secondary: RGBColor(0.98, 0.88, 0.50),
+                     accent: RGBColor(0.90, 0.55, 0.20),
+                     bgDark: [RGBColor(0.10, 0.08, 0.02), RGBColor(0.30, 0.22, 0.05),
+                              RGBColor(0.35, 0.26, 0.08), RGBColor(0.12, 0.09, 0.03)],
+                     bgLight: [RGBColor(1.0, 0.94, 0.75), RGBColor(1.0, 0.90, 0.80), RGBColor(0.98, 0.96, 0.85)],
+                     orbs: [RGBColor(0.95, 0.75, 0.20), RGBColor(0.98, 0.88, 0.45), RGBColor(0.90, 0.55, 0.15),
+                            RGBColor(0.85, 0.65, 0.25), RGBColor(0.98, 0.80, 0.35)]),
+        QamarPalette(id: "mono", arName: "أحادي", enName: "Mono",
+                     primary: RGBColor(0.85, 0.88, 0.95), secondary: RGBColor(0.55, 0.60, 0.72),
+                     accent: RGBColor(0.70, 0.75, 0.88),
+                     bgDark: [RGBColor(0.03, 0.03, 0.05), RGBColor(0.12, 0.13, 0.18),
+                              RGBColor(0.16, 0.18, 0.24), RGBColor(0.05, 0.05, 0.08)],
+                     bgLight: [RGBColor(0.92, 0.93, 0.96), RGBColor(0.85, 0.87, 0.92), RGBColor(0.95, 0.96, 0.98)],
+                     orbs: [RGBColor(0.55, 0.60, 0.75), RGBColor(0.75, 0.80, 0.92), RGBColor(0.40, 0.45, 0.60),
+                            RGBColor(0.65, 0.70, 0.85), RGBColor(0.50, 0.55, 0.70)]),
+    ]
+
+    /// لوحة مخصصة من لون أساسي واحد يختاره المستخدم
+    static func custom(primary: RGBColor) -> QamarPalette {
+        let secondary = primary.hueShifted(0.14)
+        let accent = primary.hueShifted(-0.14)
+        let black = RGBColor(0.01, 0.01, 0.05)
+        let white = RGBColor(1, 1, 1)
+        return QamarPalette(
+            id: "custom", arName: "لوني الخاص", enName: "My color",
+            primary: primary, secondary: secondary, accent: accent,
+            bgDark: [primary.mixed(with: black, 0.88), primary.mixed(with: black, 0.62),
+                     secondary.mixed(with: black, 0.68), primary.mixed(with: black, 0.80)],
+            bgLight: [primary.mixed(with: white, 0.72), secondary.mixed(with: white, 0.78),
+                      accent.mixed(with: white, 0.80)],
+            orbs: [primary, secondary, accent, primary.hueShifted(0.28), secondary.hueShifted(-0.2)])
+    }
+
+    static func palette(id: String, customHex: String) -> QamarPalette {
+        if id == "custom", let rgb = RGBColor(hex: customHex) {
+            return custom(primary: rgb)
+        }
+        return all.first { $0.id == id } ?? all[0]
+    }
+}

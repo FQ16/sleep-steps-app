@@ -321,7 +321,7 @@ struct FeaturesView: View {
                         }
                     }
                     VStack(spacing: 6) {
-                        Text(tr("قمر • الإصدار ٣.٠.٤", "Qamar • Version 3.0.4"))
+                        Text(tr("قمر • الإصدار ٣.١.٠", "Qamar • Version 3.1.0"))
                             .font(.headline).foregroundStyle(.primary)
                         Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                             .font(.subheadline.bold()).foregroundStyle(.cyan)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Charts
 import UserNotifications
 import WidgetKit
@@ -26,6 +27,8 @@ final class AppSettings: ObservableObject {
     @Published var standGoalHours: Int { didSet { UserDefaults.standard.set(standGoalHours, forKey: "standGoalHours") } }
     @Published var chartDays: Int { didSet { UserDefaults.standard.set(chartDays, forKey: "chartDays") } }
     @Published var hapticsEnabled: Bool { didSet { UserDefaults.standard.set(hapticsEnabled, forKey: "hapticsEnabled") } }
+    @Published var themeID: String { didSet { UserDefaults.standard.set(themeID, forKey: "themeID") } }
+    @Published var customColorHex: String { didSet { UserDefaults.standard.set(customColorHex, forKey: "customColorHex") } }
 
     init() {
         let d = UserDefaults.standard
@@ -49,6 +52,8 @@ final class AppSettings: ObservableObject {
         standGoalHours = d.object(forKey: "standGoalHours") as? Int ?? 12
         chartDays = d.object(forKey: "chartDays") as? Int ?? 30
         hapticsEnabled = d.object(forKey: "hapticsEnabled") as? Bool ?? true
+        themeID = d.string(forKey: "themeID") ?? "violet"
+        customColorHex = d.string(forKey: "customColorHex") ?? "8C5CF6"
     }
 
     func distance(_ meters: Double) -> String {
@@ -65,6 +70,26 @@ final class AppSettings: ObservableObject {
         if useKilojoules { return tr("\(Format.number(kcal * 4.184)) كيلوجول", "\(Format.number(kcal * 4.184)) kJ") }
         return tr("\(Format.number(kcal)) سعرة", "\(Format.number(kcal)) kcal")
     }
+}
+
+// MARK: - الثيم الحالي (يُقرأ من الإعدادات المحفوظة عند كل رسم)
+extension Color {
+    init(_ rgb: RGBColor) { self.init(red: rgb.r, green: rgb.g, blue: rgb.b) }
+}
+extension RGBColor {
+    var color: Color { Color(self) }
+}
+var currentPalette: QamarPalette {
+    let d = UserDefaults.standard
+    return QamarThemes.palette(id: d.string(forKey: "themeID") ?? "violet",
+                               customHex: d.string(forKey: "customColorHex") ?? "8C5CF6")
+}
+var themePrimary: Color { Color(currentPalette.primary) }
+var themeSecondary: Color { Color(currentPalette.secondary) }
+var themeAccent: Color { Color(currentPalette.accent) }
+var themeGradient: LinearGradient {
+    LinearGradient(colors: [themePrimary, themeSecondary],
+                   startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 struct ContentView: View {
@@ -132,7 +157,7 @@ struct ContentView: View {
                 PermissionView(health: health)
             } else if health.isLoading && !health.hasAnyData {
                 VStack(spacing: 16) {
-                    ProgressView().tint(.cyan).scaleEffect(1.4)
+                    ProgressView().tint(themeSecondary).scaleEffect(1.4)
                     Text(tr("جارٍ قراءة بيانات الصحة…", "Reading health data…")).font(.headline).foregroundStyle(.primary)
                 }
             } else {
@@ -156,6 +181,7 @@ struct ContentView: View {
         .environment(\.layoutDirection, isEnglishUI ? .leftToRight : .rightToLeft)
         .environment(\.locale, Locale(identifier: isEnglishUI ? "en" : "ar"))
         .preferredColorScheme(settings.appearance == "light" ? .light : (settings.appearance == "dark" ? .dark : nil))
+        .tint(themePrimary)
         .id(settings.appLanguage + settings.appearance)
         .task { if health.isAvailable { await health.refresh() } }
         .onChange(of: health.stepsToday) { _, _ in writeWidgetSnapshot() }
@@ -203,7 +229,7 @@ struct SwipePager<Content: View>: View {
                         // الحقيقية تُبنى بعد الاستقرار
                         VStack(spacing: 14) {
                             Image(systemName: "moon.stars.fill").font(.system(size: 44))
-                                .foregroundStyle(.cyan.opacity(0.8))
+                                .foregroundStyle(themeSecondary.opacity(0.85))
                             Text(titles[tag] ?? "").font(.title.bold()).foregroundStyle(.primary)
                         }
                         .frame(width: width, height: geo.size.height)
@@ -287,13 +313,13 @@ struct GlassTabBar: View {
                         if selected {
                             Capsule()
                                 .fill(LinearGradient(
-                                    colors: [.white.opacity(0.42), .cyan.opacity(0.28), .white.opacity(0.14)],
+                                    colors: [.white.opacity(0.42), themeSecondary.opacity(0.34), themePrimary.opacity(0.20)],
                                     startPoint: .topLeading, endPoint: .bottomTrailing))
                                 .overlay(Capsule().stroke(
-                                    LinearGradient(colors: [.white.opacity(0.95), .cyan.opacity(0.45)],
+                                    LinearGradient(colors: [.white.opacity(0.95), themeSecondary.opacity(0.55)],
                                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                                     lineWidth: 1.2))
-                                .shadow(color: .cyan.opacity(0.35), radius: 10, y: 3)
+                                .shadow(color: themePrimary.opacity(0.45), radius: 10, y: 3)
                                 .matchedGeometryEffect(id: "tabBubble", in: bubble)
                         }
                     }
@@ -307,9 +333,9 @@ struct GlassTabBar: View {
         .padding(6)
         .background {
             ZStack {
-                Capsule().fill(LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.28).opacity(0.88), Color(red: 0.16, green: 0.10, blue: 0.34).opacity(0.88)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                Capsule().fill(LinearGradient(colors: [currentPalette.bgDark[1].mixed(with: RGBColor(0, 0, 0), 0.25).color.opacity(0.90), currentPalette.bgDark[2].mixed(with: RGBColor(0, 0, 0), 0.15).color.opacity(0.90)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Capsule().fill(LinearGradient(
-                    colors: [.white.opacity(0.20), .white.opacity(0.03), .indigo.opacity(0.14)],
+                    colors: [.white.opacity(0.20), .white.opacity(0.03), themePrimary.opacity(0.16)],
                     startPoint: .topLeading, endPoint: .bottomTrailing))
                 // انعكاس زجاجي علوي
                 Capsule().fill(LinearGradient(colors: [.white.opacity(0.30), .clear],
@@ -319,7 +345,7 @@ struct GlassTabBar: View {
             }
         }
         .overlay(Capsule().stroke(
-            LinearGradient(colors: [.white.opacity(0.85), .cyan.opacity(0.35), .white.opacity(0.12)],
+            LinearGradient(colors: [.white.opacity(0.85), themeSecondary.opacity(0.45), .white.opacity(0.12)],
                            startPoint: .topLeading, endPoint: .bottomTrailing),
             lineWidth: 1.3))
         .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
@@ -333,22 +359,17 @@ struct GlassBackground: View {
         // التدرج هو الأساس الذي يحدد الحجم، والتوهجات والنجوم طبقة overlay
         // لا تؤثر في التخطيط أبدًا — سابقًا كانت دوائر بعرض ٦٢٠ داخل ZStack
         // فوسّعت التخطيط كله عن الشاشة وقُصّ المحتوى من الطرفين والأسفل.
-        LinearGradient(colors: scheme == .dark
-            ? [Color(red: 0.01, green: 0.02, blue: 0.13),
-               Color(red: 0.13, green: 0.06, blue: 0.38),
-               Color(red: 0.05, green: 0.16, blue: 0.42),
-               Color(red: 0.01, green: 0.10, blue: 0.24)]
-            : [Color(red: 0.72, green: 0.82, blue: 1.0),
-               Color(red: 0.88, green: 0.78, blue: 1.0),
-               Color(red: 0.70, green: 0.93, blue: 0.98)],
+        LinearGradient(colors: (scheme == .dark ? currentPalette.bgDark : currentPalette.bgLight).map(\.color),
                        startPoint: .topLeading, endPoint: .bottomTrailing)
             .overlay {
                 ZStack {
-                    orb(.purple, 620, -140, -340)
-                    orb(.cyan, 560, 165, 330)
-                    orb(.indigo, 480, 135, -60)
-                    orb(.pink, 360, -170, 210)
-                    orb(.teal, 420, 60, 430)
+                    orb(currentPalette.orbs[0].color, 620, -140, -340)
+                    orb(currentPalette.orbs[1].color, 560, 165, 330)
+                    orb(currentPalette.orbs[2].color, 480, 135, -60)
+                    orb(currentPalette.orbs[3].color, 360, -170, 210)
+                    orb(currentPalette.orbs[4].color, 420, 60, 430)
+                    LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.10 : 0.25), .clear, themeAccent.opacity(0.12)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
                     LinearGradient(colors: [.clear, .black.opacity(scheme == .dark ? 0.34 : 0.10)],
                                    startPoint: .center, endPoint: .bottom)
                     if scheme == .dark {
@@ -395,8 +416,19 @@ struct GlassCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(title, systemImage: icon)
-                .font(.title3.bold()).foregroundStyle(.primary)
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(themeGradient, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .stroke(.white.opacity(0.55), lineWidth: 0.8))
+                    .shadow(color: themePrimary.opacity(0.45), radius: 6, y: 3)
+                Text(title).font(.title3.bold()).foregroundStyle(.primary)
+                    .lineLimit(2).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
             content
             if let footnote {
                 Text(footnote).font(.footnote).foregroundStyle(.primary.opacity(0.80))
@@ -412,7 +444,7 @@ struct GlassCard<Content: View>: View {
                 // زجاج خفيف: تدرج شفاف بدل ultraThinMaterial — الضبابية على
                 // عشرات البطاقات كانت سبب البطء الشديد عند التمرير
                 RoundedRectangle(cornerRadius: 28)
-                    .fill(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.06), .cyan.opacity(0.12)],
+                    .fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.06), themePrimary.opacity(0.16)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                 // انعكاس زجاجي علوي
                 RoundedRectangle(cornerRadius: 28)
@@ -423,9 +455,9 @@ struct GlassCard<Content: View>: View {
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 28)
-            .stroke(LinearGradient(colors: [.white.opacity(0.90), .cyan.opacity(0.40), .white.opacity(0.12)],
+            .stroke(LinearGradient(colors: [.white.opacity(0.95), themeSecondary.opacity(0.55), themePrimary.opacity(0.20)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4))
-        .shadow(color: .black.opacity(0.16), radius: 3, y: 2)
+        .shadow(color: themePrimary.opacity(0.18), radius: 5, y: 3)
     }
 }
 
@@ -471,9 +503,11 @@ struct ScoreRing: View {
         ZStack {
             Circle().stroke(Color.primary.opacity(0.15), lineWidth: 16)
             Circle().trim(from: 0, to: progress)
-                .stroke(LinearGradient(colors: [.indigo, .cyan], startPoint: .top, endPoint: .bottom),
+                .stroke(LinearGradient(colors: [themePrimary, themeSecondary, themeAccent],
+                                       startPoint: .top, endPoint: .bottom),
                         style: StrokeStyle(lineWidth: 16, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .shadow(color: themePrimary.opacity(0.55), radius: 10)
             VStack(spacing: 0) {
                 Text("\(score)").font(.system(size: 52, weight: .bold, design: .rounded))
                     .foregroundStyle(.primary)
@@ -757,10 +791,15 @@ struct SleepView: View {
 
 func header(_ title: String, _ icon: String) -> some View {
     HStack(spacing: 12) {
-        Image(systemName: icon).font(.system(size: 34))
-            .foregroundStyle(LinearGradient(colors: [.yellow, .cyan],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing))
-            .shadow(color: .cyan.opacity(0.45), radius: 10)
+        Image(systemName: icon).font(.system(size: 30, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 58, height: 58)
+            .background(LinearGradient(colors: [themePrimary, themeAccent, themeSecondary],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 19))
+            .overlay(RoundedRectangle(cornerRadius: 19)
+                .stroke(.white.opacity(0.6), lineWidth: 1))
+            .shadow(color: themePrimary.opacity(0.55), radius: 12, y: 5)
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(.primary)
@@ -1014,6 +1053,93 @@ struct ActivityView: View {
 }
 
 // MARK: - الإعدادات
+// MARK: - اختيار الثيم ومعاينته الحية
+struct ThemeSwatch: View {
+    let palette: QamarPalette
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                ZStack {
+                    Circle()
+                        .fill(LinearGradient(colors: [palette.primary.color, palette.secondary.color, palette.accent.color],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 52, height: 52)
+                        .overlay(Circle().stroke(.white.opacity(selected ? 0.95 : 0.35),
+                                                 lineWidth: selected ? 3 : 1))
+                        .shadow(color: palette.primary.color.opacity(0.55), radius: selected ? 10 : 4, y: 3)
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 20, weight: .black)).foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.4), radius: 3)
+                    }
+                }
+                Text(tr(palette.arName, palette.enName))
+                    .font(.caption.bold()).foregroundStyle(.primary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(selected ? themePrimary.opacity(0.16) : Color.white.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18)
+                .stroke(selected ? themeSecondary.opacity(0.8) : Color.white.opacity(0.12),
+                        lineWidth: selected ? 1.6 : 0.8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tr(palette.arName, palette.enName))
+        .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
+    }
+}
+
+struct ThemePreview: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(tr("معاينة حية", "Live preview")).font(.subheadline.bold())
+                .foregroundStyle(.primary.opacity(0.8))
+            ZStack {
+                LinearGradient(colors: currentPalette.bgDark.map(\.color),
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle().fill(RadialGradient(colors: [themeAccent.opacity(0.55), .clear],
+                                             center: .center, startRadius: 0, endRadius: 90))
+                    .frame(width: 180, height: 180).offset(x: 90, y: -40)
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().stroke(.white.opacity(0.2), lineWidth: 9)
+                        Circle().trim(from: 0, to: 0.82)
+                            .stroke(LinearGradient(colors: [themePrimary, themeSecondary],
+                                                   startPoint: .top, endPoint: .bottom),
+                                    style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Image(systemName: "moon.stars.fill").foregroundStyle(.white)
+                    }
+                    .frame(width: 72, height: 72)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Capsule().fill(themeGradient).frame(width: 130, height: 14)
+                        Capsule().fill(.white.opacity(0.35)).frame(width: 90, height: 10)
+                        HStack(spacing: 6) {
+                            ForEach(0..<4, id: \.self) { i in
+                                Capsule()
+                                    .fill(i == 1 ? themeSecondary.opacity(0.85) : Color.white.opacity(0.22))
+                                    .frame(width: 34, height: 22)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+            }
+            .frame(height: 118)
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22)
+                .stroke(LinearGradient(colors: [.white.opacity(0.8), themeSecondary.opacity(0.5)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 1.2))
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var health: HealthKitManager
@@ -1027,6 +1153,40 @@ struct SettingsView: View {
         ScrollView {
             LazyVStack(spacing: 18) {
                 header(tr("الإعدادات", "Settings"), "gearshape.fill")
+                GlassCard(title: tr("ألوان التطبيق", "App colors"), icon: "paintpalette.fill",
+                          footnote: tr("اختر ثيمًا جاهزًا أو لونك الخاص، ويتغير شكل التطبيق كله فورًا ويُحفظ اختيارك على جهازك.",
+                                       "Pick a ready theme or your own color; the whole app changes instantly and your choice is saved on your device.")) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 12)], spacing: 14) {
+                        ForEach(QamarThemes.all, id: \.id) { palette in
+                            ThemeSwatch(palette: palette, selected: settings.themeID == palette.id) {
+                                withAnimation(.easeInOut(duration: 0.35)) { settings.themeID = palette.id }
+                            }
+                        }
+                    }
+                    Divider()
+                    ColorPicker(selection: Binding(
+                        get: { Color(RGBColor(hex: settings.customColorHex) ?? RGBColor(0.55, 0.36, 0.96)) },
+                        set: { newColor in
+                            if let c = UIColor(newColor).cgColor.components, c.count >= 3 {
+                                settings.customColorHex = RGBColor(Double(c[0]), Double(c[1]), Double(c[2])).hex
+                                settings.themeID = "custom"
+                            }
+                        }),
+                        supportsOpacity: false) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("لوني الخاص", "My own color")).font(.headline).foregroundStyle(.primary)
+                            Text(tr("اختر أي لون وسيبني التطبيق تدرجاته حوله",
+                                    "Pick any color and the app builds its gradients around it"))
+                                .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                        }
+                    }
+                    if settings.themeID == "custom" {
+                        Label(tr("الثيم الحالي: لونك الخاص", "Current theme: your own color"),
+                              systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.bold()).foregroundStyle(themePrimary)
+                    }
+                    ThemePreview()
+                }
                 GlassCard(title: tr("الأهداف اليومية", "Daily goals"), icon: "target",
                           footnote: tr("الأهداف تظهر كأشرطة تقدم وخطوط في رسوم الأسبوع.", "Goals appear as progress bars and lines in the weekly charts.")) {
                     Stepper(value: $settings.stepGoal, in: 1000...30000, step: 500) {
@@ -1244,7 +1404,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 6) {
-                    Text(tr("قمر • الإصدار ٣.٠.٤", "Qamar • Version 3.0.4"))
+                    Text(tr("قمر • الإصدار ٣.١.٠", "Qamar • Version 3.1.0"))
                         .font(.headline).foregroundStyle(.primary)
                     Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                         .font(.subheadline.bold()).foregroundStyle(.cyan)
