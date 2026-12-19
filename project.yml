@@ -21,8 +21,6 @@ targets:
         com.apple.developer.healthkit: true
         com.apple.security.application-groups:
           - group.com.ayoub.sleepsteps
-        keychain-access-groups:
-          - group.com.ayoub.sleepsteps
     dependencies:
       - target: QamarWidget
         embed: true
@@ -38,6 +36,12 @@ targets:
         MARKETING_VERSION: "3.1.1"
         CURRENT_PROJECT_VERSION: "13"
         CODE_SIGN_STYLE: Manual
+        STRIP_INSTALLED_PRODUCT: YES
+        DEPLOYMENT_POSTPROCESSING: YES
+        COPY_PHASE_STRIP: YES
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+        DEBUG_INFORMATION_FORMAT: dwarf
+        ENABLE_TESTABILITY: NO
   QamarWidget:
     type: app-extension
     platform: iOS
@@ -49,8 +53,6 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.ayoub.sleepsteps
-        keychain-access-groups:
-          - group.com.ayoub.sleepsteps
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.widget
@@ -59,6 +61,12 @@ targets:
         MARKETING_VERSION: "3.1.1"
         CURRENT_PROJECT_VERSION: "13"
         CODE_SIGN_STYLE: Manual
+        STRIP_INSTALLED_PRODUCT: YES
+        DEPLOYMENT_POSTPROCESSING: YES
+        COPY_PHASE_STRIP: YES
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+        DEBUG_INFORMATION_FORMAT: dwarf
+        ENABLE_TESTABILITY: NO
         SKIP_INSTALL: YES
   QamarWatch:
     type: application
@@ -80,6 +88,12 @@ targets:
         MARKETING_VERSION: "3.1.1"
         CURRENT_PROJECT_VERSION: "13"
         CODE_SIGN_STYLE: Manual
+        STRIP_INSTALLED_PRODUCT: YES
+        DEPLOYMENT_POSTPROCESSING: YES
+        COPY_PHASE_STRIP: YES
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+        DEBUG_INFORMATION_FORMAT: dwarf
+        ENABLE_TESTABILITY: NO
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES
         SDKROOT: watchos

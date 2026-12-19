@@ -434,7 +434,7 @@ enum FeatureCatalog {
         ("إعداد أول مرة: عمر وأهداف ولغة وثيم وشرح صلاحيات", "First-time setup: age, goals, language, theme and permissions explained"),
         ("قفل اختياري بالبصمة أو الوجه", "Optional Face ID / Touch ID app lock"),
         ("إخفاء المحتوى في مبدّل التطبيقات", "Hide content in the app switcher"),
-        ("تشفير بيانات الويدجت AES-GCM بمفتاح Keychain", "Widget data AES-GCM encrypted with a Keychain key"),
+        ("تشفير بيانات الويدجت AES-GCM بمفتاح محمي", "Widget data AES-GCM encrypted with a key under complete iOS file protection"),
         ("صفحة خصوصية وتشفير داخل التطبيق", "In-app privacy & encryption page"),
         ("اختيار رياضتك وبدء تمرين من التطبيق", "Choose your sport and start a workout in-app"),
         ("مؤقّت تمرين حي مع إيقاف مؤقت واستئناف", "Live workout timer with pause and resume"),

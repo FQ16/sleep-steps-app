@@ -1617,8 +1617,8 @@ struct SettingsView: View {
                              "No servers, no accounts, no cloud storage, and nothing is sent or stored externally. No tracking, no ads."),
                           systemImage: "network.slash").foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Label(tr("بيانات الويدجت المشتركة مشفرة AES-GCM بمفتاح في Keychain، وإعداداتك محمية بتشفير جهازك وحماية ملفات iOS.",
-                             "Shared widget data is AES-GCM encrypted with a Keychain key, and your settings are protected by your device encryption and iOS file protection."),
+                    Label(tr("بيانات الويدجت المشتركة مشفرة AES-GCM بمفتاح محمي بحماية ملفات iOS الكاملة، وإعداداتك محمية بتشفير جهازك وحماية ملفات iOS.",
+                             "Shared widget data is AES-GCM encrypted with a key under complete iOS file protection, and your settings are protected by your device encryption and iOS file protection."),
                           systemImage: "lock.fill").foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     Toggle(tr("قفل التطبيق بالبصمة أو الوجه", "Lock app with Face ID / Touch ID"),
@@ -1670,8 +1670,8 @@ struct PrivacyView: View {
                     GlassCard(title: tr("التشفير عند السكون", "Encryption at rest"), icon: "lock.fill",
                               footnote: tr("بيانات HealthKit نفسها تحميها Apple بتشفير الجهاز وصلاحيات الصحة، ولا يستطيع قمر تغيير حمايتها.",
                                            "HealthKit data itself is protected by Apple with device encryption and Health permissions; Qamar cannot change that protection.")) {
-                        Text(tr("بيانات الويدجت المشتركة (درجة النوم والخطوات والنبض والمنطقة) تُحفظ مشفرة AES-GCM بمفتاح عشوائي في Keychain لا يغادر الجهاز، وإن تعذّر Keychain المشترك تُحفظ بملف بحماية ملفات iOS الكاملة. إعداداتك وعمرك محليان ومحميان بتشفير جهازك. تقدر تفعّل قفل البصمة وإخفاء المحتوى في مبدّل التطبيقات من الإعدادات.",
-                                "Shared widget data (sleep score, steps, heart rate and zone) is stored AES-GCM encrypted with a random Keychain key that never leaves the device; if shared Keychain is unavailable it falls back to a file with complete iOS file protection. Your settings and age are local and protected by your device encryption. You can enable the biometric lock and app-switcher hiding in Settings."))
+                        Text(tr("بيانات الويدجت المشتركة (درجة النوم والخطوات والنبض والمنطقة) تُحفظ مشفرة AES-GCM بمفتاح عشوائي محفوظ بحماية ملفات iOS الكاملة لا يغادر الجهاز. إعداداتك وعمرك محليان ومحميان بتشفير جهازك. تقدر تفعّل قفل البصمة وإخفاء المحتوى في مبدّل التطبيقات من الإعدادات.",
+                                "Shared widget data (sleep score, steps, heart rate and zone) is stored AES-GCM encrypted with a random key stored under complete iOS file protection that never leaves the device. Your settings and age are local and protected by your device encryption. You can enable the biometric lock and app-switcher hiding in Settings."))
                             .font(.body).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                     }
                     GlassCard(title: tr("صلاحياتك وتحكمك", "Your permissions & control"), icon: "hand.raised.fill",

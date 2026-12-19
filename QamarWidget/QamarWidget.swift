@@ -1,7 +1,6 @@
 import WidgetKit
 import SwiftUI
 import CryptoKit
-import Security
 
 struct QamarEntry: TimelineEntry {
     let date: Date
@@ -129,7 +128,7 @@ struct QamarWidgetBundle: WidgetBundle {
     var body: some Widget { QamarWidget() }
 }
 
-// MARK: - قراءة لقطة الويدجت المشفرة (AES-GCM، مفتاح Keychain مشترك)
+// MARK: - قراءة لقطة الويدجت المشفرة (AES-GCM، مفتاح محمي بحماية ملفات iOS الكاملة)
 struct SecureWidgetSnapshot: Codable {
     var sleepScore: Int
     var stepsToday: Double
@@ -141,22 +140,14 @@ struct SecureWidgetSnapshot: Codable {
 
     static func load() -> SecureWidgetSnapshot? {
         let group = "group.com.ayoub.sleepsteps"
-        if let blob = UserDefaults(suiteName: group)?.data(forKey: "secureSnapshotV1") {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "com.ayoub.sleepsteps.secure",
-                kSecAttrAccount as String: "widget-snapshot-key",
-                kSecAttrAccessGroup as String: group,
-                kSecReturnData as String: true,
-                kSecMatchLimit as String: kSecMatchLimitOne
-            ]
-            var item: CFTypeRef?
-            if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-               let keyData = item as? Data, keyData.count == 32,
-               let box = try? AES.GCM.SealedBox(combined: blob),
-               let json = try? AES.GCM.open(box, using: SymmetricKey(data: keyData)) {
-                return try? JSONDecoder().decode(SecureWidgetSnapshot.self, from: json)
-            }
+        if let blob = UserDefaults(suiteName: group)?.data(forKey: "secureSnapshotV1"),
+           let keyFile = FileManager.default
+               .containerURL(forSecurityApplicationGroupIdentifier: group)?
+               .appendingPathComponent("widget-snapshot.key"),
+           let keyData = try? Data(contentsOf: keyFile), keyData.count == 32,
+           let box = try? AES.GCM.SealedBox(combined: blob),
+           let json = try? AES.GCM.open(box, using: SymmetricKey(data: keyData)) {
+            return try? JSONDecoder().decode(SecureWidgetSnapshot.self, from: json)
         }
         if let file = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: group)?

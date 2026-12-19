@@ -1,29 +1,43 @@
-# قمر (Qamar) — الإصدار ٣.٠.٠
+# قمر | Qamar 🌙
 
-تطبيق iOS أصلي SwiftUI (iOS 17+) يعرض بيانات Apple Watch من HealthKit، قراءة فقط،
-بتصميم زجاجي ليلي فخم وشريط تنقل زجاجي عائم على شكل كبسولة بفقاعة اختيار منزلقة،
-وعربي/إنجليزي مع RTL/LTR وداكن/فاتح.
+تطبيق iOS لمتابعة النوم والنشاط وصحة القلب من بيانات تطبيق الصحة وساعة آبل، بتصميم زجاجي ليلي و٢١ ثيم ألوان ولون مخصص، عربي/إنجليزي، مع ويدجت وتطبيق ساعة مرافق.
 
-## المميزات: ٤٢٠ ميزة مرقّمة داخل التطبيق
-كلها من بيانات تسجّلها الساعة أو الآيفون تلقائيًا فقط — حُذفت كل المقاييس التي
-تحتاج إدخالًا يدويًا أو جهازًا خارجيًا (الوزن والطول وBMI والدهون والعضلات
-والخصر وضغط الدم وسكر الدم والماء والكافيين وحرارة الجسم وUV).
-كل مقياس من مقاييس الساعة الـ٣٦ له ٧ تحليلات حقيقية في صفحة تفاصيله
-(قيمة اليوم والأمس، متوسطات ٧/١٤/٣٠ يومًا، مجاميع، اتجاهات، أفضل/أدنى قيمة،
-ثبات، مرتبة اليوم، توقع الغد، رسم ٣٠ يومًا)، إضافة إلى تحليلات نوم عميقة
-ولكل مرحلة، قلب وتنفس، نشاط بالساعات، تمارين وكل نوع، تحديات وشارات،
-أرقام قياسية، أنماط أيام الأسبوع، ارتباطات، وإعدادات كاملة.
-القائمة المرقّمة كاملة داخل التطبيق: الإعدادات ← كل مميزات قمر.
+An iOS app for sleep, activity and heart health from Apple Health and Apple Watch data, with a glassy night design, 21 color themes plus a custom color, Arabic/English, a home-screen widget and a watch companion.
 
-بدون بيانات وهمية: كل ميزة بحالة فارغة واضحة إن غابت البيانات،
-والدرجات والتوقعات تقديرية ليست تشخيصًا طبيًا.
+## المميزات | Features
 
-تم تصميمه وتطويره من قبل XPLZ
+- أكثر من ٤٤٠ ميزة مرقّمة داخل التطبيق: نوم ومراحله ودرجته وتحليل إيجابيات/سلبيات/نصائح، خطوات وسعرات وحلقات نشاط، مناطق نبض القلب الخمس مع تحديد عمرك لحسابها بدقة، بدء تمرين واختيار الرياضة، تقويم حراري وسلاسل وتحديات ورؤى.
+- 440+ numbered in-app features: sleep stages, score and positives/negatives/tips analysis, steps, calories and activity rings, five heart-rate zones with manual age for accurate bounds, workout start with sport choice, heatmap calendar, streaks, challenges and insights.
+- إعداد أول مرة للعامة: العمر والأهداف واللغة والمظهر والثيم وشرح الصلاحيات. قيم افتراضية مناسبة لعامة الناس وحالات فارغة واضحة.
+- First-time setup for everyone: age, goals, language, appearance, theme and permissions explained, with sensible defaults and clear empty states.
+- سحب بالإصبع بين القوائم، شريط تنقل زجاجي عائم، خطوط قابلة للتكبير وتباين واضح.
+- Swipe between menus, a floating glass tab bar, scalable fonts and clear contrast.
 
-## البناء
-المشروع يُولَّد بـ XcodeGen من `project.yml`، وworkflow في
-`.github/workflows/build-unsigned-ipa.yml` يبني IPA غير موقّع على macOS
-ويشغّل اختبارات المنطق على المحاكي. وقّع الـIPA بشهادة بلس وثبّته.
+## الخصوصية والتشفير | Privacy & encryption
 
-⚠️ ملف تهيئة الشهادة يجب أن يدعم قدرة HealthKit وإلا قد يفشل التثبيت/البيانات.
-لم يُختبر على جهاز حقيقي بعد.
+- **كل شي على جهازك**: لا شبكة، لا خوادم، لا حسابات، لا تخزين سحابي، لا تتبّع، لا إعلانات، ولا مكتبات تحليلات. البيانات من تطبيق الصحة على الجهاز، والحسابات محليًا.
+- **Everything stays on your device**: no network, no servers, no accounts, no cloud storage, no tracking, no ads, no analytics libraries. Data comes from the Health app on-device and calculations are local.
+- بيانات الويدجت المشتركة مشفرة **AES-GCM** بمفتاح عشوائي محفوظ بحماية ملفات iOS الكاملة، وإعداداتك محمية بتشفير جهازك. قفل اختياري بالبصمة/الوجه وإخفاء المحتوى في مبدّل التطبيقات، وصفحة خصوصية داخل التطبيق.
+- Shared widget data is **AES-GCM** encrypted with a random key under complete iOS file protection, and settings are protected by device encryption. Optional Face ID/Touch ID lock, app-switcher hiding, and an in-app privacy page.
+- بيانات HealthKit نفسها تحميها Apple بتشفير الجهاز وصلاحيات الصحة. الدرجات والتحليلات تقديرات إرشادية عامة وليست تشخيصًا أو علاجًا طبيًا.
+- HealthKit data itself is protected by Apple. Scores and analyses are general guidance, not medical diagnosis or treatment.
+
+## لقطات ووصف | Screenshots & description
+
+الواجهة: خلفية ليلية متدرجة بنجوم وهلال، بطاقات زجاجية، حلقات درجات، وشريط قوائم كبسولة زجاجي. التبويبات: اليوم، النوم، القلب، الجسم، النشاط، السجل، الإعدادات. (لقطات الشاشة تُضاف مع إصدار النشر.)
+
+A night-gradient interface with stars and a crescent, glass cards, score rings and a glass capsule tab bar. Tabs: Today, Sleep, Heart, Body, Activity, History, Settings. (Screenshots to be added with the release build.)
+
+## حالة المشروع | Project status
+
+قيد التطوير النشط استعدادًا للنشر العام. البناء عبر GitHub Actions (XcodeGen + اختبارات وحدة + IPA غير موقّع)، والتوقيع بشهادة المطوّر/بلس التي تدعم HealthKit وApp Groups والويدجت وتطبيق الساعة.
+
+Actively developed toward public release. Built with GitHub Actions (XcodeGen, unit tests, unsigned IPA); signing requires a profile supporting HealthKit, App Groups, the widget and the watch companion.
+
+## الترخيص | License
+
+جميع الحقوق محفوظة © XPLZ. لا يُسمح بنسخ الكود أو توزيعه أو استخدامه تجاريًا دون إذن كتابي مسبق. انظر [LICENSE](LICENSE).
+
+All rights reserved © XPLZ. No copying, distribution or commercial use without prior written permission. See [LICENSE](LICENSE).
+
+تم تصميمه وتطويره من قبل XPLZ • Designed & developed by XPLZ

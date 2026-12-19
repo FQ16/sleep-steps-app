@@ -6,9 +6,5 @@
 	<array>
 		<string>group.com.ayoub.sleepsteps</string>
 	</array>
-	<key>keychain-access-groups</key>
-	<array>
-		<string>group.com.ayoub.sleepsteps</string>
-	</array>
 </dict>
 </plist>

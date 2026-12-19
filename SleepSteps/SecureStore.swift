@@ -1,8 +1,7 @@
 import Foundation
 import CryptoKit
-import Security
 
-/// لقطة الويدجت: تُحفظ مشفرة AES-GCM بمفتاح في Keychain،
+/// لقطة الويدجت: تُحفظ مشفرة AES-GCM بمفتاح محمي بحماية ملفات iOS الكاملة،
 /// وإن تعذّر Keychain المشترك تُحفظ بملف محمي بحماية ملفات iOS الكاملة.
 /// لا قيم صحية نصية مكشوفة في التفضيلات المشتركة.
 struct WidgetSnapshot: Codable {
@@ -29,29 +28,25 @@ enum SecureSnapshotStore {
         try AES.GCM.open(try AES.GCM.SealedBox(combined: data), using: key)
     }
 
+    private static var keyFile: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)?
+            .appendingPathComponent("widget-snapshot.key")
+    }
+
+    /// مفتاح AES عشوائي بملف محمي بحماية ملفات iOS الكاملة داخل مجموعة التطبيق،
+    /// حتى يقرأه الويدجت دون صلاحيات Keychain مشتركة قد تكسر التوقيع.
     private static func key(create: Bool) -> SymmetricKey? {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrAccessGroup as String: groupID,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-           let data = item as? Data, data.count == 32 {
+        guard let file = keyFile else { return nil }
+        if let data = try? Data(contentsOf: file), data.count == 32 {
             return SymmetricKey(data: data)
         }
         guard create else { return nil }
         let newKey = SymmetricKey(size: .bits256)
         let keyData = newKey.withUnsafeBytes { Data($0) }
-        query[kSecValueData as String] = keyData
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        query.removeValue(forKey: kSecReturnData)
-        query.removeValue(forKey: kSecMatchLimit)
-        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { return nil }
-        return newKey
+        do {
+            try keyData.write(to: file, options: [.atomic, .completeFileProtection])
+            return newKey
+        } catch { return nil }
     }
 
     private static var fallbackFile: URL? {
