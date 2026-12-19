@@ -3,6 +3,7 @@ import UIKit
 import Charts
 import UserNotifications
 import WidgetKit
+import LocalAuthentication
 
 // MARK: - إعدادات المستخدم (كل تغيير يؤثر فورًا ويُحفظ)
 @MainActor
@@ -31,6 +32,8 @@ final class AppSettings: ObservableObject {
     @Published var customColorHex: String { didSet { UserDefaults.standard.set(customColorHex, forKey: "customColorHex") } }
     /// العمر اليدوي لحساب زونات القلب (٠ = غير محدد، فيُستخدم تاريخ الميلاد من الصحة)
     @Published var hasCompletedOnboarding: Bool { didSet { UserDefaults.standard.set(hasCompletedOnboarding, forKey: "hasCompletedOnboarding") } }
+    @Published var biometricLockEnabled: Bool { didSet { UserDefaults.standard.set(biometricLockEnabled, forKey: "biometricLockEnabled") } }
+    @Published var hideInAppSwitcher: Bool { didSet { UserDefaults.standard.set(hideInAppSwitcher, forKey: "hideInAppSwitcher") } }
     @Published var manualAge: Int { didSet {
         UserDefaults.standard.set(manualAge, forKey: "manualAge")
         UserDefaults(suiteName: "group.com.ayoub.sleepsteps")?.set(manualAge, forKey: "manualAge")
@@ -62,6 +65,8 @@ final class AppSettings: ObservableObject {
         customColorHex = d.string(forKey: "customColorHex") ?? "8C5CF6"
         manualAge = d.object(forKey: "manualAge") as? Int ?? 0
         hasCompletedOnboarding = d.object(forKey: "hasCompletedOnboarding") as? Bool ?? false
+        biometricLockEnabled = d.object(forKey: "biometricLockEnabled") as? Bool ?? false
+        hideInAppSwitcher = d.object(forKey: "hideInAppSwitcher") as? Bool ?? true
     }
 
     func distance(_ meters: Double) -> String {
@@ -104,6 +109,25 @@ struct ContentView: View {
     @StateObject private var health = HealthKitManager()
     @StateObject private var settings = AppSettings()
     @State private var selectedTab = 0
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isLocked = UserDefaults.standard.bool(forKey: "biometricLockEnabled")
+    @State private var unlockFailed = false
+
+    private func unlock() {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            isLocked = false
+            return
+        }
+        context.evaluatePolicy(.deviceOwnerAuthentication,
+                               localizedReason: tr("افتح قمر لعرض بياناتك الصحية", "Unlock Qamar to view your health data")) { success, _ in
+            DispatchQueue.main.async {
+                if success { isLocked = false; unlockFailed = false }
+                else { unlockFailed = true }
+            }
+        }
+    }
 
     private var tabItems: [(tag: Int, title: String, icon: String)] {
         var items: [(tag: Int, title: String, icon: String)] = [
@@ -123,19 +147,19 @@ struct ContentView: View {
 
     /// كتابة آخر القيم لمجموعة التطبيق المشتركة حتى يقرأها الويدجت
     private func writeWidgetSnapshot() {
-        guard let defaults = UserDefaults(suiteName: "group.com.ayoub.sleepsteps") else { return }
         let score = health.lastNight.map {
             Insights.sleepScore($0, goalHours: settings.sleepGoalHours)
         }
-        defaults.set(score ?? -1, forKey: "sleepScore")
-        defaults.set(health.stepsToday, forKey: "stepsToday")
-        defaults.set(settings.stepGoal, forKey: "stepGoal")
-        defaults.set(health.latestHeartRate ?? -1, forKey: "latestHeartRate")
-        defaults.set(health.latestHeartRate.map {
-            HeartZones.zoneIndex(bpm: $0, maxHeartRate: health.estimatedMaxHeartRate)
-        } ?? -1, forKey: "heartZone")
-        defaults.set(settings.appLanguage, forKey: "appLanguage")
-        defaults.set(Date().timeIntervalSince1970, forKey: "updatedAt")
+        SecureSnapshotStore.save(WidgetSnapshot(
+            sleepScore: score ?? -1,
+            stepsToday: health.stepsToday,
+            stepGoal: settings.stepGoal,
+            latestHeartRate: health.latestHeartRate ?? -1,
+            heartZone: health.latestHeartRate.map {
+                HeartZones.zoneIndex(bpm: $0, maxHeartRate: health.estimatedMaxHeartRate)
+            } ?? -1,
+            appLanguage: settings.appLanguage,
+            updatedAt: Date().timeIntervalSince1970))
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -194,7 +218,40 @@ struct ContentView: View {
         .tint(themePrimary)
         .dynamicTypeSize(.small ... .accessibility2)
         .id(settings.appLanguage + settings.appearance)
-        .task { if health.isAvailable { await health.refresh() } }
+        .overlay {
+            if isLocked {
+                ZStack {
+                    GlassBackground()
+                    VStack(spacing: 16) {
+                        Image(systemName: "lock.shield.fill").font(.system(size: 56))
+                            .foregroundStyle(themeSecondary)
+                        Text(tr("قمر مقفل", "Qamar is locked")).font(.title.bold()).foregroundStyle(.primary)
+                        if unlockFailed {
+                            Text(tr("لم يتم التحقق. حاول مرة أخرى.", "Verification failed. Try again."))
+                                .foregroundStyle(.orange)
+                        }
+                        Button(tr("فتح بالبصمة أو رمز الجهاز", "Unlock with biometrics or passcode")) { unlock() }
+                            .buttonStyle(.borderedProminent).tint(themePrimary).controlSize(.large)
+                    }
+                    .padding(24)
+                }
+            } else if scenePhase != .active && settings.hideInAppSwitcher {
+                ZStack {
+                    GlassBackground()
+                    Image(systemName: "moon.stars.fill").font(.system(size: 64))
+                        .foregroundStyle(themeSecondary)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && settings.biometricLockEnabled { isLocked = true }
+            if phase == .active && isLocked { unlock() }
+        }
+        .task {
+            if isLocked { unlock() }
+            if health.isAvailable { await health.refresh() }
+        }
         .onChange(of: health.stepsToday) { _, _ in writeWidgetSnapshot() }
         .onChange(of: health.latestHeartRate) { _, _ in writeWidgetSnapshot() }
         .onChange(of: settings.stepGoal) { _, _ in writeWidgetSnapshot() }
@@ -1560,6 +1617,21 @@ struct SettingsView: View {
                              "No servers, no accounts, no cloud storage, and nothing is sent or stored externally. No tracking, no ads."),
                           systemImage: "network.slash").foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
+                    Label(tr("بيانات الويدجت المشتركة مشفرة AES-GCM بمفتاح في Keychain، وإعداداتك محمية بتشفير جهازك وحماية ملفات iOS.",
+                             "Shared widget data is AES-GCM encrypted with a Keychain key, and your settings are protected by your device encryption and iOS file protection."),
+                          systemImage: "lock.fill").foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Toggle(tr("قفل التطبيق بالبصمة أو الوجه", "Lock app with Face ID / Touch ID"),
+                           isOn: $settings.biometricLockEnabled).tint(.cyan).foregroundStyle(.primary)
+                    Toggle(tr("إخفاء المحتوى في مبدّل التطبيقات", "Hide content in the app switcher"),
+                           isOn: $settings.hideInAppSwitcher).tint(.cyan).foregroundStyle(.primary)
+                    NavigationLink {
+                        PrivacyView()
+                    } label: {
+                        Label(tr("صفحة الخصوصية والتشفير", "Privacy & encryption page"), systemImage: "doc.text.magnifyingglass")
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.large)
                 }
                 VStack(spacing: 6) {
                     Text(tr("قمر • الإصدار ٣.١.١", "Qamar • Version 3.1.1"))
@@ -1578,6 +1650,44 @@ struct SettingsView: View {
     }
 }
 
+
+
+// MARK: - صفحة الخصوصية والتشفير
+struct PrivacyView: View {
+    var body: some View {
+        ZStack {
+            GlassBackground()
+            ScrollView {
+                LazyVStack(spacing: 18) {
+                    header(tr("الخصوصية والتشفير", "Privacy & encryption"), "lock.shield.fill")
+                    GlassCard(title: tr("كل شي على جهازك", "Everything stays on your device"), icon: "iphone",
+                              footnote: tr("قمر لا يتصل بأي خادم: لا شبكة، لا حسابات، لا تخزين سحابي، لا تتبّع، لا إعلانات، ولا مكتبات تحليلات.",
+                                           "Qamar never contacts a server: no network, no accounts, no cloud storage, no tracking, no ads, and no analytics libraries.")) {
+                        Text(tr("يقرأ قمر بياناتك من تطبيق الصحة على هذا الجهاز فقط، ويحسب الدرجات والتحليلات محليًا. التمرين الذي تبدأه من التطبيق يُحفظ في تطبيق الصحة عند إنهائه، ولا يغادر أي شي جهازك.",
+                                "Qamar reads your data from the Health app on this device only and computes scores and analyses locally. A workout you start in the app is saved to Health when you finish it, and nothing leaves your device."))
+                            .font(.body).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    GlassCard(title: tr("التشفير عند السكون", "Encryption at rest"), icon: "lock.fill",
+                              footnote: tr("بيانات HealthKit نفسها تحميها Apple بتشفير الجهاز وصلاحيات الصحة، ولا يستطيع قمر تغيير حمايتها.",
+                                           "HealthKit data itself is protected by Apple with device encryption and Health permissions; Qamar cannot change that protection.")) {
+                        Text(tr("بيانات الويدجت المشتركة (درجة النوم والخطوات والنبض والمنطقة) تُحفظ مشفرة AES-GCM بمفتاح عشوائي في Keychain لا يغادر الجهاز، وإن تعذّر Keychain المشترك تُحفظ بملف بحماية ملفات iOS الكاملة. إعداداتك وعمرك محليان ومحميان بتشفير جهازك. تقدر تفعّل قفل البصمة وإخفاء المحتوى في مبدّل التطبيقات من الإعدادات.",
+                                "Shared widget data (sleep score, steps, heart rate and zone) is stored AES-GCM encrypted with a random Keychain key that never leaves the device; if shared Keychain is unavailable it falls back to a file with complete iOS file protection. Your settings and age are local and protected by your device encryption. You can enable the biometric lock and app-switcher hiding in Settings."))
+                            .font(.body).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    GlassCard(title: tr("صلاحياتك وتحكمك", "Your permissions & control"), icon: "hand.raised.fill",
+                              footnote: tr("الدرجات والتحليلات تقديرات إرشادية عامة وليست تشخيصًا أو علاجًا طبيًا.",
+                                           "Scores and analyses are general guidance estimates, not medical diagnosis or treatment.")) {
+                        Text(tr("تقدر تعدّل أو تلغي صلاحيات الصحة أي وقت من إعدادات النظام، وحذف التطبيق يحذف إعداداته وبيانات الويدجت المشفرة ومفتاحها من جهازك. بيانات الصحة نفسها تبقى تحت تحكمك في تطبيق الصحة.",
+                                "You can change or revoke Health permissions anytime in system Settings, and deleting the app removes its settings, encrypted widget data and its key from your device. Your Health data itself remains under your control in the Health app."))
+                            .font(.body).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112)
+            }
+            .scrollContentBackground(.hidden)
+        }
+    }
+}
 
 enum BedtimeReminder {
     static func schedule(enabled: Bool, hour: Int, minute: Int) {

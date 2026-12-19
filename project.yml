@@ -21,6 +21,8 @@ targets:
         com.apple.developer.healthkit: true
         com.apple.security.application-groups:
           - group.com.ayoub.sleepsteps
+        keychain-access-groups:
+          - group.com.ayoub.sleepsteps
     dependencies:
       - target: QamarWidget
         embed: true
@@ -46,6 +48,8 @@ targets:
       path: QamarWidget/QamarWidget.entitlements
       properties:
         com.apple.security.application-groups:
+          - group.com.ayoub.sleepsteps
+        keychain-access-groups:
           - group.com.ayoub.sleepsteps
     settings:
       base:
@@ -90,6 +94,7 @@ targets:
       - path: SleepSteps/Analytics.swift
       - path: SleepSteps/Metrics.swift
       - path: SleepSteps/HealthKitManager.swift
+      - path: SleepSteps/SecureStore.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.tests

@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 
 final class LogicTests: XCTestCase {
     func testStageMapping() {
@@ -330,8 +331,8 @@ final class LogicTests: XCTestCase {
 
 extension LogicTests {
     func testThemesCatalogAndCustomColor() {
-        XCTAssertEqual(QamarThemes.all.count, 7)
-        XCTAssertEqual(Set(QamarThemes.all.map(\.id)).count, 7)
+        XCTAssertEqual(QamarThemes.all.count, 21)
+        XCTAssertEqual(Set(QamarThemes.all.map(\.id)).count, 21)
         for palette in QamarThemes.all {
             XCTAssertEqual(palette.bgDark.count, 4)
             XCTAssertEqual(palette.bgLight.count, 3)
@@ -348,5 +349,14 @@ extension LogicTests {
         XCTAssertEqual(QamarThemes.palette(id: "unknown", customHex: "").id, "violet")
         XCTAssertEqual(RGBColor(hex: "#0A84FF")?.hex, "0A84FF")
         XCTAssertNil(RGBColor(hex: "12345"))
+    }
+
+    func testSecureSnapshotEncryptionRoundTrip() throws {
+        let key = SymmetricKey(size: .bits256)
+        let plain = Data("sleepScore=95;steps=8000".utf8)
+        let blob = try SecureSnapshotStore.encrypt(plain, key: key)
+        XCTAssertNotEqual(blob, plain)
+        XCTAssertEqual(try SecureSnapshotStore.decrypt(blob, key: key), plain)
+        XCTAssertThrowsError(try SecureSnapshotStore.decrypt(blob, key: SymmetricKey(size: .bits256)))
     }
 }

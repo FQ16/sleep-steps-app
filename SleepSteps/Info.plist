@@ -8,6 +8,8 @@
 	<string>يقرأ التطبيق بيانات تسجلها ساعة آبل والآيفون تلقائيًا من تطبيق الصحة: النوم ومراحله، النبض وتقلبه، الأكسجين والتنفس وحرارة المعصم، الخطوات والمسافات والطوابق والسعرات والوقوف والتمارين وسرعات المشي والركض والضوضاء وضوء النهار، قراءة فقط ودون إرسالها لأي جهة.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>يحفظ التطبيق التمرين الذي تبدأه منه في تطبيق الصحة عند إنهائه.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>يستخدم قمر بصمة الوجه أو الإصبع لقفل التطبيق إن فعّلت القفل من الإعدادات.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

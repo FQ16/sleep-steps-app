@@ -1,5 +1,7 @@
 import WidgetKit
 import SwiftUI
+import CryptoKit
+import Security
 
 struct QamarEntry: TimelineEntry {
     let date: Date
@@ -24,15 +26,19 @@ struct QamarProvider: TimelineProvider {
         completion(Timeline(entries: [readEntry()], policy: .after(next)))
     }
     private func readEntry() -> QamarEntry {
-        let d = UserDefaults(suiteName: "group.com.ayoub.sleepsteps")
+        let snap = SecureWidgetSnapshot.load()
+        let lang = UserDefaults(suiteName: "group.com.ayoub.sleepsteps")?
+            .string(forKey: "appLanguage") ?? "system"
+        let arabic = lang == "ar" || (lang == "system" &&
+            Locale.current.language.languageCode?.identifier == "ar")
         return QamarEntry(
             date: Date(),
-            sleepScore: d?.integer(forKey: "sleepScore") ?? -1,
-            steps: d?.double(forKey: "stepsToday") ?? 0,
-            stepGoal: max(1, d?.integer(forKey: "stepGoal") ?? 10000),
-            heartRate: d?.double(forKey: "latestHeartRate") ?? -1,
-            zone: d?.integer(forKey: "heartZone") ?? -1,
-            arabic: (d?.string(forKey: "appLanguage") ?? "ar") != "en")
+            sleepScore: snap?.sleepScore ?? -1,
+            steps: snap?.stepsToday ?? 0,
+            stepGoal: max(1, snap?.stepGoal ?? 8000),
+            heartRate: snap?.latestHeartRate ?? -1,
+            zone: snap?.heartZone ?? -1,
+            arabic: arabic)
     }
 }
 
@@ -121,4 +127,43 @@ struct QamarWidget: Widget {
 @main
 struct QamarWidgetBundle: WidgetBundle {
     var body: some Widget { QamarWidget() }
+}
+
+// MARK: - قراءة لقطة الويدجت المشفرة (AES-GCM، مفتاح Keychain مشترك)
+struct SecureWidgetSnapshot: Codable {
+    var sleepScore: Int
+    var stepsToday: Double
+    var stepGoal: Int
+    var latestHeartRate: Double
+    var heartZone: Int
+    var appLanguage: String
+    var updatedAt: Double
+
+    static func load() -> SecureWidgetSnapshot? {
+        let group = "group.com.ayoub.sleepsteps"
+        if let blob = UserDefaults(suiteName: group)?.data(forKey: "secureSnapshotV1") {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.ayoub.sleepsteps.secure",
+                kSecAttrAccount as String: "widget-snapshot-key",
+                kSecAttrAccessGroup as String: group,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne
+            ]
+            var item: CFTypeRef?
+            if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+               let keyData = item as? Data, keyData.count == 32,
+               let box = try? AES.GCM.SealedBox(combined: blob),
+               let json = try? AES.GCM.open(box, using: SymmetricKey(data: keyData)) {
+                return try? JSONDecoder().decode(SecureWidgetSnapshot.self, from: json)
+            }
+        }
+        if let file = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: group)?
+            .appendingPathComponent("widget-snapshot.json"),
+           let json = try? Data(contentsOf: file) {
+            return try? JSONDecoder().decode(SecureWidgetSnapshot.self, from: json)
+        }
+        return nil
+    }
 }
