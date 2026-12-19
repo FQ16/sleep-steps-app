@@ -29,23 +29,29 @@ final class AppSettings: ObservableObject {
     @Published var hapticsEnabled: Bool { didSet { UserDefaults.standard.set(hapticsEnabled, forKey: "hapticsEnabled") } }
     @Published var themeID: String { didSet { UserDefaults.standard.set(themeID, forKey: "themeID") } }
     @Published var customColorHex: String { didSet { UserDefaults.standard.set(customColorHex, forKey: "customColorHex") } }
+    /// العمر اليدوي لحساب زونات القلب (٠ = غير محدد، فيُستخدم تاريخ الميلاد من الصحة)
+    @Published var hasCompletedOnboarding: Bool { didSet { UserDefaults.standard.set(hasCompletedOnboarding, forKey: "hasCompletedOnboarding") } }
+    @Published var manualAge: Int { didSet {
+        UserDefaults.standard.set(manualAge, forKey: "manualAge")
+        UserDefaults(suiteName: "group.com.ayoub.sleepsteps")?.set(manualAge, forKey: "manualAge")
+    } }
 
     init() {
         let d = UserDefaults.standard
-        stepGoal = d.object(forKey: "stepGoal") as? Int ?? 10000
+        stepGoal = d.object(forKey: "stepGoal") as? Int ?? 8000
         sleepGoalHours = d.object(forKey: "sleepGoalHours") as? Double ?? 8
         showSleep = d.object(forKey: "showSleep") as? Bool ?? true
         showActivity = d.object(forKey: "showActivity") as? Bool ?? true
         showWorkouts = d.object(forKey: "showWorkouts") as? Bool ?? true
         useKilojoules = d.object(forKey: "useKilojoules") as? Bool ?? false
-        appLanguage = d.string(forKey: "appLanguage") ?? "ar"
-        appearance = d.string(forKey: "appearance") ?? "dark"
+        appLanguage = d.string(forKey: "appLanguage") ?? "system"
+        appearance = d.string(forKey: "appearance") ?? "system"
         useMiles = d.object(forKey: "useMiles") as? Bool ?? false
-        moveGoalKcal = d.object(forKey: "moveGoalKcal") as? Int ?? 500
+        moveGoalKcal = d.object(forKey: "moveGoalKcal") as? Int ?? 400
         bedtimeReminder = d.object(forKey: "bedtimeReminder") as? Bool ?? false
         bedtimeHour = d.object(forKey: "bedtimeHour") as? Int ?? 23
         bedtimeMinute = d.object(forKey: "bedtimeMinute") as? Int ?? 0
-        weeklyStepGoal = d.object(forKey: "weeklyStepGoal") as? Int ?? 70000
+        weeklyStepGoal = d.object(forKey: "weeklyStepGoal") as? Int ?? 56000
         showHeart = d.object(forKey: "showHeart") as? Bool ?? true
         showBody = d.object(forKey: "showBody") as? Bool ?? true
         exerciseGoalMinutes = d.object(forKey: "exerciseGoalMinutes") as? Int ?? 30
@@ -54,6 +60,8 @@ final class AppSettings: ObservableObject {
         hapticsEnabled = d.object(forKey: "hapticsEnabled") as? Bool ?? true
         themeID = d.string(forKey: "themeID") ?? "violet"
         customColorHex = d.string(forKey: "customColorHex") ?? "8C5CF6"
+        manualAge = d.object(forKey: "manualAge") as? Int ?? 0
+        hasCompletedOnboarding = d.object(forKey: "hasCompletedOnboarding") as? Bool ?? false
     }
 
     func distance(_ meters: Double) -> String {
@@ -153,7 +161,9 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             GlassBackground()
-            if !health.isAuthorized {
+            if !settings.hasCompletedOnboarding && !health.isAuthorized {
+                OnboardingView(settings: settings, health: health)
+            } else if !health.isAuthorized {
                 PermissionView(health: health)
             } else if health.isLoading && !health.hasAnyData {
                 VStack(spacing: 16) {
@@ -182,6 +192,7 @@ struct ContentView: View {
         .environment(\.locale, Locale(identifier: isEnglishUI ? "en" : "ar"))
         .preferredColorScheme(settings.appearance == "light" ? .light : (settings.appearance == "dark" ? .dark : nil))
         .tint(themePrimary)
+        .dynamicTypeSize(.small ... .accessibility2)
         .id(settings.appLanguage + settings.appearance)
         .task { if health.isAvailable { await health.refresh() } }
         .onChange(of: health.stepsToday) { _, _ in writeWidgetSnapshot() }
@@ -303,10 +314,10 @@ struct GlassTabBar: View {
                         Image(systemName: item.icon)
                             .font(.system(size: 20, weight: selected ? .bold : .regular))
                         Text(item.title)
-                            .font(.system(size: 11, weight: selected ? .bold : .medium))
+                            .font(.caption2.weight(selected ? .bold : .semibold))
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
-                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.62))
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.88))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
                     .background {
@@ -467,7 +478,7 @@ struct BigStat: View {
     var color: Color = .white
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.subheadline).foregroundStyle(.primary.opacity(0.75))
+            Text(label).font(.subheadline).foregroundStyle(.primary.opacity(0.88))
             Text(value).font(.system(size: 30, weight: .bold, design: .rounded))
                 .foregroundStyle(color).minimumScaleFactor(0.6).lineLimit(1)
         }
@@ -543,6 +554,103 @@ struct ActivityRings: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)
+    }
+}
+
+
+// MARK: - إعداد أول مرة لعامة المستخدمين
+struct OnboardingView: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var health: HealthKitManager
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 18) {
+                VStack(spacing: 10) {
+                    Image(systemName: "moon.stars.fill")
+                        .font(.system(size: 64)).foregroundStyle(themeSecondary)
+                        .accessibilityHidden(true)
+                    Text(tr("أهلًا بك في قمر", "Welcome to Qamar"))
+                        .font(.largeTitle.bold()).foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
+                    Text(tr("نومك ونشاطك وقلبك في مكان واحد، من بيانات تطبيق الصحة على جهازك. كل الحسابات تتم على جهازك، ولا تُرسل بياناتك إلى أي خادم.",
+                            "Your sleep, activity and heart in one place, from Health app data on your device. Everything is computed on-device; your data is never sent to a server."))
+                        .font(.body).foregroundStyle(.primary.opacity(0.92))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                GlassCard(title: tr("اللغة والمظهر", "Language & appearance"), icon: "globe",
+                          footnote: tr("تقدر تغيّرها لاحقًا من الإعدادات.", "You can change these later in Settings.")) {
+                    Picker(tr("لغة التطبيق", "App language"), selection: $settings.appLanguage) {
+                        Text(tr("العربية", "Arabic")).tag("ar")
+                        Text("English").tag("en")
+                        Text(tr("حسب النظام", "System")).tag("system")
+                    }.pickerStyle(.segmented)
+                    Picker(tr("المظهر", "Appearance"), selection: $settings.appearance) {
+                        Text(tr("داكن", "Dark")).tag("dark")
+                        Text(tr("فاتح", "Light")).tag("light")
+                        Text(tr("حسب النظام", "System")).tag("system")
+                    }.pickerStyle(.segmented)
+                    Picker(tr("وحدة المسافة", "Distance unit"), selection: $settings.useMiles) {
+                        Text(tr("كيلومتر", "Kilometers")).tag(false)
+                        Text(tr("ميل", "Miles")).tag(true)
+                    }.pickerStyle(.segmented)
+                }
+                GlassCard(title: tr("عمرك لزونات القلب", "Your age for heart zones"), icon: "heart.circle.fill",
+                          footnote: tr("نستخدم العمر لتقدير نبضك الأقصى (٢٢٠ ناقص العمر) وحساب مناطق نبض القلب. يُحفظ على جهازك فقط، وتقدر تتركه غير محدد.",
+                                       "Age estimates your max heart rate (220 minus age) for heart-rate zones. It stays on your device only, and you may leave it unset.")) {
+                    AgePickerRow(settings: settings, health: health)
+                }
+                GlassCard(title: tr("أهدافك", "Your goals"), icon: "target",
+                          footnote: tr("قيم بداية مناسبة لعامة الناس، عدّلها بما يناسبك.", "Sensible starting values for most people; adjust them to fit you.")) {
+                    Stepper(value: $settings.stepGoal, in: 1000...30000, step: 500) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("هدف الخطوات اليومي", "Daily step goal")).foregroundStyle(.primary)
+                            Text(tr("\(Format.number(Double(settings.stepGoal))) خطوة", "\(Format.number(Double(settings.stepGoal))) steps"))
+                                .font(.title3.bold()).foregroundStyle(.green)
+                        }
+                    }.tint(.green)
+                    Stepper(value: $settings.sleepGoalHours, in: 5...12, step: 0.5) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("هدف النوم", "Sleep goal")).foregroundStyle(.primary)
+                            Text(tr("\(Format.number(settings.sleepGoalHours)) ساعات", "\(Format.number(settings.sleepGoalHours)) hours"))
+                                .font(.title3.bold()).foregroundStyle(.cyan)
+                        }
+                    }.tint(.cyan)
+                }
+                GlassCard(title: tr("ألوان التطبيق", "App colors"), icon: "paintpalette.fill",
+                          footnote: tr("اختر ثيمك، وتقدر تخصص لونك لاحقًا من الإعدادات.", "Pick your theme; you can customize your own color later in Settings.")) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 12)], spacing: 14) {
+                        ForEach(QamarThemes.all, id: \.id) { palette in
+                            ThemeSwatch(palette: palette, selected: settings.themeID == palette.id) {
+                                withAnimation(.easeInOut(duration: 0.35)) { settings.themeID = palette.id }
+                            }
+                        }
+                    }
+                }
+                GlassCard(title: tr("صلاحيات الصحة والخصوصية", "Health permissions & privacy"), icon: "lock.shield.fill",
+                          footnote: tr("الدرجات والتحليلات تقديرات إرشادية عامة وليست تشخيصًا أو علاجًا طبيًا. استشر مختصًا صحيًا لأي قلق صحي.",
+                                       "Scores and analyses are general guidance estimates, not medical diagnosis or treatment. Consult a health professional for any health concern.")) {
+                    Text(tr("سيطلب قمر قراءة بيانات النوم والنشاط والقلب من تطبيق الصحة، وكتابة التمارين التي تبدأها منه فقط. أي ساعة أو تطبيق يزامن بياناته مع الصحة ستظهر بياناته هنا. بدون الصلاحية لن تظهر بيانات، وتقدر تعدّلها أي وقت من إعدادات النظام.",
+                            "Qamar will ask to read sleep, activity and heart data from Health, and to write only workouts you start in the app. Any watch or app that syncs to Health will show its data here. Without permission no data appears, and you can change it anytime in system Settings."))
+                        .font(.body).foregroundStyle(.primary.opacity(0.92))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button {
+                    settings.hasCompletedOnboarding = true
+                    Task { await health.requestAuthorization() }
+                } label: {
+                    Text(tr("ابدأ واسمح بقراءة بيانات الصحة", "Start and allow Health access"))
+                        .font(.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(themePrimary).controlSize(.large)
+                Button(tr("تخطي الآن", "Skip for now")) {
+                    settings.hasCompletedOnboarding = true
+                }
+                .font(.headline).foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 18).padding(.top, 24).padding(.bottom, 40)
+        }
+        .scrollContentBackground(.hidden)
     }
 }
 
@@ -954,7 +1062,7 @@ struct ActivityView: View {
                                         Text(w.name).font(.headline).foregroundStyle(.primary)
                                         Spacer()
                                         Text(w.start.formatted(date: .omitted, time: .shortened))
-                                            .foregroundStyle(.primary.opacity(0.75))
+                                            .foregroundStyle(.primary.opacity(0.88))
                                     }
                                     Text(settings.workoutLine(w))
                                         .font(.subheadline).foregroundStyle(.primary.opacity(0.90))
@@ -1140,6 +1248,51 @@ struct ThemePreview: View {
     }
 }
 
+
+// MARK: - منتقي العمر لحساب زونات القلب
+struct AgePickerRow: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var health: HealthKitManager
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(tr("عمرك", "Your age"), selection: $settings.manualAge) {
+                Text(tr("غير محدد (من تطبيق الصحة)", "Not set (from Health)")).tag(0)
+                ForEach(10...100, id: \.self) { age in
+                    Text(tr("\(age) سنة", "\(age) years")).tag(age)
+                }
+            }
+            .pickerStyle(.menu)
+            .foregroundStyle(.primary)
+            .onChange(of: settings.manualAge) { _, newAge in
+                // تحديث فوري لحدود المناطق، ثم إعادة حساب الدقائق بالخلفية
+                if (10...100).contains(newAge) {
+                    health.estimatedMaxHeartRate = Double(220 - newAge)
+                    health.maxHeartRateFromAge = true
+                    health.zoneAgeUsed = newAge
+                    health.zoneAgeSource = "manual"
+                }
+                Task { await health.refresh(force: true) }
+            }
+            if settings.manualAge > 0 {
+                Text(tr("العمر المستخدم: \(settings.manualAge) سنة • نبضك الأقصى التقديري: \(220 - settings.manualAge) ن/د (٢٢٠ ناقص العمر)، وحدود الزونات تتحدث فورًا.",
+                        "Age used: \(settings.manualAge) • Estimated max HR: \(220 - settings.manualAge) bpm (220 minus age); zone bounds update instantly."))
+                    .font(.footnote).foregroundStyle(.primary.opacity(0.80))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let used = health.zoneAgeUsed {
+                Text(tr("العمر المستخدم من تطبيق الصحة: \(used) سنة • نبضك الأقصى التقديري: \(Int(health.estimatedMaxHeartRate.rounded())) ن/د. حدّد عمرك هنا إن أردت حسابًا أدق لك.",
+                        "Age from Health: \(used) • Estimated max HR: \(Int(health.estimatedMaxHeartRate.rounded())) bpm. Set your age here for a more personal calculation."))
+                    .font(.footnote).foregroundStyle(.primary.opacity(0.80))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(tr("حدّد عمرك عشان تنحسب زونات قلبك بشكل صحيح؛ بدون عمر نستخدم تقديرًا افتراضيًا \(Int(health.estimatedMaxHeartRate.rounded())) ن/د.",
+                        "Set your age so your heart-rate zones are calculated correctly; without it we use a default estimate of \(Int(health.estimatedMaxHeartRate.rounded())) bpm."))
+                    .font(.footnote).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var health: HealthKitManager
@@ -1177,7 +1330,7 @@ struct SettingsView: View {
                             Text(tr("لوني الخاص", "My own color")).font(.headline).foregroundStyle(.primary)
                             Text(tr("اختر أي لون وسيبني التطبيق تدرجاته حوله",
                                     "Pick any color and the app builds its gradients around it"))
-                                .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                                .font(.footnote).foregroundStyle(.primary.opacity(0.88))
                         }
                     }
                     if settings.themeID == "custom" {
@@ -1186,6 +1339,11 @@ struct SettingsView: View {
                             .font(.subheadline.bold()).foregroundStyle(themePrimary)
                     }
                     ThemePreview()
+                }
+                GlassCard(title: tr("عمرك وزونات القلب", "Your age & heart zones"), icon: "heart.circle.fill",
+                          footnote: tr("مناطق نبض القلب تنحسب من نبضك الأقصى التقديري (٢٢٠ ناقص عمرك)، وتُستخدم بالقلب والتمرين والساعة. العمر يُحفظ على جهازك فقط.",
+                                       "Heart-rate zones come from your estimated max HR (220 minus your age) and apply in Heart, workouts and the watch. Your age stays on your device only.")) {
+                    AgePickerRow(settings: settings, health: health)
                 }
                 GlassCard(title: tr("الأهداف اليومية", "Daily goals"), icon: "target",
                           footnote: tr("الأهداف تظهر كأشرطة تقدم وخطوط في رسوم الأسبوع.", "Goals appear as progress bars and lines in the weekly charts.")) {
@@ -1354,7 +1512,7 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Text(tr("إذا سبق منح بعض الصلاحيات فلن تظهر من جديد في الشاشة، وتقدر تعدّلها من إعدادات الصحة. تأكد أن النوم والخطوات مفعّلة.", "Previously granted permissions will not reappear in the sheet; edit them in Health settings. Make sure Sleep and Steps are on."))
-                        .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.88))
                     Button {
                         guard !refreshingData else { return }
                         refreshingData = true
@@ -1404,7 +1562,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 6) {
-                    Text(tr("قمر • الإصدار ٣.١.٠", "Qamar • Version 3.1.0"))
+                    Text(tr("قمر • الإصدار ٣.١.١", "Qamar • Version 3.1.1"))
                         .font(.headline).foregroundStyle(.primary)
                     Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                         .font(.subheadline.bold()).foregroundStyle(.cyan)
@@ -1448,6 +1606,14 @@ struct HomeView: View {
         ScrollView {
             LazyVStack(spacing: 18) {
                 header(tr("قمر", "Qamar"), "moon.stars.fill")
+                if !health.hasAnyData && !health.isLoading {
+                    GlassCard(title: tr("لا توجد بيانات بعد", "No data yet"), icon: "applewatch",
+                              footnote: tr("قمر يقرأ ما يصل إلى تطبيق الصحة على هذا الجهاز. إن كانت ساعتك أو تطبيقك الصحي يزامن مع الصحة فستظهر البيانات هنا تلقائيًا.",
+                                           "Qamar reads whatever reaches the Health app on this device. If your watch or health app syncs to Health, its data will appear here automatically.")) {
+                        EmptyState(message: tr("تأكد من منح صلاحيات الصحة، ولبس ساعتك وشحنها، وتفعيل تتبع النوم إن أردت بيانات النوم. يمكنك تعديل الصلاحيات من الإعدادات داخل قمر.",
+                                               "Make sure Health permissions are granted, your watch is worn and charged, and sleep tracking is on if you want sleep data. You can adjust permissions in Qamar Settings."))
+                    }
+                }
                 HStack(spacing: 12) {
                     quickStat("shoeprints.fill", .green,
                               tr("خطوات", "Steps"), Format.number(health.stepsToday))
@@ -1494,7 +1660,7 @@ struct HomeView: View {
                             .font(.subheadline.bold()).foregroundStyle(.primary)
                     }
                     Text(tr("الإجهاد من ٢١، من سعراتك النشطة ودقائق تمرينك وخطواتك. وازن إجهادك مع استشفائك.", "Strain out of 21, from active calories, exercise minutes and steps. Balance strain with recovery."))
-                        .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.88))
                     }
                 }
                 GlassCard(title: tr("مناطق النبض اليوم", "Heart-rate zones today"), icon: "heart.fill",

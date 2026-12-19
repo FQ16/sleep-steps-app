@@ -52,7 +52,11 @@ final class WatchHealth: ObservableObject {
                       HKQuantityType(.heartRate), HKQuantityType(.activeEnergyBurned)],
             read: read)
         authorized = true
-        if let dob = try? store.dateOfBirthComponents().date,
+        let manualAge = UserDefaults(suiteName: "group.com.ayoub.sleepsteps")?
+            .object(forKey: "manualAge") as? Int ?? 0
+        if (10...100).contains(manualAge) {
+            estimatedMax = Double(220 - manualAge)
+        } else if let dob = try? store.dateOfBirthComponents().date,
            let age = Calendar.current.dateComponents([.year], from: dob, to: Date()).year,
            age > 5, age < 110 {
             estimatedMax = Double(220 - age)

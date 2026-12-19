@@ -165,7 +165,7 @@ struct StageAnalyticsCard: View {
                     .font(.headline).foregroundStyle(color)
             }
             Text(tr("أفضل ليلة: \(Format.duration(best))", "Best night: \(Format.duration(best))"))
-                .font(.subheadline).foregroundStyle(.primary.opacity(0.75))
+                .font(.subheadline).foregroundStyle(.primary.opacity(0.88))
             ProgressBar(fraction: avgTotal > 0 ? avg / avgTotal : 0, color: color)
         }
     }

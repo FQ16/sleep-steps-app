@@ -298,6 +298,16 @@ final class LogicTests: XCTestCase {
         let minutes = HeartZones.zoneMinutes(
             samples: [(110, 10), (150, 5), (185, 2)], maxHeartRate: 200)
         XCTAssertEqual(minutes, [10, 0, 5, 0, 2])
+        // عمر محدد ٣٠: الأقصى ١٩٠ وحدود المنطقة الثالثة ١٣٣–١٥٢
+        let max30 = HeartZones.estimatedMaxHeartRate(age: 30, observedMax: nil)
+        XCTAssertEqual(max30, 190)
+        let bounds30 = HeartZones.bpmBounds(zone: 2, maxHeartRate: max30)
+        XCTAssertEqual(bounds30.low, 133)
+        XCTAssertEqual(bounds30.high, 152)
+        XCTAssertEqual(HeartZones.zoneIndex(bpm: 140, maxHeartRate: max30), 2)
+        // عمر ٢٠ مقابل ٦٠ يغيّر المنطقة لنفس النبض
+        XCTAssertEqual(HeartZones.zoneIndex(bpm: 150, maxHeartRate: HeartZones.estimatedMaxHeartRate(age: 20, observedMax: nil)), 2)
+        XCTAssertEqual(HeartZones.zoneIndex(bpm: 150, maxHeartRate: HeartZones.estimatedMaxHeartRate(age: 60, observedMax: nil)), 4)
     }
 
     func testWorkoutSessionLogic() {

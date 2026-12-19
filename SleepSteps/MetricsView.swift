@@ -239,7 +239,7 @@ struct HeartView: View {
                                 spo2: health.bloodOxygen, avgHR: health.avgHeartRateToday,
                                 maxHR: health.maxHeartRateToday))
                 HeartAnalyticsCard(health: health)
-                HeartZonesCard(health: health)
+                HeartZonesCard(health: health, settings: settings)
                 MetricGridCard(health: health, settings: settings, section: .heart)
                 MetricGridCard(health: health, settings: settings, section: .breathing)
                 AnalysisCard(title: tr("تحليل تنفسك", "Breathing analysis"), icon: "wind",
@@ -321,7 +321,7 @@ struct FeaturesView: View {
                         }
                     }
                     VStack(spacing: 6) {
-                        Text(tr("قمر • الإصدار ٣.١.٠", "Qamar • Version 3.1.0"))
+                        Text(tr("قمر • الإصدار ٣.١.١", "Qamar • Version 3.1.1"))
                             .font(.headline).foregroundStyle(.primary)
                         Text(tr("تم تصميمه وتطويره من قبل XPLZ", "Designed & developed by XPLZ"))
                             .font(.subheadline.bold()).foregroundStyle(.cyan)
@@ -338,12 +338,15 @@ struct FeaturesView: View {
 // MARK: - مناطق نبض القلب وقت الرياضة
 struct HeartZonesCard: View {
     @ObservedObject var health: HealthKitManager
+    @ObservedObject var settings: AppSettings
     private let colors: [Color] = [.blue, .green, .yellow, .orange, .red]
     var body: some View {
         GlassCard(title: tr("مناطق نبضك وقت الرياضة", "Your workout heart-rate zones"),
                   icon: "heart.circle.fill",
-                  footnote: tr("المناطق نسبة من نبضك الأقصى التقديري \(Int(health.estimatedMaxHeartRate.rounded())) ن/د\(health.maxHeartRateFromAge ? " (٢٢٠ ناقص عمرك)" : " (تقدير افتراضي لعدم توفر عمرك)")، للإرشاد العام وليست تشخيصًا طبيًا.",
-                               "Zones are a share of your estimated max HR \(Int(health.estimatedMaxHeartRate.rounded())) bpm\(health.maxHeartRateFromAge ? " (220 minus your age)" : " (default estimate; age unavailable)"). General guidance, not a diagnosis.")) {
+                  footnote: tr("المناطق نسبة من نبضك الأقصى التقديري \(Int(health.estimatedMaxHeartRate.rounded())) ن/د\(health.zoneAgeUsed.map { " (٢٢٠ ناقص عمرك \($0))" } ?? " (تقدير افتراضي، حدّد عمرك تحت)")، للإرشاد العام وليست تشخيصًا طبيًا.",
+                               "Zones are a share of your estimated max HR \(Int(health.estimatedMaxHeartRate.rounded())) bpm\(health.zoneAgeUsed.map { " (220 minus your age \($0))" } ?? " (default estimate; set your age below)"). General guidance, not a diagnosis.")) {
+            AgePickerRow(settings: settings, health: health)
+            Divider()
             if let latest = health.latestHeartRate {
                 let zone = HeartZones.zoneIndex(bpm: latest,
                                                 maxHeartRate: health.estimatedMaxHeartRate)
@@ -352,7 +355,7 @@ struct HeartZonesCard: View {
                             value: "\(Int(latest.rounded())) " + tr("ن/د", "bpm"), color: .red)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(tr("منطقتك الحالية", "Your current zone"))
-                            .font(.subheadline).foregroundStyle(.primary.opacity(0.75))
+                            .font(.subheadline).foregroundStyle(.primary.opacity(0.88))
                         Text(HeartZones.zoneName(zone))
                             .font(.headline.bold()).foregroundStyle(colors[zone])
                             .fixedSize(horizontal: false, vertical: true)
@@ -362,7 +365,7 @@ struct HeartZonesCard: View {
                 if let date = health.latestHeartRateDate {
                     Text(tr("آخر قراءة: \(date.formatted(date: .omitted, time: .shortened))",
                             "Last reading: \(date.formatted(date: .omitted, time: .shortened))"))
-                        .font(.footnote).foregroundStyle(.primary.opacity(0.70))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.88))
                 }
             } else {
                 EmptyState(message: tr("لا قراءات نبض بعد. البس ساعتك وستظهر منطقتك هنا.",
@@ -390,7 +393,7 @@ struct HeartZonesCard: View {
                     }
                     Text(tr("\(bounds.low)–\(bounds.high) ن/د • \(Int(pct.low))–\(Int(pct.high))٪ من الأقصى • \(HeartZones.zoneTip(i))",
                             "\(bounds.low)–\(bounds.high) bpm • \(Int(pct.low))–\(Int(pct.high))% of max • \(HeartZones.zoneTip(i))"))
-                        .font(.footnote).foregroundStyle(.primary.opacity(0.75))
+                        .font(.footnote).foregroundStyle(.primary.opacity(0.88))
                         .fixedSize(horizontal: false, vertical: true)
                     ProgressBar(fraction: health.workoutZoneMinutes[i] / total, color: colors[i])
                 }

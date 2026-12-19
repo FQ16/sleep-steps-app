@@ -430,6 +430,8 @@ enum FeatureCatalog {
         ("أعلى منطقة نبض بأطول تمرين", "Peak zone in your longest workout"),
         ("نصيحة إرشادية لكل منطقة نبض", "Guidance tip for each heart-rate zone"),
         ("تقدير النبض الأقصى من العمر", "Estimated max heart rate from age"),
+        ("تحديد عمرك يدويًا لحساب زونات القلب بدقة", "Set your age manually for accurate heart-rate zones"),
+        ("إعداد أول مرة: عمر وأهداف ولغة وثيم وشرح صلاحيات", "First-time setup: age, goals, language, theme and permissions explained"),
         ("اختيار رياضتك وبدء تمرين من التطبيق", "Choose your sport and start a workout in-app"),
         ("مؤقّت تمرين حي مع إيقاف مؤقت واستئناف", "Live workout timer with pause and resume"),
         ("منطقة نبضك لحظيًا أثناء التمرين", "Live heart-rate zone during your workout"),

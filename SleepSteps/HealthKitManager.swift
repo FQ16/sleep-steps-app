@@ -63,6 +63,8 @@ final class HealthKitManager: ObservableObject {
     @Published var latestHeartRateDate: Date? = nil
     @Published var estimatedMaxHeartRate: Double = 190
     @Published var maxHeartRateFromAge = false
+    @Published var zoneAgeUsed: Int? = nil
+    @Published var zoneAgeSource: String = "default"
     @Published var workoutZoneMinutes: [Double] = [0,0,0,0,0]
     @Published var workoutZonesFromWorkouts = false
     @Published var longestWorkoutPeakBpm: Double? = nil
@@ -398,10 +400,18 @@ extension HealthKitManager {
         guard let type = HKObjectType.quantityType(forIdentifier: .heartRate) else { return }
         let cal = Calendar.current
         let weekStart = cal.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
-        // العمر لتقدير النبض الأقصى (٢٢٠ - العمر) إن سمحت الصلاحية
+        // العمر لتقدير النبض الأقصى (٢٢٠ - العمر): اليدوي أولًا، ثم تاريخ الميلاد من الصحة
         var age: Int? = nil
-        if let dob = try? store.dateOfBirthComponents().date {
-            age = cal.dateComponents([.year], from: dob, to: Date()).year
+        var ageSource = "default"
+        let manualAge = UserDefaults.standard.object(forKey: "manualAge") as? Int ?? 0
+        if (10...100).contains(manualAge) {
+            age = manualAge
+            ageSource = "manual"
+        } else if let dob = try? store.dateOfBirthComponents().date,
+                  let healthAge = cal.dateComponents([.year], from: dob, to: Date()).year,
+                  (10...100).contains(healthAge) {
+            age = healthAge
+            ageSource = "health"
         }
         let intervals: [(start: Date, end: Date, duration: TimeInterval)] = workoutsWeek.map {
             ($0.start, $0.start.addingTimeInterval($0.duration), $0.duration)
@@ -416,6 +426,7 @@ extension HealthKitManager {
             var maxToday: Double?; var minToday: Double?; var avgToday: Double?
             var latest: Double?; var latestDate: Date?
             var estimatedMax: Double; var fromAge: Bool; var longestPeak: Double?
+            var ageUsed: Int?; var ageSource: String
         }
         let result: ZonesResult = await withCheckedContinuation { cont in
             let q = HKSampleQuery(sampleType: type, predicate: predicate,
@@ -462,7 +473,9 @@ extension HealthKitManager {
                     latestDate: points.last?.date,
                     estimatedMax: estimatedMax,
                     fromAge: age != nil,
-                    longestPeak: longestPeak))
+                    longestPeak: longestPeak,
+                    ageUsed: age,
+                    ageSource: ageSource))
             }
             store.execute(q)
         }
@@ -476,6 +489,8 @@ extension HealthKitManager {
         latestHeartRateDate = result.latestDate
         estimatedMaxHeartRate = result.estimatedMax
         maxHeartRateFromAge = result.fromAge
+        zoneAgeUsed = result.ageUsed
+        zoneAgeSource = result.ageSource
         longestWorkoutPeakBpm = result.longestPeak
     }
 }

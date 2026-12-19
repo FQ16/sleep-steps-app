@@ -2,10 +2,10 @@ import Foundation
 
 /// لغة الواجهة: ar / en / system — تُحفظ في UserDefaults
 func tr(_ ar: String, _ en: String) -> String {
-    let code = UserDefaults.standard.string(forKey: "appLanguage") ?? "ar"
+    let code = UserDefaults.standard.string(forKey: "appLanguage") ?? "system"
     if code == "en" { return en }
     if code == "system" {
-        return Locale.current.language.languageCode?.identifier == "en" ? en : ar
+        return Locale.current.language.languageCode?.identifier == "ar" ? ar : en
     }
     return ar
 }
