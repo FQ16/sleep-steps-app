@@ -131,10 +131,10 @@ public struct LevelSpec: Equatable {
             enemyRate: 1.8,
             enemyCount: max(6, 6 * g),
             enemyPower: pow(1.01, Double(level - 1)),
-            enemyBaseHP: 720 * g * (boss ? 1.15 : 1),
+            enemyBaseHP: 720 * g * (boss ? 1.03 : 1),
             reward: (55 * pow(1.065, Double(level - 1)) * (boss ? 1.6 : 1)).rounded(),
             themeIndex: ((level - 1) / 10) % 8,
-            difficulty: g * (boss ? 1.15 : 1))
+            difficulty: g * (boss ? 1.03 : 1))
     }
 
     /// Gate a blue squad at `x` passes in `row` at `time` (nearest centre).
