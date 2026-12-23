@@ -1,15 +1,17 @@
-# دوّار | Dawwar
+# جيش البوابات | Mob Rush
 
-لعبة آيفون أصلية: باب دوّار أبيض وأسود، دوّره بإصبعك بحركة دائرية، أدخل الزوار،
-اجمع الحلقات ◎، طوّر الترويج والتروس والشفرات والمحرك التلقائي، واقذف الزوار
-إذا سرّعت أكثر من اللازم. الهدف: إدخال البشرية كلها (8.2 مليار).
+لعبة جيوش وبوابات للآيفون: حرّك المدفع بإصبعك، مرّر جنودك الزرق عبر بوابات
+المضاعفة عشان يكبر جيشك، واكسر قاعدة العدو الحمرا قبل ما يكسر قاعدتك.
 
-An original iPhone incremental game: spin the revolving door by drawing circles,
-admit visitors, earn Rings, upgrade promotion, gears, blades and the automatic
-drive, fling guests for combos, reopen the company for Spin Energy, sign
-franchise contracts, open branch sites (seaside / luxury / airport), and spin
-the Orbital Gate side story. Black and white only, light and dark themes.
+- أكثر من ٢٠٠ مرحلة، كل مرحلة أصعب من اللي قبلها، ومرحلة زعيم كل ١٠ مراحل
+- بوابات × و+ و÷ و−، بوابات متحركة، شرائط سرعة، وبطل عملاق
+- ترقيات بالعملات اللي تكسبها: قوة الجيش، سرعة المدفع، حجم الدفعة، صحة القاعدة، البطل
+- بدون إعلانات، بدون شراء، بدون انتظار، بدون حسابات
+- عربي / English، يعمل بدون إنترنت، التقدم محفوظ على الجهاز
 
-- SwiftUI + Canvas, iOS 17+, iPhone only, fully offline, progress saved on device.
-- Unsigned IPA built by GitHub Actions (XcodeGen) for signing with a Plus certificate.
-- All code and artwork are original, drawn by the game's own code.
+A gate-multiplier mob battler for iPhone: slide the cannon, grow your blue
+mob through multiplier gates, and smash the red enemy base. 200+ levels,
+boss every 10, upgrades earned in game, no ads, no purchases, no waiting,
+Arabic/English, fully offline.
+
+Original code and artwork. Built as an unsigned IPA for personal signing.

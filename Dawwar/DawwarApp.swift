@@ -1,10 +1,2 @@
-import SwiftUI
-
-@main
-struct DawwarApp: App {
-    var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
-    }
-}
+// Intentionally empty: inherited placeholder from the branch this game was
+// created from. The app entry point is MobRushApp in App.swift.

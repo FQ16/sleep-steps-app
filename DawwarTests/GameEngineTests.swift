@@ -2,257 +2,284 @@ import XCTest
 
 final class GameEngineTests: XCTestCase {
 
-    func testStartingCostsMatchReference() {
-        let s = GameState()
-        XCTAssertEqual(s.cost(of: .promotion), 3)
-        XCTAssertEqual(s.cost(of: .gear), 5)
-        XCTAssertEqual(s.cost(of: .blade), 25)
-        XCTAssertEqual(s.cost(of: .automaticDrive), 40)
+    // MARK: Gate math
+
+    func testMultiplyGate() {
+        let gate = Gate(row: 0, y: 0.32, isLeft: true, kind: .multiply, value: 3,
+                        moving: false, phase: 0)
+        XCTAssertEqual(gate.applied(to: 7), 21)
+        XCTAssertEqual(gate.label, "×3")
     }
 
-    func testBuyDeductsAndLevelsUp() {
-        var s = GameState()
-        s.rings = 100
-        XCTAssertTrue(s.buy(.promotion))
-        XCTAssertEqual(s.promotionLevel, 1)
-        XCTAssertEqual(s.rings, 97)
-        XCTAssertGreaterThan(s.cost(of: .promotion), 3)
+    func testAddGate() {
+        let gate = Gate(row: 0, y: 0.32, isLeft: false, kind: .add, value: 12,
+                        moving: false, phase: 0)
+        XCTAssertEqual(gate.applied(to: 5), 17)
     }
 
-    func testCannotBuyWithoutRings() {
-        var s = GameState()
-        s.rings = 2
-        XCTAssertFalse(s.buy(.promotion))
-        XCTAssertEqual(s.promotionLevel, 0)
-        XCTAssertEqual(s.rings, 2)
+    func testDivideGateFloorsAndKeepsOne() {
+        let gate = Gate(row: 2, y: 0.78, isLeft: false, kind: .divide, value: 2,
+                        moving: false, phase: 0)
+        XCTAssertEqual(gate.applied(to: 9), 4)
+        XCTAssertEqual(gate.applied(to: 1), 1)
     }
 
-    func testPromotionArrivalAndGroups() {
-        var s = GameState()
-        XCTAssertEqual(s.arrivalPerMinute, 12, accuracy: 0.01)
-        s.promotionLevel = 1
-        XCTAssertEqual(s.arrivalPerMinute, 20.52, accuracy: 0.1)
-        XCTAssertEqual(s.groupSize, 2)
-        s.promotionLevel = 2
-        XCTAssertGreaterThan(s.arrivalPerMinute, 34)
+    func testSubtractGateCanWipeSquad() {
+        let gate = Gate(row: 2, y: 0.78, isLeft: false, kind: .subtract, value: 10,
+                        moving: false, phase: 0)
+        XCTAssertEqual(gate.applied(to: 4), 0)
+        XCTAssertEqual(gate.applied(to: 25), 15)
     }
 
-    func testGearRatioAndSpeedLimit() {
-        var s = GameState()
-        XCTAssertEqual(s.crankTurnsPerDoorTurn, 5)
-        s.gearLevel = 1
-        XCTAssertEqual(s.crankTurnsPerDoorTurn, 4)
-        XCTAssertGreaterThan(s.maxAngularVelocity, GameState().maxAngularVelocity)
-        s.gearLevel = 9
-        XCTAssertEqual(s.crankTurnsPerDoorTurn, 1)
+    func testMovingGateSlidesAndHitTestFollows() {
+        let gate = Gate(row: 1, y: 0.55, isLeft: true, kind: .multiply, value: 2,
+                        moving: true, phase: 0)
+        let early = gate.centerX(at: 0)
+        let later = gate.centerX(at: 1.0)
+        XCTAssertNotEqual(early, later, accuracy: 0.001)
+        XCTAssertTrue(gate.contains(x: later, at: 1.0))
+        XCTAssertFalse(gate.contains(x: 0.98, at: 1.0))
+        let still = Gate(row: 1, y: 0.55, isLeft: true, kind: .multiply, value: 2,
+                         moving: false, phase: 0)
+        XCTAssertEqual(still.centerX(at: 99), 0.25, accuracy: 0.0001)
     }
 
-    func testBladeShapesAndCapacity() {
-        var s = GameState()
-        XCTAssertEqual(s.bladeShape, .straight)
-        XCTAssertEqual(s.capacityPerChamber, 1)
-        s.bladeLevel = 4
-        XCTAssertEqual(s.bladeShape, .turbine)
-        XCTAssertEqual(s.capacityPerChamber, 6)
-        s.groupAdmissionLevel = 3
-        XCTAssertEqual(s.capacityPerChamber, 9)
+    func testEveryLevelHasGoodGateEachRow() {
+        for level in 1...240 {
+            let spec = LevelSpec.make(level: level)
+            XCTAssertEqual(spec.gates.count, 6, "level \(level)")
+            for row in 0...2 {
+                let rowGates = spec.gates.filter { $0.row == row }
+                XCTAssertEqual(rowGates.count, 2)
+                XCTAssertTrue(rowGates.contains { $0.kind.isGood },
+                              "level \(level) row \(row) has no good gate")
+            }
+            // A sensible lane always beats a single un-multiplied shot.
+            let best = max(spec.chainResult(x: 0.25, shot: 1),
+                           spec.chainResult(x: 0.75, shot: 1))
+            XCTAssertGreaterThan(best, 4, "level \(level) best chain too weak")
+        }
     }
 
-    func testMaxLevels() {
-        var s = GameState()
-        s.rings = 1e18
-        s.promotionLevel = 20
-        XCTAssertFalse(s.buy(.promotion))
-        s.gearLevel = 9
-        XCTAssertFalse(s.buy(.gear))
-        s.bladeLevel = 4
-        XCTAssertFalse(s.buy(.blade))
+    // MARK: Levels
+
+    func testBossEveryTenLevels() {
+        for level in 1...240 {
+            XCTAssertEqual(LevelSpec.make(level: level).isBoss, level % 10 == 0,
+                           "level \(level)")
+        }
     }
 
-    func testAdmitPaysFee() {
-        var s = GameState()
-        let earned = s.admit(visitors: 10)
-        XCTAssertEqual(earned, 10)
-        XCTAssertEqual(s.rings, 10)
-        XCTAssertEqual(s.totalAdmitted, 10)
-        s.admissionFeeLevel = 2
-        XCTAssertGreaterThan(s.admit(visitors: 10), 10)
+    func testDifficultyStrictlyIncreases() {
+        var previous = 0.0
+        for level in 1...240 {
+            let difficulty = LevelSpec.make(level: level).difficulty
+            XCTAssertGreaterThan(difficulty, previous, "level \(level)")
+            previous = difficulty
+        }
     }
 
-    func testFlywheelDecay() {
-        var s = GameState()
-        let plain = s.decayedVelocity(6, dt: 1)
-        s.flywheelLevel = 5
-        let heavy = s.decayedVelocity(6, dt: 1)
-        XCTAssertGreaterThan(heavy, plain)
-        XCTAssertEqual(s.decayedVelocity(0.0001, dt: 1), 0)
+    func testEnemyStrengthGrowsWithLevel() {
+        let early = LevelSpec.make(level: 1)
+        let mid = LevelSpec.make(level: 50)
+        let late = LevelSpec.make(level: 200)
+        XCTAssertLessThan(early.enemyBaseHP, mid.enemyBaseHP)
+        XCTAssertLessThan(mid.enemyBaseHP, late.enemyBaseHP)
+        XCTAssertLessThan(early.enemyCount, late.enemyCount)
+        XCTAssertLessThan(early.reward, late.reward)
     }
 
-    func testFlingThresholdAndBonus() {
-        var s = GameState()
-        XCTAssertGreaterThan(s.flingThreshold, 5)
-        XCTAssertGreaterThan(s.flingBonus(combo: 10), s.flingBonus(combo: 1))
-        XCTAssertEqual(GameState.onlookerBonusPercent(combo: 5), 20)
-        XCTAssertEqual(GameState.onlookerBonusPercent(combo: 10_000), 100)
+    func testThemesRotate() {
+        XCTAssertEqual(LevelSpec.make(level: 1).themeIndex, 0)
+        XCTAssertEqual(LevelSpec.make(level: 11).themeIndex, 1)
+        XCTAssertEqual(LevelSpec.make(level: 81).themeIndex, 0)
     }
 
-    func testAutomaticDriveBuyTurnsOn() {
-        var s = GameState()
-        s.rings = 1_000
-        XCTAssertTrue(s.buy(.automaticDrive))
-        XCTAssertTrue(s.automaticDriveOn)
-        XCTAssertGreaterThan(s.automaticSpeed, 0)
+    func testLevelGenerationDeterministic() {
+        XCTAssertEqual(LevelSpec.make(level: 37), LevelSpec.make(level: 37))
     }
 
-    func testOfflineProgressRequiresAutomaticDrive() {
-        var s = GameState()
-        XCTAssertEqual(s.offlineProgress(secondsAway: 3600).visitors, 0)
-        s.automaticDriveLevel = 3
-        s.automaticDriveOn = true
-        let off = s.offlineProgress(secondsAway: 3600)
-        XCTAssertGreaterThan(off.visitors, 0)
-        XCTAssertGreaterThan(off.rings, 0)
-        // Capped at 8 hours.
-        let capped = s.offlineProgress(secondsAway: 100 * 3600)
-        XCTAssertEqual(capped.visitors, s.offlineProgress(secondsAway: 8 * 3600).visitors, accuracy: 0.001)
+    // MARK: Upgrades & economy
+
+    func testUpgradeCostsScale() {
+        var u = Upgrades()
+        let first = u.cost(of: .power)
+        u.increment(.power)
+        XCTAssertGreaterThan(u.cost(of: .power), first)
+        for kind in UpgradeKind.allCases {
+            XCTAssertGreaterThan(Upgrades().cost(of: kind), 0)
+        }
     }
 
-    func testStagesAndPercent() {
-        XCTAssertEqual(Stage.forAdmitted(10), .cornerShop)
-        XCTAssertEqual(Stage.forAdmitted(600), .store)
-        XCTAssertEqual(Stage.forAdmitted(20_000), .mall)
-        XCTAssertEqual(Stage.forAdmitted(300_000), .tower)
-        var s = GameState()
-        s.totalAdmitted = GameState.humanity / 2
-        XCTAssertEqual(s.admittedPercent, 50, accuracy: 0.001)
-        s.totalAdmitted = GameState.humanity * 2
-        XCTAssertEqual(s.admittedPercent, 100)
-        XCTAssertTrue(s.branchComplete)
+    func testUpgradeEffects() {
+        let base = PlayerStats.make(upgrades: Upgrades(), growth: 1)
+        var u = Upgrades()
+        u.power = 5; u.rate = 5; u.start = 3; u.base = 4; u.champion = 4
+        let boosted = PlayerStats.make(upgrades: u, growth: 1)
+        XCTAssertGreaterThan(boosted.power, base.power)
+        XCTAssertGreaterThan(boosted.fireRate, base.fireRate)
+        XCTAssertGreaterThan(boosted.shotCount, base.shotCount)
+        XCTAssertGreaterThan(boosted.baseHP, base.baseHP)
+        XCTAssertLessThan(boosted.championPeriod, base.championPeriod)
+        XCTAssertGreaterThan(boosted.championHP, base.championHP)
+        XCTAssertGreaterThan(boosted.championKillRate, base.championKillRate)
     }
 
-    func testFormatting() {
-        XCTAssertEqual(Format.number(999), "999")
-        XCTAssertEqual(Format.number(1_500), "1.50K")
-        XCTAssertEqual(Format.number(2_500_000), "2.50M")
-        XCTAssertEqual(Format.number(8_200_000_000), "8.20B")
-        XCTAssertTrue(Format.percent(0.00000037).contains("%"))
+    func testEconomyKeepsUpgradesAffordable() {
+        let result = EconomySim.run(levels: 200)
+        // A steady stream of purchases, never a dead economy.
+        XCTAssertGreaterThan(result.purchases, 120)
+        XCTAssertGreaterThan(result.upgrades.totalLevels, 120)
+        // Every track gets bought by the greedy buyer.
+        for kind in UpgradeKind.allCases {
+            XCTAssertGreaterThan(result.upgrades.level(of: kind), 10, "\(kind)")
+        }
     }
+
+    func testFirstRewardBuysAnUpgrade() {
+        let reward = LevelSpec.make(level: 1).reward
+        let cheapest = UpgradeKind.allCases.map { Upgrades().cost(of: $0) }.min() ?? 0
+        XCTAssertGreaterThanOrEqual(reward, cheapest)
+    }
+
+    // MARK: Simulation / balance
+
+    func testAutoplayWinsEarlyLevelsWithoutUpgrades() {
+        let result = GameEngine.simulate(level: 1, upgrades: Upgrades())
+        XCTAssertEqual(result.status, .won)
+        XCTAssertLessThan(result.seconds, 90)
+    }
+
+    func testAutoplayWinsSampledLevelsWithEarnedUpgrades() {
+        for level in [10, 30, 50, 100, 150, 200] {
+            let earned = EconomySim.run(levels: level - 1).upgrades
+            let result = GameEngine.simulate(level: level, upgrades: earned)
+            XCTAssertEqual(result.status, .won,
+                           "level \(level) should be winnable, took \(result.seconds)s")
+            XCTAssertLessThan(result.seconds, 120, "level \(level) too slow")
+        }
+    }
+
+    func testNoUpgradesEventuallyLoses() {
+        // Upgrades must matter: a fresh player cannot coast deep into the game.
+        let result = GameEngine.simulate(level: 50, upgrades: Upgrades())
+        XCTAssertEqual(result.status, .lost)
+    }
+
+    func testSimulationDeterministic() {
+        let a = GameEngine.simulate(level: 12, upgrades: EconomySim.run(levels: 11).upgrades)
+        let b = GameEngine.simulate(level: 12, upgrades: EconomySim.run(levels: 11).upgrades)
+        XCTAssertEqual(a.status, b.status)
+        XCTAssertEqual(a.seconds, b.seconds, accuracy: 0.001)
+    }
+
+    // MARK: Combat & bases
+
+    func testCannonClampedToArena() {
+        var engine = GameEngine(level: 1, upgrades: Upgrades())
+        engine.setCannon(x: -5)
+        XCTAssertEqual(engine.cannonX, 0.08, accuracy: 0.0001)
+        engine.setCannon(x: 5)
+        XCTAssertEqual(engine.cannonX, 0.92, accuracy: 0.0001)
+    }
+
+    func testMobGrowsThroughGates() {
+        var engine = GameEngine(level: 1, upgrades: Upgrades())
+        engine.setCannon(x: 0.25)
+        engine.start()
+        var peak = 0.0
+        for _ in 0..<(30 * 20) {
+            engine.tick(dt: 1.0 / 30.0)
+            peak = max(peak, engine.blueMobTotal)
+            if engine.status != .playing { break }
+        }
+        XCTAssertGreaterThan(peak, 20, "mob should multiply well past the starting burst")
+    }
+
+    func testChampionSpawnsAndFights() {
+        var u = Upgrades()
+        u.champion = 10
+        var engine = GameEngine(level: 1, upgrades: u)
+        engine.setCannon(x: 0.25)
+        engine.start()
+        var sawChampion = false
+        for _ in 0..<(30 * 30) {
+            engine.tick(dt: 1.0 / 30.0)
+            if engine.squads.contains(where: { $0.isChampion && $0.side == .blue }) {
+                sawChampion = true
+                break
+            }
+            if engine.status != .playing { break }
+        }
+        XCTAssertTrue(sawChampion)
+    }
+
+    func testEntityCapAndMerging() {
+        var engine = GameEngine(level: 200, upgrades: EconomySim.run(levels: 199).upgrades)
+        engine.setCannon(x: 0.25)
+        engine.start()
+        var peakEntities = 0
+        for _ in 0..<(30 * 60) {
+            engine.tick(dt: 1.0 / 30.0)
+            peakEntities = max(peakEntities, engine.squads.count)
+            if engine.status != .playing { break }
+        }
+        XCTAssertLessThanOrEqual(peakEntities, GameEngine.maxEntities + 12)
+    }
+
+    func testDrawnCountCapped() {
+        let huge = Squad(id: 1, side: .blue, x: 0.5, y: 0.5, count: 5_000_000,
+                         hp: 5_000_000, power: 1, speed: 0.1, isChampion: false,
+                         gateMask: 0, wobble: 0)
+        XCTAssertEqual(GameEngine.drawnCount(for: huge), GameEngine.maxDrawnPerSquad)
+        let small = Squad(id: 2, side: .blue, x: 0.5, y: 0.5, count: 3,
+                          hp: 3, power: 1, speed: 0.1, isChampion: false,
+                          gateMask: 0, wobble: 0)
+        XCTAssertEqual(GameEngine.drawnCount(for: small), 3)
+    }
+
+    func testWinWhenEnemyBaseDestroyed() {
+        var u = Upgrades()
+        u.power = 30; u.start = 20; u.rate = 20
+        let result = GameEngine.simulate(level: 1, upgrades: u)
+        XCTAssertEqual(result.status, .won)
+        XCTAssertLessThan(result.seconds, 30)
+    }
+
+    func testReadyEngineDoesNotTick() {
+        var engine = GameEngine(level: 1, upgrades: Upgrades())
+        engine.tick(dt: 1)
+        XCTAssertEqual(engine.status, .ready)
+        XCTAssertEqual(engine.time, 0, accuracy: 0.0001)
+        XCTAssertTrue(engine.squads.isEmpty)
+    }
+
+    // MARK: Save round-trip
 
     func testSaveRoundTrip() {
-        var s = GameState()
-        s.rings = 1234
-        s.promotionLevel = 4
-        s.spinEnergy = 7
-        s.ownedPerks = ["wreath"]
-        s.languageArabic = true
-        let defaults = UserDefaults(suiteName: "dawwar.tests")!
-        defaults.removePersistentDomain(forName: "dawwar.tests")
-        SaveStore.save(s, defaults: defaults)
-        let loaded = SaveStore.load(defaults: defaults)
-        XCTAssertEqual(loaded, s)
+        var save = SaveData()
+        save.level = 42
+        save.coins = 12345
+        save.upgrades.power = 7
+        save.upgrades.champion = 3
+        save.language = "en"
+        save.soundOn = false
+        save.wins = 41
+        let restored = SaveData.decoded(from: save.encoded())
+        XCTAssertEqual(restored, save)
     }
 
-    func testResetKeepsSettings() {
-        var s = GameState()
-        s.rings = 500
-        s.languageArabic = true
-        s.darkTheme = true
-        s.resetProgress()
-        XCTAssertEqual(s.rings, 0)
-        XCTAssertTrue(s.languageArabic)
+    func testCorruptSaveFallsBackToDefaults() {
+        let restored = SaveData.decoded(from: Data("not json".utf8))
+        XCTAssertEqual(restored.level, 1)
+        XCTAssertEqual(restored.language, "ar")
+        XCTAssertEqual(SaveData.decoded(from: nil).level, 1)
     }
 
-    func testGuestRoutes() {
-        var s = GameState()
-        XCTAssertFalse(s.routeUnlocked(1))
-        s.promotionLevel = 4
-        XCTAssertTrue(s.routeUnlocked(1))
-        s.rings = 100_000
-        XCTAssertTrue(s.buyRoute(1))
-        XCTAssertEqual(s.busLevel, 1)
-        XCTAssertGreaterThan(s.routeArrivalPerMinute, s.arrivalPerMinute)
-        s.busLevel = 3
-        XCTAssertTrue(s.routeUnlocked(2))
-    }
-
-    func testReopenAndSpinEnergy() {
-        var s = GameState()
-        XCTAssertFalse(s.canReopen)
-        s.totalAdmitted = 100_000
-        s.rings = 999
-        s.promotionLevel = 6
-        let pending = s.pendingSpinEnergy
-        XCTAssertGreaterThan(pending, 0)
-        let gained = s.reopen()
-        XCTAssertEqual(gained, pending)
-        XCTAssertEqual(s.spinEnergy, pending)
-        XCTAssertEqual(s.totalAdmitted, 0)
-        XCTAssertEqual(s.promotionLevel, 0)
-        XCTAssertEqual(s.rebirths, 1)
-    }
-
-    func testPerksAndContracts() {
-        var s = GameState()
-        s.spinEnergy = 10
-        let wreath = PerkCatalog.all.first { $0.id == "wreath" }!
-        XCTAssertTrue(s.buyPerk(wreath))
-        XCTAssertFalse(s.buyPerk(wreath))
-        XCTAssertTrue(s.hasPerk("wreath"))
-        s.franchisePoints = 1
-        let contract = ContractCatalog.all.first { $0.id == "handsOff" }!
-        XCTAssertTrue(s.signContract(contract))
-        XCTAssertTrue(s.contractActive("handsOff"))
-        XCTAssertGreaterThan(s.arrivalMultiplier, 1)
-        s.toggleContract("handsOff")
-        XCTAssertFalse(s.contractActive("handsOff"))
-    }
-
-    func testBranchCompletionAndSiteChoice() {
-        var s = GameState()
-        s.totalAdmitted = GameState.humanity
-        XCTAssertTrue(s.branchComplete)
-        _ = s.reopen(chooseSite: .luxury)
-        XCTAssertEqual(s.branch, 2)
-        XCTAssertEqual(s.site, .luxury)
-        XCTAssertEqual(s.franchisePoints, 1)
-        XCTAssertEqual(s.feeMultiplier, 1.8, accuracy: 0.001)
-    }
-
-    func testOrbitalGate() {
-        var s = GameState()
-        XCTAssertEqual(s.orbitalStage, 0)
-        XCTAssertFalse(s.addOrbitalCharge(0.4))
-        XCTAssertTrue(s.addOrbitalCharge(0.7))
-        XCTAssertEqual(s.orbitalShips, 1)
-        for _ in 0..<30 { _ = s.addOrbitalCharge(1) }
-        XCTAssertGreaterThan(s.orbitalStars, 0)
-        XCTAssertGreaterThanOrEqual(s.orbitalStage, 1)
-    }
-
-    func testAchievements() {
-        var s = GameState()
-        XCTAssertFalse(s.achievements.first { $0.id == "open" }!.unlocked)
-        s.totalAdmitted = 5
-        XCTAssertTrue(s.achievements.first { $0.id == "open" }!.unlocked)
-        XCTAssertEqual(s.achievements.count, 20)
-    }
-
-    func testEconomySimulation() {
-        // Simulate a first run: admit, buy in order, never go negative.
-        var s = GameState()
-        var minutes = 0
-        while s.totalAdmitted < 5_000, minutes < 600 {
-            minutes += 1
-            let visitors = s.arrivalRate * 60
-            s.admit(visitors: visitors)
-            for upgrade in Upgrade.allCases where s.canAfford(upgrade) {
-                _ = s.buy(upgrade)
-            }
-            for route in 1...3 where s.routeUnlocked(route) {
-                _ = s.buyRoute(route)
-            }
-            XCTAssertGreaterThanOrEqual(s.rings, 0)
-        }
-        XCTAssertGreaterThanOrEqual(s.totalAdmitted, 5_000)
+    func testFormatNumber() {
+        XCTAssertEqual(formatNumber(950), "950")
+        XCTAssertEqual(formatNumber(12_500), "12.5K")
+        XCTAssertEqual(formatNumber(3_400_000), "3.4M")
+        XCTAssertEqual(formatNumber(2_000_000_000), "2.0B")
     }
 }
