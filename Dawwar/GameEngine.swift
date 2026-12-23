@@ -281,7 +281,21 @@ enum LevelGenerator {
         var occupied = voidSet
         var blocks: [BlockSpec] = []
         var colorCount = Array(repeating: 0, count: p.colorCount)
-        let shapePool = n < 20 ? Array(GameConstants.shapes.prefix(8)) : GameConstants.shapes
+        // Shape-size ramp: the opening levels use only dominoes, then
+        // 3-cell shapes, then 4-cell shapes, and the full pool from level
+        // 31. Without this the generator picked big shapes on the empty
+        // early boards and smaller ones as boards filled, so the first
+        // levels were measurably harder than the ones after them.
+        let shapePool: [[Cell]]
+        if n < 6 {
+            shapePool = Array(GameConstants.shapes.prefix(2))
+        } else if n < 16 {
+            shapePool = Array(GameConstants.shapes.prefix(6))
+        } else if n < 31 {
+            shapePool = Array(GameConstants.shapes.prefix(8))
+        } else {
+            shapePool = GameConstants.shapes
+        }
         let sizeWeight = 0.4 + 1.6 * Double(n - 1) / Double(GameConstants.totalLevels - 1)
 
         for (idx, kind) in plan.enumerated() {
