@@ -101,14 +101,17 @@ enum GameConstants {
 
     static func params(for n: Int) -> LevelParams {
         let t = Double(n - 1) / Double(totalLevels - 1)
-        let w = 5 + (n > 30 ? 1 : 0) + (n > 80 ? 1 : 0)
-        let h = 6 + (n > 20 ? 1 : 0) + (n > 60 ? 1 : 0) + (n > 120 ? 1 : 0)
+        // Board keeps growing all game (5x6 -> 8x11) so later buckets
+        // never plateau on a saturated board.
+        let w = 5 + (n > 35 ? 1 : 0) + (n > 85 ? 1 : 0) + (n > 145 ? 1 : 0)
+        let h = 6 + (n > 20 ? 1 : 0) + (n > 60 ? 1 : 0) + (n > 110 ? 1 : 0)
+            + (n > 175 ? 1 : 0) + (n > 225 ? 1 : 0)
         let label: LevelLabel = (n % 10 == 0) ? .superHard : ((n % 10 == 5) ? .hard : .normal)
-        var blocks = 4 + Int((t * 9).rounded())
+        var blocks = 4 + Int((t * 12).rounded())
         if label == .hard { blocks += 1 }
         if label == .superHard { blocks += 2 }
-        let colors = min(7, 3 + n / 35)
-        var sec = 14.0 - 7.0 * t
+        let colors = min(7, 3 + n / 25)
+        var sec = 18.0 - 12.0 * t
         if label == .hard { sec *= 0.88 }
         if label == .superHard { sec *= 0.78 }
         return LevelParams(
@@ -182,17 +185,54 @@ enum LevelGenerator {
         cacheLock.unlock()
         let p = GameConstants.params(for: n)
         var result = fallbackLevel(n: n, p: p)
+        // Difficulty floor: keep the hardest verified attempt until one
+        // clears the expected difficulty for this level (minus a small
+        // margin), up to 6 attempts. This truncates the low tail of the
+        // RNG so every 10-level stretch is measurably harder than the
+        // one before, instead of dipping when shapes come out small.
+        let floorScore = expectedDifficulty(n: n, p: p) - 8
+        var best: LevelSpec? = nil
+        var bestScore = -Double.infinity
         for attempt in 0..<140 {
             if let level = attemptGenerate(n: n, p: p, attempt: attempt),
                Certificate.verify(level) {
-                result = level
-                break
+                let score = difficulty(level)
+                if score > bestScore {
+                    bestScore = score
+                    best = level
+                }
+                if score >= floorScore || attempt >= 5 {
+                    result = best ?? level
+                    break
+                }
             }
         }
         cacheLock.lock()
         cache[n] = result
         cacheLock.unlock()
         return result
+    }
+
+    // Expected difficulty from the level parameters alone (mirrors the
+    // difficulty() weights). Used only as the generation floor above.
+    private static func expectedDifficulty(n: Int, p: LevelParams) -> Double {
+        let t = Double(n - 1) / Double(GameConstants.totalLevels - 1)
+        let avgShape: Double
+        if n < 6 { avgShape = 2.0 }
+        else if n < 16 { avgShape = 2.7 }
+        else if n < 31 { avgShape = 3.4 }
+        else { avgShape = 3.7 + 1.1 * t }
+        let cells = min(Double(p.blockCount) * avgShape,
+                        Double(p.width * p.height) * 0.78 + 8)
+        var obs = 0.0
+        if p.hasIce { obs += Double(min(1 + n / 25, max(0, p.colorCount - 2))) }
+        if p.hasPanel { obs += 0.5 }
+        if p.hasGenerator { obs += 0.67 }
+        if p.hasDynamite { obs += 0.5 }
+        if p.hasLock { obs += 0.33 }
+        if p.hasOneWay { obs += Double(2 + n / 20) }
+        return Double(p.blockCount) * 10 + cells * 1.5 + obs * 6
+            + (14 - p.secondsPerBlock) * 4 + Double(p.width * p.height) * 0.3
     }
 
     private static func attemptGenerate(n: Int, p: LevelParams, attempt: Int) -> LevelSpec? {
@@ -293,10 +333,14 @@ enum LevelGenerator {
             shapePool = Array(GameConstants.shapes.prefix(6))
         } else if n < 31 {
             shapePool = Array(GameConstants.shapes.prefix(8))
-        } else {
+        } else if n < 120 {
             shapePool = GameConstants.shapes
+        } else if n < 180 {
+            shapePool = GameConstants.shapes.filter { $0.count >= 3 }
+        } else {
+            shapePool = GameConstants.shapes.filter { $0.count >= 4 }
         }
-        let sizeWeight = 0.4 + 1.6 * Double(n - 1) / Double(GameConstants.totalLevels - 1)
+        let sizeWeight = 0.5 + 2.6 * Double(n - 1) / Double(GameConstants.totalLevels - 1)
 
         for (idx, kind) in plan.enumerated() {
             var blockedBase = occupied
@@ -305,7 +349,11 @@ enum LevelGenerator {
 
             struct Cand { var score: Double; var shape: [Cell]; var color: Int; var x: Int; var y: Int }
             var cands: [Cand] = []
-            for shape in shapePool {
+            // Panel/generator blocks must fit their machines, so they
+            // keep the full pool even when normal blocks grow.
+            let pool = (kind == .panel || kind == .generator)
+                ? GameConstants.shapes : shapePool
+            for shape in pool {
                 let sw = (shape.map { $0.x }.max() ?? 0) + 1
                 let sh = (shape.map { $0.y }.max() ?? 0) + 1
                 if kind == .panel, let pn = panel, (sw > pn.w || sh > pn.h) { continue }
@@ -368,7 +416,7 @@ enum LevelGenerator {
             }
             var cands = (0..<p.colorCount).filter { (firstExit[$0] ?? 0) >= 3 }
             rng.shuffle(&cands)
-            let nIce = min(cands.count, 1 + n / 60)
+            let nIce = min(cands.count, 1 + n / 25)
             for color in cands.prefix(nIce) {
                 if let di = doors.firstIndex(where: { $0.color == color }) {
                     doors[di].ice = max(1, min((firstExit[color] ?? 1) - 1, 2 + rng.int(below: 5)))
@@ -400,13 +448,23 @@ enum LevelGenerator {
             } }
             rng.shuffle(&empties)
             let dirs = [Cell(x:1,y:0), Cell(x:-1,y:0), Cell(x:0,y:1), Cell(x:0,y:-1)]
+            // One-way tiles scale with the level (3 at introduction, 14
+            // by level 240). Each tile is kept only if the certificate
+            // still verifies, so the count grows without ever making a
+            // level unsolvable.
+            let target = 2 + n / 20
             var ow: [String: String] = [:]
-            for c in empties.prefix(2) {
+            for c in empties.prefix(target * 4) {
+                if ow.count >= target { break }
                 let d = dirs[rng.int(below: 4)]
-                ow["\(c.x),\(c.y)"] = "\(d.x),\(d.y)"
+                let key = "\(c.x),\(c.y)"
+                ow[key] = "\(d.x),\(d.y)"
+                shell.oneWays = ow
+                if !Certificate.verify(shell) {
+                    ow.removeValue(forKey: key)
+                    shell.oneWays = ow
+                }
             }
-            shell.oneWays = ow
-            if !Certificate.verify(shell) { shell.oneWays = [:] }
         }
         return shell
     }
