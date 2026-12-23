@@ -170,15 +170,29 @@ struct SplitMix64 {
 
 enum LevelGenerator {
 
+    private static var cache: [Int: LevelSpec] = [:]
+    private static let cacheLock = NSLock()
+
     static func generate(_ n: Int) -> LevelSpec {
+        cacheLock.lock()
+        if let cached = cache[n] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
         let p = GameConstants.params(for: n)
+        var result = fallbackLevel(n: n, p: p)
         for attempt in 0..<140 {
             if let level = attemptGenerate(n: n, p: p, attempt: attempt),
                Certificate.verify(level) {
-                return level
+                result = level
+                break
             }
         }
-        return fallbackLevel(n: n, p: p)
+        cacheLock.lock()
+        cache[n] = result
+        cacheLock.unlock()
+        return result
     }
 
     private static func attemptGenerate(n: Int, p: LevelParams, attempt: Int) -> LevelSpec? {
