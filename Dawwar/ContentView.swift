@@ -167,33 +167,14 @@ struct HomeView: View {
                 .foregroundColor(.white.opacity(0.8))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 30)
-            Button(action: onPlay) {
-                HStack(spacing: 10) {
-                    Image(systemName: "play.fill").font(.system(size: 24, weight: .black))
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(store.L("العب على طول", "Play now"))
-                            .font(.system(size: 26, weight: .black, design: .rounded))
-                        Text(store.L("مرحلة \(store.lastLevel)", "Level \(store.lastLevel)"))
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
-                            .opacity(0.85)
-                    }
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(RoundedRectangle(cornerRadius: 22)
-                    .fill(LinearGradient(colors: [Color(red: 0.35, green: 0.90, blue: 0.35),
-                                                  Color(red: 0.08, green: 0.68, blue: 0.22)],
-                                         startPoint: .top, endPoint: .bottom)))
-                .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.35), lineWidth: 2))
-                .shadow(color: .black.opacity(0.4), radius: 8, y: 5)
-            }
-            .buttonStyle(.plain)
+            PlayNowButton(title: store.L("العب على طول", "Play now"),
+                          subtitle: store.L("مرحلة \(store.lastLevel)", "Level \(store.lastLevel)"),
+                          action: onPlay)
             .padding(.horizontal, 34)
             HStack(spacing: 12) {
-                menuButton(icon: "square.grid.3x3.fill", title: store.L("المراحل", "Levels"), action: onLevels)
-                menuButton(icon: "questionmark.circle.fill", title: store.L("كيف تلعب", "How to play"), action: onHowTo)
-                menuButton(icon: "gearshape.fill", title: store.L("الإعدادات", "Settings"), action: onSettings)
+                HomeMenuButton(icon: "square.grid.3x3.fill", title: store.L("المراحل", "Levels"), action: onLevels)
+                HomeMenuButton(icon: "questionmark.circle.fill", title: store.L("كيف تلعب", "How to play"), action: onHowTo)
+                HomeMenuButton(icon: "gearshape.fill", title: store.L("الإعدادات", "Settings"), action: onSettings)
             }
             .padding(.horizontal, 34)
             Text(store.L("بدون إعلانات • بدون شراء • تلميح مجاني • كل مرحلة أصعب",
@@ -206,7 +187,45 @@ struct HomeView: View {
         .padding(.vertical, 12)
     }
 
-    private func menuButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
+}
+
+struct PlayNowButton: View {
+    var title: String
+    var subtitle: String
+    var action: () -> Void
+
+    var body: some View {
+        let gradient = LinearGradient(colors: [Color(red: 0.35, green: 0.90, blue: 0.35),
+                                               Color(red: 0.08, green: 0.68, blue: 0.22)],
+                                      startPoint: .top, endPoint: .bottom)
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "play.fill").font(.system(size: 24, weight: .black))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title)
+                        .font(.system(size: 26, weight: .black, design: .rounded))
+                    Text(subtitle)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .opacity(0.85)
+                }
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .background(RoundedRectangle(cornerRadius: 22).fill(gradient))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.35), lineWidth: 2))
+            .shadow(color: .black.opacity(0.4), radius: 8, y: 5)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct HomeMenuButton: View {
+    var icon: String
+    var title: String
+    var action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 22, weight: .bold))
@@ -260,7 +279,12 @@ struct LevelSelectView: View {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
                     ForEach(1...GameConstants.totalLevels, id: \.self) { n in
-                        levelCell(n)
+                        LevelCellView(number: n,
+                                      unlocked: n <= store.unlockedLevel,
+                                      stars: store.stars[n] ?? 0,
+                                      label: GameConstants.params(for: n).label) {
+                            if n <= store.unlockedLevel { onPick(n) }
+                        }
                     }
                 }
                 .padding(.vertical, 6)
@@ -270,35 +294,52 @@ struct LevelSelectView: View {
         .padding(.top, 10)
     }
 
-    private func levelCell(_ n: Int) -> some View {
-        let unlocked = n <= store.unlockedLevel
-        let label = GameConstants.params(for: n).label
-        return Button {
-            if unlocked { onPick(n) }
-        } label: {
+}
+
+struct LevelCellView: View {
+    var number: Int
+    var unlocked: Bool
+    var stars: Int
+    var label: LevelLabel
+    var action: () -> Void
+
+    private var borderColor: Color {
+        if label == .superHard { return Color.red }
+        if label == .hard { return Color.orange }
+        return Color.white.opacity(0.14)
+    }
+
+    private var borderWidth: CGFloat {
+        label == .normal ? 1 : 2.5
+    }
+
+    private var fillColor: Color {
+        unlocked ? Color.white.opacity(0.16) : Color.black.opacity(0.30)
+    }
+
+    var body: some View {
+        Button(action: action) {
             VStack(spacing: 3) {
                 if unlocked {
-                    Text("\(n)").font(.system(size: 19, weight: .black, design: .rounded))
+                    Text("\(number)").font(.system(size: 19, weight: .black, design: .rounded))
                     HStack(spacing: 1) {
                         ForEach(0..<3, id: \.self) { i in
-                            Image(systemName: i < (store.stars[n] ?? 0) ? "star.fill" : "star")
+                            Image(systemName: i < stars ? "star.fill" : "star")
                                 .font(.system(size: 9))
-                                .foregroundColor(i < (store.stars[n] ?? 0) ? .yellow : .white.opacity(0.35))
+                                .foregroundColor(i < stars ? .yellow : .white.opacity(0.35))
                         }
                     }
                 } else {
                     Image(systemName: "lock.fill").font(.system(size: 17, weight: .bold))
-                    Text("\(n)").font(.system(size: 12, weight: .bold, design: .rounded)).opacity(0.7)
+                    Text("\(number)").font(.system(size: 12, weight: .bold, design: .rounded)).opacity(0.7)
                 }
             }
             .foregroundColor(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 15)
-                .fill(unlocked ? Color.white.opacity(0.16) : Color.black.opacity(0.30)))
+            .background(RoundedRectangle(cornerRadius: 15).fill(fillColor))
             .overlay(RoundedRectangle(cornerRadius: 15)
-                .stroke(label == .superHard ? Color.red : (label == .hard ? Color.orange : Color.white.opacity(0.14)),
-                        lineWidth: label == .normal ? 1 : 2.5))
+                .stroke(borderColor, lineWidth: borderWidth))
         }
         .buttonStyle(.plain)
     }
@@ -400,31 +441,31 @@ struct HowToView: View {
             }
             ScrollView {
                 VStack(spacing: 10) {
-                    row(icon: "hand.draw.fill", color: .orange,
+                    HowToRowView(store: store, icon: "hand.draw.fill", color: .orange,
                         ar: "اسحب المكعب بأصبعك. يطلع بس من باب نفس لونه على طرف اللوحة، وطلّع الكل قبل ما يخلص الوقت.",
                         en: "Drag a block with your finger. It only exits through a door of its own color. Clear them all before time runs out.")
-                    row(icon: "lightbulb.fill", color: .yellow,
+                    HowToRowView(store: store, icon: "lightbulb.fill", color: .yellow,
                         ar: "زر التلميح مجاني وغير محدود: يعلّم لك على المكعب الصح واتجاه حركته. وإذا صارت اللوحة مستحيلة يقول لك تراجع أو أعد.",
                         en: "The hint button is free and unlimited: it marks the right block and direction. If the board becomes impossible it tells you to undo or restart.")
-                    row(icon: "snowflake", color: .cyan,
+                    HowToRowView(store: store, icon: "snowflake", color: .cyan,
                         ar: "أبواب الثلج: الرقم عليها يعني كم مكعب لازم يطلع قبل ما تذوب وتفتح.",
                         en: "Ice doors: the number is how many blocks must exit before the ice melts open.")
-                    row(icon: "moon.fill", color: .purple,
+                    HowToRowView(store: store, icon: "moon.fill", color: .purple,
                         ar: "المنطقة المغطاة البنفسجية: تفتح بعد عدد معين من المكعبات وتطلع مكعبات مخفية.",
                         en: "The purple covered area opens after a set number of exits, revealing hidden blocks.")
-                    row(icon: "shippingbox.fill", color: .blue,
+                    HowToRowView(store: store, icon: "shippingbox.fill", color: .blue,
                         ar: "آلة المكعبات على الطرف: تنزّل مكعبات جديدة كل ما فضي مكانها. الرقم عليها هو الباقي.",
                         en: "The machine on the edge drops new blocks whenever its spot is free. Its number is what remains.")
-                    row(icon: "flame.fill", color: .red,
+                    HowToRowView(store: store, icon: "flame.fill", color: .red,
                         ar: "الديناميت: طلّعه قبل ما يوصل عدّاده صفر، وإلا ينفجر وتخسر المرحلة.",
                         en: "Dynamite: get it out before its counter reaches zero or it blows and you lose.")
-                    row(icon: "key.fill", color: .yellow,
+                    HowToRowView(store: store, icon: "key.fill", color: .yellow,
                         ar: "المكعب المقفل بالسلسلة ما يتحرك إلا إذا طلّعت مكعب المفتاح أول.",
                         en: "A chained block cannot move until you exit the key block first.")
-                    row(icon: "arrow.right.circle.fill", color: .green,
+                    HowToRowView(store: store, icon: "arrow.right.circle.fill", color: .green,
                         ar: "بلاطة السهم: تقدر تدخلها بس باتجاه السهم.",
                         en: "Arrow tiles can only be entered in the arrow's direction.")
-                    row(icon: "sparkles", color: .pink,
+                    HowToRowView(store: store, icon: "sparkles", color: .pink,
                         ar: "المساعدات مجانية وتتجدد كل مرحلة: تجميد يوقف الوقت، صاروخ يشيل مكعب، وصحن طائر يشيل كل مكعبات لون واحد.",
                         en: "Boosters are free and refill every level: freeze stops time, rocket removes one block, UFO removes a whole color.")
                 }
@@ -435,7 +476,16 @@ struct HowToView: View {
         .padding(.top, 10)
     }
 
-    private func row(icon: String, color: Color, ar: String, en: String) -> some View {
+}
+
+struct HowToRowView: View {
+    @ObservedObject var store: AppStore
+    var icon: String
+    var color: Color
+    var ar: String
+    var en: String
+
+    var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .bold))
@@ -569,7 +619,8 @@ struct GameView: View {
 
     // MARK: Top / bottom bars
 
-    private var topBar: some View {
+    private var topBar: AnyView {
+        AnyView(
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
                 CoinPill(coins: store.coins)
@@ -617,13 +668,15 @@ struct GameView: View {
             }
         }
         .environment(\.layoutDirection, .leftToRight)
+        )
     }
 
     private var timeString: String {
         String(format: "%02d:%02d", timeLeft / 60, timeLeft % 60)
     }
 
-    private var boosterBar: some View {
+    private var boosterBar: AnyView {
+        AnyView(
         HStack(spacing: 12) {
             Button { requestHint() } label: {
                 VStack(spacing: 1) {
@@ -657,9 +710,11 @@ struct GameView: View {
             }
         }
         .environment(\.layoutDirection, .leftToRight)
+        )
     }
 
-    private func boosterButton(emoji: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+    private func boosterButton(emoji: String, count: Int, active: Bool, action: @escaping () -> Void) -> AnyView {
+        AnyView(
         Button(action: action) {
             ZStack(alignment: .bottomTrailing) {
                 Text(emoji).font(.system(size: 34))
@@ -680,9 +735,11 @@ struct GameView: View {
             }
         }
         .buttonStyle(.plain)
+        )
     }
 
-    private func bannerView(_ text: String) -> some View {
+    private func bannerView(_ text: String) -> AnyView {
+        AnyView(
         HStack(spacing: 10) {
             Text(text)
                 .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -708,6 +765,7 @@ struct GameView: View {
         .padding(.horizontal, 13).padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 15).fill(Color.black.opacity(0.45)))
         .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.yellow.opacity(0.5), lineWidth: 1.2))
+        )
     }
 
     // MARK: Tutorial
@@ -741,7 +799,8 @@ struct GameView: View {
         }
     }
 
-    private func tutorialCard(_ text: String) -> some View {
+    private func tutorialCard(_ text: String) -> AnyView {
+        AnyView(
         VStack {
             Spacer()
             VStack(spacing: 12) {
@@ -768,12 +827,13 @@ struct GameView: View {
             .padding(.horizontal, 26)
             Spacer().frame(height: 110)
         }
+        )
     }
 
     // MARK: Overlays
 
-    private func overlayCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        ZStack {
+    private func overlayCard<Content: View>(@ViewBuilder content: () -> Content) -> AnyView {
+        AnyView(ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
             VStack(spacing: 16) { content() }
                 .padding(24)
@@ -785,10 +845,11 @@ struct GameView: View {
                 .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.25), lineWidth: 1.5))
                 .shadow(color: .black.opacity(0.55), radius: 16, y: 8)
                 .padding(.horizontal, 24)
-        }
+        })
     }
 
-    private func bigButton(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+    private func bigButton(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> AnyView {
+        AnyView(
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 19, weight: .black))
@@ -801,9 +862,11 @@ struct GameView: View {
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.3), lineWidth: 1.5))
         }
         .buttonStyle(.plain)
+        )
     }
 
-    private var pauseOverlay: some View {
+    private var pauseOverlay: AnyView {
+        AnyView(
         overlayCard {
             Text(store.L("إيقاف مؤقت", "Paused"))
                 .font(.system(size: 30, weight: .black, design: .rounded)).foregroundColor(.white)
@@ -822,9 +885,11 @@ struct GameView: View {
                 onHome()
             }
         }
+        )
     }
 
-    private var winOverlay: some View {
+    private var winOverlay: AnyView {
+        AnyView(
         overlayCard {
             Text(store.L("أحسنت يا بطل! 🎉", "Well done! 🎉"))
                 .font(.system(size: 30, weight: .black, design: .rounded)).foregroundColor(.white)
@@ -853,9 +918,11 @@ struct GameView: View {
                 bigButton(store.L("الرئيسية", "Home"), icon: "house.fill", color: Color.white.opacity(0.22)) { onHome() }
             }
         }
+        )
     }
 
-    private var loseOverlay: some View {
+    private var loseOverlay: AnyView {
+        AnyView(
         overlayCard {
             Text(loseByDynamite ? "💥" : "⏰").font(.system(size: 54))
             Text(loseByDynamite
@@ -875,9 +942,10 @@ struct GameView: View {
                 bigButton(store.L("الرئيسية", "Home"), icon: "house.fill", color: Color.white.opacity(0.22)) { onHome() }
             }
         }
+        )
     }
 
-    private func ufoConfirmCard(color: Int) -> some View {
+    private func ufoConfirmCard(color: Int) -> AnyView {
         let count = level.blocks.filter { $0.color == color && state.positions[$0.id] != nil }.count
         return overlayCard {
             Text("🛸").font(.system(size: 50))
@@ -1298,6 +1366,43 @@ struct GameView: View {
 }
 
 // MARK: - Board rendering
+//
+// Every layer/cell below is its own View struct with explicit typed
+// properties. This is deliberate: combining nine huge opaque layer
+// expressions inside BoardView.body made the Swift compiler unable to
+// type-check the expression in reasonable time (build run 57). Keeping
+// each piece in a separate struct bounds every type-checking problem.
+
+struct StudCellView: View {
+    var color: Int
+    var cell: CGFloat
+
+    var body: some View {
+        let pal: BlockPalette = palette(color)
+        let radius: CGFloat = cell * 0.20
+        let stud: CGFloat = cell * 0.44
+        let bodyGradient = LinearGradient(colors: [pal.light, pal.main, pal.dark],
+                                          startPoint: .top, endPoint: .bottom)
+        let studGradient = LinearGradient(colors: [pal.light, pal.main],
+                                          startPoint: .top, endPoint: .bottom)
+        let glossGradient = LinearGradient(colors: [Color.white.opacity(0.28), Color.clear],
+                                           startPoint: .top, endPoint: .center)
+        ZStack {
+            RoundedRectangle(cornerRadius: radius)
+                .fill(bodyGradient)
+                .overlay(RoundedRectangle(cornerRadius: radius)
+                    .stroke(pal.dark.opacity(0.85), lineWidth: 1.4))
+            Circle()
+                .fill(studGradient)
+                .frame(width: stud, height: stud)
+                .overlay(Circle().stroke(pal.dark.opacity(0.45), lineWidth: 1))
+                .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1.5)
+            RoundedRectangle(cornerRadius: radius)
+                .fill(glossGradient)
+        }
+        .frame(width: cell - 2.5, height: cell - 2.5)
+    }
+}
 
 struct BlockShapeView: View {
     var shape: [Cell]
@@ -1306,33 +1411,707 @@ struct BlockShapeView: View {
     var dimmed: Bool = false
 
     var body: some View {
-        let w = (shape.map { $0.x }.max() ?? 0) + 1
-        let h = (shape.map { $0.y }.max() ?? 0) + 1
+        let w: Int = (shape.map { $0.x }.max() ?? 0) + 1
+        let h: Int = (shape.map { $0.y }.max() ?? 0) + 1
         ZStack {
             ForEach(Array(shape.enumerated()), id: \.offset) { _, c in
-                ZStack {
-                    RoundedRectangle(cornerRadius: cell * 0.20)
-                        .fill(LinearGradient(colors: [palette(color).light, palette(color).main, palette(color).dark],
-                                             startPoint: .top, endPoint: .bottom))
-                        .overlay(RoundedRectangle(cornerRadius: cell * 0.20)
-                            .stroke(palette(color).dark.opacity(0.85), lineWidth: 1.4))
-                    Circle()
-                        .fill(LinearGradient(colors: [palette(color).light, palette(color).main],
-                                             startPoint: .top, endPoint: .bottom))
-                        .frame(width: cell * 0.44, height: cell * 0.44)
-                        .overlay(Circle().stroke(palette(color).dark.opacity(0.45), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1.5)
-                    RoundedRectangle(cornerRadius: cell * 0.20)
-                        .fill(LinearGradient(colors: [Color.white.opacity(0.28), Color.clear],
-                                             startPoint: .top, endPoint: .center))
-                }
-                .frame(width: cell - 2.5, height: cell - 2.5)
-                .position(x: (CGFloat(c.x) + 0.5) * cell, y: (CGFloat(c.y) + 0.5) * cell)
+                StudCellView(color: color, cell: cell)
+                    .position(x: (CGFloat(c.x) + 0.5) * cell,
+                              y: (CGFloat(c.y) + 0.5) * cell)
             }
         }
         .frame(width: CGFloat(w) * cell, height: CGFloat(h) * cell)
         .opacity(dimmed ? 0.55 : 1)
         .shadow(color: .black.opacity(0.30), radius: 3, y: 3)
+    }
+}
+
+struct BoardBackingView: View {
+    var cell: CGFloat
+    var thick: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+    var boardW: CGFloat
+    var boardH: CGFloat
+
+    var body: some View {
+        let radius: CGFloat = cell * 0.45
+        let gradient = LinearGradient(colors: [Color(red: 0.30, green: 0.25, blue: 0.62),
+                                               Color(red: 0.20, green: 0.16, blue: 0.48)],
+                                      startPoint: .top, endPoint: .bottom)
+        let frameW: CGFloat = boardW + thick * 1.15
+        let frameH: CGFloat = boardH + thick * 1.15
+        let cx: CGFloat = ox + boardW / 2
+        let cy: CGFloat = oy + boardH / 2
+        RoundedRectangle(cornerRadius: radius)
+            .fill(gradient)
+            .overlay(RoundedRectangle(cornerRadius: radius)
+                .stroke(Color.white.opacity(0.16), lineWidth: 2))
+            .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
+            .frame(width: frameW, height: frameH)
+            .position(x: cx, y: cy)
+    }
+}
+
+struct GridCellView: View {
+    var isVoid: Bool
+    var isLight: Bool
+    var oneWay: Cell?
+    var cell: CGFloat
+    var cx: CGFloat
+    var cy: CGFloat
+
+    var body: some View {
+        let radius: CGFloat = cell * 0.16
+        let side: CGFloat = cell - 3
+        ZStack {
+            if isVoid {
+                RoundedRectangle(cornerRadius: radius)
+                    .fill(Color(red: 0.07, green: 0.05, blue: 0.20))
+                    .frame(width: side, height: side)
+                    .position(x: cx, y: cy)
+            } else {
+                RoundedRectangle(cornerRadius: radius)
+                    .fill(Color.white.opacity(isLight ? 0.055 : 0.028))
+                    .frame(width: side, height: side)
+                    .position(x: cx, y: cy)
+                if let ow = oneWay {
+                    OneWayArrowView(direction: ow, cell: cell, cx: cx, cy: cy)
+                }
+            }
+        }
+    }
+}
+
+struct OneWayArrowView: View {
+    var direction: Cell
+    var cell: CGFloat
+    var cx: CGFloat
+    var cy: CGFloat
+
+    private var degrees: Double {
+        if direction.x == 1 { return 0 }
+        if direction.x == -1 { return 180 }
+        if direction.y == 1 { return 90 }
+        return -90
+    }
+
+    var body: some View {
+        Image(systemName: "arrow.right")
+            .font(.system(size: cell * 0.42, weight: .black))
+            .foregroundColor(.green.opacity(0.85))
+            .rotationEffect(.degrees(degrees))
+            .position(x: cx, y: cy)
+    }
+}
+
+struct GridLayerView: View {
+    var level: LevelSpec
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<level.height, id: \.self) { y in
+                ForEach(0..<level.width, id: \.self) { x in
+                    GridCellView(isVoid: level.voidCells.contains(Cell(x: x, y: y)),
+                                 isLight: (x + y) % 2 == 0,
+                                 oneWay: level.oneWay(at: Cell(x: x, y: y)),
+                                 cell: cell,
+                                 cx: ox + (CGFloat(x) + 0.5) * cell,
+                                 cy: oy + (CGFloat(y) + 0.5) * cell)
+                }
+            }
+        }
+    }
+}
+
+struct DoorView: View {
+    var door: DoorSpec
+    var exits: Int
+    var isHintDoor: Bool
+    var levelWidth: Int
+    var levelHeight: Int
+    var cell: CGFloat
+    var thick: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    private var frozen: Bool { exits < door.ice }
+
+    // (width, height, centerX, centerY)
+    private var geometry: (CGFloat, CGFloat, CGFloat, CGFloat) {
+        let length: CGFloat = CGFloat(door.length) * cell - 4
+        let mid: CGFloat = (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
+        switch door.edge {
+        case .left:
+            return (thick, length, ox - thick / 2 + 2, oy + mid)
+        case .right:
+            return (thick, length, ox + CGFloat(levelWidth) * cell + thick / 2 - 2, oy + mid)
+        case .top:
+            return (length, thick, ox + mid, oy - thick / 2 + 2)
+        case .bottom:
+            return (length, thick, ox + mid, oy + CGFloat(levelHeight) * cell + thick / 2 - 2)
+        }
+    }
+
+    private var fillGradient: LinearGradient {
+        if frozen {
+            return LinearGradient(colors: [Color(red: 0.85, green: 0.96, blue: 1),
+                                           Color(red: 0.55, green: 0.85, blue: 0.98)],
+                                  startPoint: .top, endPoint: .bottom)
+        }
+        let pal: BlockPalette = palette(door.color)
+        return LinearGradient(colors: [pal.light, pal.main],
+                              startPoint: .top, endPoint: .bottom)
+    }
+
+    private var chevronDegrees: Double {
+        switch door.edge {
+        case .right: return 0
+        case .left: return 180
+        case .bottom: return 90
+        case .top: return -90
+        }
+    }
+
+    var body: some View {
+        let g: (CGFloat, CGFloat, CGFloat, CGFloat) = geometry
+        let radius: CGFloat = thick * 0.34
+        let strokeColor: Color = isHintDoor ? Color.yellow : Color.white.opacity(0.35)
+        let strokeWidth: CGFloat = isHintDoor ? 3.5 : 1.2
+        let shadowColor: Color = isHintDoor ? Color.yellow.opacity(0.8) : Color.black.opacity(0.3)
+        let shadowRadius: CGFloat = isHintDoor ? 8 : 3
+        ZStack {
+            RoundedRectangle(cornerRadius: radius)
+                .fill(fillGradient)
+                .overlay(RoundedRectangle(cornerRadius: radius)
+                    .stroke(strokeColor, lineWidth: strokeWidth))
+                .shadow(color: shadowColor, radius: shadowRadius, y: 2)
+            if frozen {
+                Text("\(door.ice - exits)")
+                    .font(.system(size: thick * 0.52, weight: .black, design: .rounded))
+                    .foregroundColor(Color(red: 0.55, green: 0.35, blue: 0.05))
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: thick * 0.44, weight: .black))
+                    .foregroundColor(.white.opacity(0.95))
+                    .rotationEffect(.degrees(chevronDegrees))
+            }
+        }
+        .frame(width: g.0, height: g.1)
+        .position(x: g.2, y: g.3)
+    }
+}
+
+struct DoorsLayerView: View {
+    var level: LevelSpec
+    var exits: Int
+    var hint: HintMove?
+    var cell: CGFloat
+    var thick: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    private func isHintDoor(_ door: DoorSpec) -> Bool {
+        guard let h = hint, h.isExit else { return false }
+        guard level.block(h.blockId)?.color == door.color else { return false }
+        return HintSolver.direction(for: door.edge) == Cell(x: h.dx, y: h.dy)
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(Array(level.doors.enumerated()), id: \.offset) { _, door in
+                DoorView(door: door, exits: exits, isHintDoor: isHintDoor(door),
+                         levelWidth: level.width, levelHeight: level.height,
+                         cell: cell, thick: thick, ox: ox, oy: oy)
+            }
+        }
+    }
+}
+
+struct PanelCoverView: View {
+    var panel: PanelSpec
+    var exits: Int
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    var body: some View {
+        let w: CGFloat = CGFloat(panel.w) * cell
+        let h: CGFloat = CGFloat(panel.h) * cell
+        let cx: CGFloat = ox + (CGFloat(panel.x) + CGFloat(panel.w) / 2) * cell
+        let cy: CGFloat = oy + (CGFloat(panel.y) + CGFloat(panel.h) / 2) * cell
+        let radius: CGFloat = cell * 0.28
+        let gradient = LinearGradient(colors: [Color(red: 0.38, green: 0.28, blue: 0.92),
+                                               Color(red: 0.26, green: 0.18, blue: 0.72)],
+                                      startPoint: .top, endPoint: .bottom)
+        let frameGradient = LinearGradient(colors: [.yellow, .orange],
+                                           startPoint: .top, endPoint: .bottom)
+        ZStack {
+            RoundedRectangle(cornerRadius: radius)
+                .fill(gradient)
+            PanelMoonCanvas(radius: radius)
+            RoundedRectangle(cornerRadius: radius)
+                .stroke(frameGradient, lineWidth: 3.5)
+            PanelCounterBadge(remaining: panel.counter - exits, cell: cell)
+        }
+        .frame(width: w - 4, height: h - 4)
+        .position(x: cx, y: cy)
+    }
+}
+
+struct PanelMoonCanvas: View {
+    var radius: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            var rng = SplitMix64(state: 777)
+            for _ in 0..<26 {
+                let x = rng.double() * size.width
+                let y = rng.double() * size.height
+                let r = 4.0 + rng.double() * 7.0
+                context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
+                             with: .color(.white.opacity(0.16)))
+                context.fill(Path(ellipseIn: CGRect(x: x + r * 0.38, y: y - r * 0.18, width: r, height: r)),
+                             with: .color(Color(red: 0.32, green: 0.23, blue: 0.82).opacity(0.9)))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: radius))
+    }
+}
+
+struct PanelCounterBadge: View {
+    var remaining: Int
+    var cell: CGFloat
+
+    var body: some View {
+        let radius: CGFloat = cell * 0.22
+        Text("\(remaining)")
+            .font(.system(size: cell * 0.52, weight: .black, design: .rounded))
+            .foregroundColor(.white)
+            .padding(.horizontal, cell * 0.22)
+            .padding(.vertical, cell * 0.06)
+            .background(RoundedRectangle(cornerRadius: radius).fill(Color.red))
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.orange, lineWidth: 2))
+    }
+}
+
+struct PanelLayerView: View {
+    var panel: PanelSpec?
+    var exits: Int
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    var body: some View {
+        Group {
+            if let panel = panel {
+                if exits < panel.counter {
+                    PanelCoverView(panel: panel, exits: exits, cell: cell, ox: ox, oy: oy)
+                } else {
+                    PanelOpenOutlineView(panel: panel, cell: cell, ox: ox, oy: oy)
+                }
+            }
+        }
+    }
+}
+
+struct PanelOpenOutlineView: View {
+    var panel: PanelSpec
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    var body: some View {
+        let w: CGFloat = CGFloat(panel.w) * cell
+        let h: CGFloat = CGFloat(panel.h) * cell
+        let cx: CGFloat = ox + (CGFloat(panel.x) + CGFloat(panel.w) / 2) * cell
+        let cy: CGFloat = oy + (CGFloat(panel.y) + CGFloat(panel.h) / 2) * cell
+        RoundedRectangle(cornerRadius: cell * 0.28)
+            .stroke(Color.yellow.opacity(0.35), lineWidth: 2)
+            .frame(width: w - 4, height: h - 4)
+            .position(x: cx, y: cy)
+    }
+}
+
+struct GeneratorBadgeView: View {
+    var remaining: Int
+    var nextBlock: BlockSpec?
+    var cell: CGFloat
+    var mx: CGFloat
+    var my: CGFloat
+
+    var body: some View {
+        let gradient = LinearGradient(colors: [Color(red: 0.45, green: 0.55, blue: 0.95),
+                                               Color(red: 0.25, green: 0.30, blue: 0.75)],
+                                      startPoint: .top, endPoint: .bottom)
+        VStack(spacing: 2) {
+            Text("\(remaining)")
+                .font(.system(size: cell * 0.42, weight: .black, design: .rounded))
+                .foregroundColor(.white)
+                .padding(.horizontal, 6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.45)))
+            if let next = nextBlock {
+                BlockShapeView(shape: next.shape, color: next.color, cell: cell * 0.30)
+            }
+        }
+        .padding(5)
+        .background(RoundedRectangle(cornerRadius: 13).fill(gradient))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.white.opacity(0.4), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.4), radius: 5, y: 3)
+        .position(x: mx, y: my)
+    }
+}
+
+struct GeneratorLayerView: View {
+    var level: LevelSpec
+    var state: PlayState
+    var cell: CGFloat
+    var thick: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+    var boardW: CGFloat
+    var boardH: CGFloat
+
+    var body: some View {
+        Group {
+            if let gen = level.generator {
+                let remaining: Int = gen.queue.filter { !state.exited.contains($0) }.count
+                if remaining > 0 {
+                    GeneratorBadgeView(remaining: remaining,
+                                       nextBlock: nextBlock(gen: gen),
+                                       cell: cell,
+                                       mx: badgeX(gen: gen),
+                                       my: badgeY(gen: gen))
+                }
+            }
+        }
+    }
+
+    private func nextBlock(gen: GeneratorSpec) -> BlockSpec? {
+        if state.genSpawned < gen.queue.count {
+            return level.block(gen.queue[state.genSpawned])
+        }
+        return nil
+    }
+
+    private func entryCenterX(gen: GeneratorSpec) -> CGFloat {
+        ox + (CGFloat(gen.entryX) + 1) * cell
+    }
+
+    private func entryCenterY(gen: GeneratorSpec) -> CGFloat {
+        oy + (CGFloat(gen.entryY) + 1) * cell
+    }
+
+    private func isHorizontal(gen: GeneratorSpec) -> Bool {
+        let distLeft: CGFloat = entryCenterX(gen: gen) - ox
+        let distRight: CGFloat = ox + boardW - entryCenterX(gen: gen)
+        let distTop: CGFloat = entryCenterY(gen: gen) - oy
+        let distBottom: CGFloat = oy + boardH - entryCenterY(gen: gen)
+        let minDist: CGFloat = min(distLeft, distRight, distTop, distBottom)
+        return minDist == distLeft || minDist == distRight
+    }
+
+    private func badgeX(gen: GeneratorSpec) -> CGFloat {
+        if !isHorizontal(gen: gen) { return entryCenterX(gen: gen) }
+        let distLeft: CGFloat = entryCenterX(gen: gen) - ox
+        let distRight: CGFloat = ox + boardW - entryCenterX(gen: gen)
+        let distTop: CGFloat = entryCenterY(gen: gen) - oy
+        let distBottom: CGFloat = oy + boardH - entryCenterY(gen: gen)
+        let minDist: CGFloat = min(distLeft, distRight, distTop, distBottom)
+        if minDist == distLeft { return ox - thick * 0.42 }
+        return ox + boardW + thick * 0.42
+    }
+
+    private func badgeY(gen: GeneratorSpec) -> CGFloat {
+        if isHorizontal(gen: gen) { return entryCenterY(gen: gen) }
+        let distLeft: CGFloat = entryCenterX(gen: gen) - ox
+        let distRight: CGFloat = ox + boardW - entryCenterX(gen: gen)
+        let distTop: CGFloat = entryCenterY(gen: gen) - oy
+        let distBottom: CGFloat = oy + boardH - entryCenterY(gen: gen)
+        let minDist: CGFloat = min(distLeft, distRight, distTop, distBottom)
+        if minDist == distTop { return oy - thick * 0.42 }
+        return oy + boardH + thick * 0.42
+    }
+}
+
+struct BlockBadgeView: View {
+    var block: BlockSpec
+    var exits: Int
+    var keyExited: Bool
+    var cell: CGFloat
+
+    var body: some View {
+        Group {
+            if block.kind == .dynamite {
+                VStack(spacing: 0) {
+                    Text("🧨").font(.system(size: cell * 0.52))
+                    Text("\(max(0, block.dynamiteCounter - exits))")
+                        .font(.system(size: cell * 0.40, weight: .black, design: .rounded))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .background(Capsule().fill(Color.red))
+                }
+            }
+            if block.kind == .key {
+                Text("🔑").font(.system(size: cell * 0.58))
+                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+            }
+            if block.kind == .locked && !keyExited {
+                Text("🔒").font(.system(size: cell * 0.58))
+                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+            }
+        }
+    }
+}
+
+struct BlockOnBoardView: View {
+    var block: BlockSpec
+    var pos: Cell
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+    var isDragging: Bool
+    var dragFloat: CGPoint
+    var movable: Bool
+    var exits: Int
+    var keyExited: Bool
+    var targetMode: TargetMode
+    var onTapBlock: (BlockSpec) -> Void
+    var onDragChanged: (BlockSpec, CGSize) -> Void
+    var onDragEnded: (BlockSpec) -> Void
+
+    private var cx: CGFloat {
+        let originX: Double = isDragging ? Double(dragFloat.x) : Double(pos.x)
+        return ox + (CGFloat(originX) + CGFloat(block.width) / 2) * cell
+    }
+
+    private var cy: CGFloat {
+        let originY: Double = isDragging ? Double(dragFloat.y) : Double(pos.y)
+        return oy + (CGFloat(originY) + CGFloat(block.height) / 2) * cell
+    }
+
+    var body: some View {
+        let dimmed: Bool = !movable && block.kind != .locked
+        let frameW: CGFloat = CGFloat(block.width) * cell
+        let frameH: CGFloat = CGFloat(block.height) * cell
+        ZStack {
+            BlockShapeView(shape: block.shape, color: block.color, cell: cell, dimmed: dimmed)
+            BlockBadgeView(block: block, exits: exits, keyExited: keyExited, cell: cell)
+            if targetMode != .none {
+                RoundedRectangle(cornerRadius: cell * 0.25)
+                    .stroke(Color.yellow.opacity(0.85), lineWidth: 2.5)
+                    .frame(width: frameW - 2, height: frameH - 2)
+            }
+        }
+        .frame(width: frameW, height: frameH)
+        .position(x: cx, y: cy)
+        .zIndex(isDragging ? 10 : 1)
+        .onTapGesture { onTapBlock(block) }
+        .gesture(
+            DragGesture(minimumDistance: 6)
+                .onChanged { value in
+                    onDragChanged(block, CGSize(width: value.translation.width / cell,
+                                                height: value.translation.height / cell))
+                }
+                .onEnded { _ in onDragEnded(block) }
+        )
+    }
+}
+
+struct BlocksLayerView: View {
+    var level: LevelSpec
+    var state: PlayState
+    var dragId: Int?
+    var dragFloat: CGPoint
+    var targetMode: TargetMode
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+    var onTapBlock: (BlockSpec) -> Void
+    var onDragChanged: (BlockSpec, CGSize) -> Void
+    var onDragEnded: (BlockSpec) -> Void
+
+    private func isHidden(_ block: BlockSpec) -> Bool {
+        if block.kind != .panel { return false }
+        guard let panel = level.panel else { return false }
+        return state.exits < panel.counter
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(level.blocks) { block in
+                if let pos = state.positions[block.id], !isHidden(block) {
+                    BlockOnBoardView(block: block, pos: pos, cell: cell, ox: ox, oy: oy,
+                                     isDragging: dragId == block.id,
+                                     dragFloat: dragFloat,
+                                     movable: Rules.isMovable(block: block, level: level, state: state),
+                                     exits: state.exits,
+                                     keyExited: state.exited.contains(block.keyId),
+                                     targetMode: targetMode,
+                                     onTapBlock: onTapBlock,
+                                     onDragChanged: onDragChanged,
+                                     onDragEnded: onDragEnded)
+                }
+            }
+        }
+    }
+}
+
+struct GhostView: View {
+    var ghost: Ghost
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    private var cx: CGFloat {
+        let cellsX: CGFloat = CGFloat(ghost.origin.x) + CGFloat(ghost.block.width) / 2
+            + CGFloat(ghost.dx * ghost.progress * 1.25)
+        return ox + cellsX * cell
+    }
+
+    private var cy: CGFloat {
+        let cellsY: CGFloat = CGFloat(ghost.origin.y) + CGFloat(ghost.block.height) / 2
+            + CGFloat(ghost.dy * ghost.progress * 1.25)
+        return oy + cellsY * cell
+    }
+
+    var body: some View {
+        BlockShapeView(shape: ghost.block.shape, color: ghost.block.color, cell: cell)
+            .opacity(1 - ghost.progress)
+            .scaleEffect(1 - ghost.progress * 0.25)
+            .position(x: cx, y: cy)
+    }
+}
+
+struct GhostsLayerView: View {
+    var ghosts: [Ghost]
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    var body: some View {
+        ZStack {
+            ForEach(ghosts) { ghost in
+                GhostView(ghost: ghost, cell: cell, ox: ox, oy: oy)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct ParticleView: View {
+    var particle: Particle
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    var body: some View {
+        let side: CGFloat = cell * 0.20
+        let px: CGFloat = ox + CGFloat(particle.x + particle.dx * particle.progress) * cell
+        let py: CGFloat = oy + CGFloat(particle.y + particle.dy * particle.progress) * cell
+        Circle()
+            .fill(palette(particle.color).light)
+            .frame(width: side, height: side)
+            .opacity(1 - particle.progress)
+            .position(x: px, y: py)
+    }
+}
+
+struct ParticlesLayerView: View {
+    var particles: [Particle]
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    var body: some View {
+        ZStack {
+            ForEach(particles) { particle in
+                ParticleView(particle: particle, cell: cell, ox: ox, oy: oy)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct HintLayerView: View {
+    var hint: HintMove?
+    var block: BlockSpec?
+    var pos: Cell?
+    var hintPulse: Bool
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    private var degrees: Double {
+        guard let hint = hint else { return 0 }
+        if hint.dx == 1 { return 0 }
+        if hint.dx == -1 { return 180 }
+        if hint.dy == 1 { return 90 }
+        return -90
+    }
+
+    var body: some View {
+        Group {
+            if let hint = hint, let block = block, let pos = pos {
+                HintMarkerView(hint: hint, block: block, pos: pos,
+                               hintPulse: hintPulse, degrees: degrees,
+                               cell: cell, ox: ox, oy: oy)
+            }
+        }
+    }
+}
+
+struct HintMarkerView: View {
+    var hint: HintMove
+    var block: BlockSpec
+    var pos: Cell
+    var hintPulse: Bool
+    var degrees: Double
+    var cell: CGFloat
+    var ox: CGFloat
+    var oy: CGFloat
+
+    private var centerX: CGFloat {
+        ox + (CGFloat(pos.x) + CGFloat(block.width) / 2) * cell
+    }
+
+    private var centerY: CGFloat {
+        oy + (CGFloat(pos.y) + CGFloat(block.height) / 2) * cell
+    }
+
+    private var arrowX: CGFloat {
+        let offsetCells: CGFloat = CGFloat(block.width) / 2 + 0.55 + (hintPulse ? 0.14 : 0)
+        return centerX + CGFloat(hint.dx) * offsetCells * cell
+    }
+
+    private var arrowY: CGFloat {
+        let offsetCells: CGFloat = CGFloat(block.height) / 2 + 0.55 + (hintPulse ? 0.14 : 0)
+        return centerY + CGFloat(hint.dy) * offsetCells * cell
+    }
+
+    var body: some View {
+        let frameW: CGFloat = CGFloat(block.width) * cell + 8
+        let frameH: CGFloat = CGFloat(block.height) * cell + 8
+        let scale: CGFloat = hintPulse ? 1.06 : 0.98
+        let markerOpacity: Double = hintPulse ? 1 : 0.65
+        ZStack {
+            RoundedRectangle(cornerRadius: cell * 0.30)
+                .stroke(Color.yellow, lineWidth: 4)
+                .frame(width: frameW, height: frameH)
+                .scaleEffect(scale)
+                .opacity(markerOpacity)
+                .position(x: centerX, y: centerY)
+            Image(systemName: "arrow.right")
+                .font(.system(size: cell * 0.62, weight: .black))
+                .foregroundColor(.yellow)
+                .shadow(color: .black.opacity(0.55), radius: 3, y: 2)
+                .rotationEffect(.degrees(degrees))
+                .position(x: arrowX, y: arrowY)
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1350,337 +2129,48 @@ struct BoardView: View {
     var onDragChanged: (BlockSpec, CGSize) -> Void
     var onDragEnded: (BlockSpec) -> Void
 
+    private var hintBlock: BlockSpec? {
+        guard let hint = hint else { return nil }
+        return level.block(hint.blockId)
+    }
+
+    private var hintPos: Cell? {
+        guard let block = hintBlock else { return nil }
+        return state.positions[block.id]
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let cell = min(geo.size.width / (CGFloat(level.width) + 1.15),
-                           geo.size.height / (CGFloat(level.height) + 1.15))
-            let thick = cell * 0.55
-            let boardW = CGFloat(level.width) * cell
-            let boardH = CGFloat(level.height) * cell
-            let ox = (geo.size.width - boardW) / 2
-            let oy = (geo.size.height - boardH) / 2
+            let cell: CGFloat = min(geo.size.width / (CGFloat(level.width) + 1.15),
+                                    geo.size.height / (CGFloat(level.height) + 1.15))
+            let thick: CGFloat = cell * 0.55
+            let boardW: CGFloat = CGFloat(level.width) * cell
+            let boardH: CGFloat = CGFloat(level.height) * cell
+            let ox: CGFloat = (geo.size.width - boardW) / 2
+            let oy: CGFloat = (geo.size.height - boardH) / 2
             ZStack {
-                boardBacking(cell: cell, thick: thick, ox: ox, oy: oy, boardW: boardW, boardH: boardH)
-                doorsLayer(cell: cell, thick: thick, ox: ox, oy: oy)
-                gridLayer(cell: cell, ox: ox, oy: oy)
-                panelLayer(cell: cell, ox: ox, oy: oy)
-                generatorLayer(cell: cell, thick: thick, ox: ox, oy: oy, boardW: boardW, boardH: boardH)
-                blocksLayer(cell: cell, ox: ox, oy: oy)
-                ghostsLayer(cell: cell, ox: ox, oy: oy)
-                particlesLayer(cell: cell, ox: ox, oy: oy)
-                hintLayer(cell: cell, ox: ox, oy: oy)
+                BoardBackingView(cell: cell, thick: thick, ox: ox, oy: oy,
+                                 boardW: boardW, boardH: boardH)
+                DoorsLayerView(level: level, exits: state.exits, hint: hint,
+                               cell: cell, thick: thick, ox: ox, oy: oy)
+                GridLayerView(level: level, cell: cell, ox: ox, oy: oy)
+                PanelLayerView(panel: level.panel, exits: state.exits,
+                               cell: cell, ox: ox, oy: oy)
+                GeneratorLayerView(level: level, state: state, cell: cell, thick: thick,
+                                   ox: ox, oy: oy, boardW: boardW, boardH: boardH)
+                BlocksLayerView(level: level, state: state, dragId: dragId,
+                                dragFloat: dragFloat, targetMode: targetMode,
+                                cell: cell, ox: ox, oy: oy,
+                                onTapBlock: onTapBlock,
+                                onDragChanged: onDragChanged,
+                                onDragEnded: onDragEnded)
+                GhostsLayerView(ghosts: ghosts, cell: cell, ox: ox, oy: oy)
+                ParticlesLayerView(particles: particles, cell: cell, ox: ox, oy: oy)
+                HintLayerView(hint: hint, block: hintBlock, pos: hintPos,
+                              hintPulse: hintPulse, cell: cell, ox: ox, oy: oy)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .environment(\.layoutDirection, .leftToRight)
-    }
-
-    private func center(_ origin: Cell, block: BlockSpec, cell: CGFloat, ox: CGFloat, oy: CGFloat) -> CGPoint {
-        CGPoint(x: ox + (CGFloat(origin.x) + CGFloat(block.width) / 2) * cell,
-                y: oy + (CGFloat(origin.y) + CGFloat(block.height) / 2) * cell)
-    }
-
-    private func boardBacking(cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat,
-                              boardW: CGFloat, boardH: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: cell * 0.45)
-            .fill(LinearGradient(colors: [Color(red: 0.30, green: 0.25, blue: 0.62),
-                                          Color(red: 0.20, green: 0.16, blue: 0.48)],
-                                 startPoint: .top, endPoint: .bottom))
-            .overlay(RoundedRectangle(cornerRadius: cell * 0.45)
-                .stroke(Color.white.opacity(0.16), lineWidth: 2))
-            .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
-            .frame(width: boardW + thick * 1.15, height: boardH + thick * 1.15)
-            .position(x: ox + boardW / 2, y: oy + boardH / 2)
-    }
-
-    private func gridLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        ZStack {
-            ForEach(0..<level.height, id: \.self) { y in
-                ForEach(0..<level.width, id: \.self) { x in
-                    let c = Cell(x: x, y: y)
-                    if level.voidCells.contains(c) {
-                        RoundedRectangle(cornerRadius: cell * 0.16)
-                            .fill(Color(red: 0.07, green: 0.05, blue: 0.20))
-                            .frame(width: cell - 3, height: cell - 3)
-                            .position(x: ox + (CGFloat(x) + 0.5) * cell, y: oy + (CGFloat(y) + 0.5) * cell)
-                    } else {
-                        RoundedRectangle(cornerRadius: cell * 0.16)
-                            .fill(Color.white.opacity((x + y) % 2 == 0 ? 0.055 : 0.028))
-                            .frame(width: cell - 3, height: cell - 3)
-                            .position(x: ox + (CGFloat(x) + 0.5) * cell, y: oy + (CGFloat(y) + 0.5) * cell)
-                        if let ow = level.oneWay(at: c) {
-                            Image(systemName: "arrow.right")
-                                .font(.system(size: cell * 0.42, weight: .black))
-                                .foregroundColor(.green.opacity(0.85))
-                                .rotationEffect(.degrees(ow.x == 1 ? 0 : (ow.x == -1 ? 180 : (ow.y == 1 ? 90 : -90))))
-                                .position(x: ox + (CGFloat(x) + 0.5) * cell, y: oy + (CGFloat(y) + 0.5) * cell)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func doorsLayer(cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        ZStack {
-            ForEach(Array(level.doors.enumerated()), id: \.offset) { _, door in
-                doorView(door, cell: cell, thick: thick, ox: ox, oy: oy)
-            }
-        }
-    }
-
-    private func doorView(_ door: DoorSpec, cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        let frozen = state.exits < door.ice
-        let isHintDoor = hint.map { h in
-            h.isExit && level.block(h.blockId)?.color == door.color &&
-            HintSolver.direction(for: door.edge) == Cell(x: h.dx, y: h.dy)
-        } ?? false
-        let w: CGFloat
-        let h: CGFloat
-        let cx: CGFloat
-        let cy: CGFloat
-        switch door.edge {
-        case .left:
-            w = thick; h = CGFloat(door.length) * cell - 4
-            cx = ox - thick / 2 + 2; cy = oy + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
-        case .right:
-            w = thick; h = CGFloat(door.length) * cell - 4
-            cx = ox + CGFloat(level.width) * cell + thick / 2 - 2
-            cy = oy + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
-        case .top:
-            w = CGFloat(door.length) * cell - 4; h = thick
-            cx = ox + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell; cy = oy - thick / 2 + 2
-        case .bottom:
-            w = CGFloat(door.length) * cell - 4; h = thick
-            cx = ox + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
-            cy = oy + CGFloat(level.height) * cell + thick / 2 - 2
-        }
-        return ZStack {
-            RoundedRectangle(cornerRadius: thick * 0.34)
-                .fill(frozen
-                      ? LinearGradient(colors: [Color(red: 0.85, green: 0.96, blue: 1), Color(red: 0.55, green: 0.85, blue: 0.98)],
-                                       startPoint: .top, endPoint: .bottom)
-                      : LinearGradient(colors: [palette(door.color).light, palette(door.color).main],
-                                       startPoint: .top, endPoint: .bottom))
-                .overlay(RoundedRectangle(cornerRadius: thick * 0.34)
-                    .stroke(isHintDoor ? Color.yellow : Color.white.opacity(0.35),
-                            lineWidth: isHintDoor ? 3.5 : 1.2))
-                .shadow(color: isHintDoor ? .yellow.opacity(0.8) : .black.opacity(0.3),
-                        radius: isHintDoor ? 8 : 3, y: 2)
-            if frozen {
-                Text("\(door.ice - state.exits)")
-                    .font(.system(size: thick * 0.52, weight: .black, design: .rounded))
-                    .foregroundColor(Color(red: 0.55, green: 0.35, blue: 0.05))
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: thick * 0.44, weight: .black))
-                    .foregroundColor(.white.opacity(0.95))
-                    .rotationEffect(.degrees(door.edge == .right ? 0 :
-                        (door.edge == .left ? 180 : (door.edge == .bottom ? 90 : -90))))
-            }
-        }
-        .frame(width: w, height: h)
-        .position(x: cx, y: cy)
-    }
-
-    private func panelLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        Group {
-            if let panel = level.panel {
-                let w = CGFloat(panel.w) * cell
-                let h = CGFloat(panel.h) * cell
-                let cx = ox + (CGFloat(panel.x) + CGFloat(panel.w) / 2) * cell
-                let cy = oy + (CGFloat(panel.y) + CGFloat(panel.h) / 2) * cell
-                if state.exits < panel.counter {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: cell * 0.28)
-                            .fill(LinearGradient(colors: [Color(red: 0.38, green: 0.28, blue: 0.92),
-                                                          Color(red: 0.26, green: 0.18, blue: 0.72)],
-                                                 startPoint: .top, endPoint: .bottom))
-                        Canvas { context, size in
-                            var rng = SplitMix64(state: 777)
-                            for _ in 0..<26 {
-                                let x = rng.double() * size.width
-                                let y = rng.double() * size.height
-                                let r = 4.0 + rng.double() * 7.0
-                                context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
-                                             with: .color(.white.opacity(0.16)))
-                                context.fill(Path(ellipseIn: CGRect(x: x + r * 0.38, y: y - r * 0.18, width: r, height: r)),
-                                             with: .color(Color(red: 0.32, green: 0.23, blue: 0.82).opacity(0.9)))
-                            }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: cell * 0.28))
-                        RoundedRectangle(cornerRadius: cell * 0.28)
-                            .stroke(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom),
-                                    lineWidth: 3.5)
-                        Text("\(panel.counter - state.exits)")
-                            .font(.system(size: cell * 0.52, weight: .black, design: .rounded))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, cell * 0.22).padding(.vertical, cell * 0.06)
-                            .background(RoundedRectangle(cornerRadius: cell * 0.22).fill(Color.red))
-                            .overlay(RoundedRectangle(cornerRadius: cell * 0.22).stroke(Color.orange, lineWidth: 2))
-                    }
-                    .frame(width: w - 4, height: h - 4)
-                    .position(x: cx, y: cy)
-                } else {
-                    RoundedRectangle(cornerRadius: cell * 0.28)
-                        .stroke(Color.yellow.opacity(0.35), lineWidth: 2)
-                        .frame(width: w - 4, height: h - 4)
-                        .position(x: cx, y: cy)
-                }
-            }
-        }
-    }
-
-    private func generatorLayer(cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat,
-                                boardW: CGFloat, boardH: CGFloat) -> some View {
-        Group {
-            if let gen = level.generator {
-                let remaining = gen.queue.filter { !state.exited.contains($0) }.count
-                if remaining > 0 {
-                    let entryCenterX = ox + (CGFloat(gen.entryX) + 1) * cell
-                    let entryCenterY = oy + (CGFloat(gen.entryY) + 1) * cell
-                    let distLeft = entryCenterX - ox
-                    let distRight = ox + boardW - entryCenterX
-                    let distTop = entryCenterY - oy
-                    let distBottom = oy + boardH - entryCenterY
-                    let minDist = min(distLeft, distRight, distTop, distBottom)
-                    let horizontal = minDist == distLeft || minDist == distRight
-                    let mx = horizontal ? (minDist == distLeft ? ox - thick * 0.42 : ox + boardW + thick * 0.42) : entryCenterX
-                    let my = horizontal ? entryCenterY : (minDist == distTop ? oy - thick * 0.42 : oy + boardH + thick * 0.42)
-                    let nextBlock = state.genSpawned < gen.queue.count ? level.block(gen.queue[state.genSpawned]) : nil
-                    VStack(spacing: 2) {
-                        Text("\(remaining)")
-                            .font(.system(size: cell * 0.42, weight: .black, design: .rounded))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 6)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.45)))
-                        if let next = nextBlock {
-                            BlockShapeView(shape: next.shape, color: next.color, cell: cell * 0.30)
-                        }
-                    }
-                    .padding(5)
-                    .background(RoundedRectangle(cornerRadius: 13)
-                        .fill(LinearGradient(colors: [Color(red: 0.45, green: 0.55, blue: 0.95),
-                                                      Color(red: 0.25, green: 0.30, blue: 0.75)],
-                                             startPoint: .top, endPoint: .bottom)))
-                    .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.white.opacity(0.4), lineWidth: 1.5))
-                    .shadow(color: .black.opacity(0.4), radius: 5, y: 3)
-                    .position(x: mx, y: my)
-                }
-            }
-        }
-    }
-
-    private func blocksLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        ZStack {
-            ForEach(level.blocks) { block in
-                if let pos = state.positions[block.id],
-                   !(block.kind == .panel && level.panel != nil && state.exits < (level.panel?.counter ?? 0)) {
-                    blockView(block, pos: pos, cell: cell, ox: ox, oy: oy)
-                }
-            }
-        }
-    }
-
-    private func blockView(_ block: BlockSpec, pos: Cell, cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        let isDragging = dragId == block.id
-        let originX = isDragging ? Double(dragFloat.x) : Double(pos.x)
-        let originY = isDragging ? Double(dragFloat.y) : Double(pos.y)
-        let cx = ox + (CGFloat(originX) + CGFloat(block.width) / 2) * cell
-        let cy = oy + (CGFloat(originY) + CGFloat(block.height) / 2) * cell
-        let movable = Rules.isMovable(block: block, level: level, state: state)
-        return ZStack {
-            BlockShapeView(shape: block.shape, color: block.color, cell: cell, dimmed: !movable && block.kind != .locked)
-            if block.kind == .dynamite {
-                VStack(spacing: 0) {
-                    Text("🧨").font(.system(size: cell * 0.52))
-                    Text("\(max(0, block.dynamiteCounter - state.exits))")
-                        .font(.system(size: cell * 0.40, weight: .black, design: .rounded))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
-                        .background(Capsule().fill(Color.red))
-                }
-            }
-            if block.kind == .key {
-                Text("🔑").font(.system(size: cell * 0.58))
-                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
-            }
-            if block.kind == .locked && !state.exited.contains(block.keyId) {
-                Text("🔒").font(.system(size: cell * 0.58))
-                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
-            }
-            if targetMode != .none {
-                RoundedRectangle(cornerRadius: cell * 0.25)
-                    .stroke(Color.yellow.opacity(0.85), lineWidth: 2.5)
-                    .frame(width: CGFloat(block.width) * cell - 2, height: CGFloat(block.height) * cell - 2)
-            }
-        }
-        .frame(width: CGFloat(block.width) * cell, height: CGFloat(block.height) * cell)
-        .position(x: cx, y: cy)
-        .zIndex(isDragging ? 10 : 1)
-        .onTapGesture { onTapBlock(block) }
-        .gesture(
-            DragGesture(minimumDistance: 6)
-                .onChanged { value in
-                    onDragChanged(block, CGSize(width: value.translation.width / cell,
-                                                height: value.translation.height / cell))
-                }
-                .onEnded { _ in onDragEnded(block) }
-        )
-    }
-
-    private func ghostsLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        ZStack {
-            ForEach(ghosts) { ghost in
-                let cx = ox + (CGFloat(ghost.origin.x) + CGFloat(ghost.block.width) / 2 +
-                               CGFloat(ghost.dx * ghost.progress * 1.25)) * cell
-                let cy = oy + (CGFloat(ghost.origin.y) + CGFloat(ghost.block.height) / 2 +
-                               CGFloat(ghost.dy * ghost.progress * 1.25)) * cell
-                BlockShapeView(shape: ghost.block.shape, color: ghost.block.color, cell: cell)
-                    .opacity(1 - ghost.progress)
-                    .scaleEffect(1 - ghost.progress * 0.25)
-                    .position(x: cx, y: cy)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func particlesLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        ZStack {
-            ForEach(particles) { particle in
-                Circle()
-                    .fill(palette(particle.color).light)
-                    .frame(width: cell * 0.20, height: cell * 0.20)
-                    .opacity(1 - particle.progress)
-                    .position(x: ox + CGFloat(particle.x + particle.dx * particle.progress) * cell,
-                              y: oy + CGFloat(particle.y + particle.dy * particle.progress) * cell)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func hintLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
-        Group {
-            if let hint = hint, let block = level.block(hint.blockId),
-               let pos = state.positions[block.id] {
-                let c = center(pos, block: block, cell: cell, ox: ox, oy: oy)
-                ZStack {
-                    RoundedRectangle(cornerRadius: cell * 0.30)
-                        .stroke(Color.yellow, lineWidth: 4)
-                        .frame(width: CGFloat(block.width) * cell + 8, height: CGFloat(block.height) * cell + 8)
-                        .scaleEffect(hintPulse ? 1.06 : 0.98)
-                        .opacity(hintPulse ? 1 : 0.65)
-                        .position(x: c.x, y: c.y)
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: cell * 0.62, weight: .black))
-                        .foregroundColor(.yellow)
-                        .shadow(color: .black.opacity(0.55), radius: 3, y: 2)
-                        .rotationEffect(.degrees(hint.dx == 1 ? 0 : (hint.dx == -1 ? 180 : (hint.dy == 1 ? 90 : -90))))
-                        .position(x: c.x + CGFloat(hint.dx) * (CGFloat(block.width) / 2 + 0.55 + (hintPulse ? 0.14 : 0)) * cell,
-                                  y: c.y + CGFloat(hint.dy) * (CGFloat(block.height) / 2 + 0.55 + (hintPulse ? 0.14 : 0)) * cell)
-                }
-                .allowsHitTesting(false)
-            }
-        }
     }
 }
