@@ -1,4 +1,6 @@
-name: Dawwar
+# Project/scheme names match the existing build workflow on the dawwar branch
+# (the GitHub integration cannot edit workflow files). The app product is Dawwar.
+name: SleepSteps
 options:
   bundleIdPrefix: com.ayoub
   deploymentTarget:
@@ -9,7 +11,7 @@ settings:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
-  Dawwar:
+  SleepSteps:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
@@ -17,6 +19,7 @@ targets:
       - path: Dawwar
     settings:
       base:
+        PRODUCT_NAME: Dawwar
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.dawwar
         INFOPLIST_FILE: Dawwar/Info.plist
         GENERATE_INFOPLIST_FILE: NO
@@ -29,7 +32,7 @@ targets:
         SWIFT_OPTIMIZATION_LEVEL: "-O"
         DEBUG_INFORMATION_FORMAT: dwarf
         ENABLE_TESTABILITY: NO
-  DawwarTests:
+  SleepStepsTests:
     type: bundle.unit-test
     platform: iOS
     deploymentTarget: "17.0"
@@ -40,14 +43,14 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.dawwar.tests
-        PRODUCT_NAME: DawwarTests
+        PRODUCT_NAME: SleepStepsTests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  Dawwar:
+  SleepSteps:
     build:
       targets:
-        Dawwar: all
-        DawwarTests: [test]
+        SleepSteps: all
+        SleepStepsTests: [test]
     test:
       targets:
-        - DawwarTests
+        - SleepStepsTests
