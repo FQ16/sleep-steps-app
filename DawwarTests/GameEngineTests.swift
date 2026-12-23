@@ -2,257 +2,323 @@ import XCTest
 
 final class GameEngineTests: XCTestCase {
 
-    func testStartingCostsMatchReference() {
-        let s = GameState()
-        XCTAssertEqual(s.cost(of: .promotion), 3)
-        XCTAssertEqual(s.cost(of: .gear), 5)
-        XCTAssertEqual(s.cost(of: .blade), 25)
-        XCTAssertEqual(s.cost(of: .automaticDrive), 40)
-    }
+    // MARK: Level generation & solvability
 
-    func testBuyDeductsAndLevelsUp() {
-        var s = GameState()
-        s.rings = 100
-        XCTAssertTrue(s.buy(.promotion))
-        XCTAssertEqual(s.promotionLevel, 1)
-        XCTAssertEqual(s.rings, 97)
-        XCTAssertGreaterThan(s.cost(of: .promotion), 3)
-    }
-
-    func testCannotBuyWithoutRings() {
-        var s = GameState()
-        s.rings = 2
-        XCTAssertFalse(s.buy(.promotion))
-        XCTAssertEqual(s.promotionLevel, 0)
-        XCTAssertEqual(s.rings, 2)
-    }
-
-    func testPromotionArrivalAndGroups() {
-        var s = GameState()
-        XCTAssertEqual(s.arrivalPerMinute, 12, accuracy: 0.01)
-        s.promotionLevel = 1
-        XCTAssertEqual(s.arrivalPerMinute, 20.52, accuracy: 0.1)
-        XCTAssertEqual(s.groupSize, 2)
-        s.promotionLevel = 2
-        XCTAssertGreaterThan(s.arrivalPerMinute, 34)
-    }
-
-    func testGearRatioAndSpeedLimit() {
-        var s = GameState()
-        XCTAssertEqual(s.crankTurnsPerDoorTurn, 5)
-        s.gearLevel = 1
-        XCTAssertEqual(s.crankTurnsPerDoorTurn, 4)
-        XCTAssertGreaterThan(s.maxAngularVelocity, GameState().maxAngularVelocity)
-        s.gearLevel = 9
-        XCTAssertEqual(s.crankTurnsPerDoorTurn, 1)
-    }
-
-    func testBladeShapesAndCapacity() {
-        var s = GameState()
-        XCTAssertEqual(s.bladeShape, .straight)
-        XCTAssertEqual(s.capacityPerChamber, 1)
-        s.bladeLevel = 4
-        XCTAssertEqual(s.bladeShape, .turbine)
-        XCTAssertEqual(s.capacityPerChamber, 6)
-        s.groupAdmissionLevel = 3
-        XCTAssertEqual(s.capacityPerChamber, 9)
-    }
-
-    func testMaxLevels() {
-        var s = GameState()
-        s.rings = 1e18
-        s.promotionLevel = 20
-        XCTAssertFalse(s.buy(.promotion))
-        s.gearLevel = 9
-        XCTAssertFalse(s.buy(.gear))
-        s.bladeLevel = 4
-        XCTAssertFalse(s.buy(.blade))
-    }
-
-    func testAdmitPaysFee() {
-        var s = GameState()
-        let earned = s.admit(visitors: 10)
-        XCTAssertEqual(earned, 10)
-        XCTAssertEqual(s.rings, 10)
-        XCTAssertEqual(s.totalAdmitted, 10)
-        s.admissionFeeLevel = 2
-        XCTAssertGreaterThan(s.admit(visitors: 10), 10)
-    }
-
-    func testFlywheelDecay() {
-        var s = GameState()
-        let plain = s.decayedVelocity(6, dt: 1)
-        s.flywheelLevel = 5
-        let heavy = s.decayedVelocity(6, dt: 1)
-        XCTAssertGreaterThan(heavy, plain)
-        XCTAssertEqual(s.decayedVelocity(0.0001, dt: 1), 0)
-    }
-
-    func testFlingThresholdAndBonus() {
-        var s = GameState()
-        XCTAssertGreaterThan(s.flingThreshold, 5)
-        XCTAssertGreaterThan(s.flingBonus(combo: 10), s.flingBonus(combo: 1))
-        XCTAssertEqual(GameState.onlookerBonusPercent(combo: 5), 20)
-        XCTAssertEqual(GameState.onlookerBonusPercent(combo: 10_000), 100)
-    }
-
-    func testAutomaticDriveBuyTurnsOn() {
-        var s = GameState()
-        s.rings = 1_000
-        XCTAssertTrue(s.buy(.automaticDrive))
-        XCTAssertTrue(s.automaticDriveOn)
-        XCTAssertGreaterThan(s.automaticSpeed, 0)
-    }
-
-    func testOfflineProgressRequiresAutomaticDrive() {
-        var s = GameState()
-        XCTAssertEqual(s.offlineProgress(secondsAway: 3600).visitors, 0)
-        s.automaticDriveLevel = 3
-        s.automaticDriveOn = true
-        let off = s.offlineProgress(secondsAway: 3600)
-        XCTAssertGreaterThan(off.visitors, 0)
-        XCTAssertGreaterThan(off.rings, 0)
-        // Capped at 8 hours.
-        let capped = s.offlineProgress(secondsAway: 100 * 3600)
-        XCTAssertEqual(capped.visitors, s.offlineProgress(secondsAway: 8 * 3600).visitors, accuracy: 0.001)
-    }
-
-    func testStagesAndPercent() {
-        XCTAssertEqual(Stage.forAdmitted(10), .cornerShop)
-        XCTAssertEqual(Stage.forAdmitted(600), .store)
-        XCTAssertEqual(Stage.forAdmitted(20_000), .mall)
-        XCTAssertEqual(Stage.forAdmitted(300_000), .tower)
-        var s = GameState()
-        s.totalAdmitted = GameState.humanity / 2
-        XCTAssertEqual(s.admittedPercent, 50, accuracy: 0.001)
-        s.totalAdmitted = GameState.humanity * 2
-        XCTAssertEqual(s.admittedPercent, 100)
-        XCTAssertTrue(s.branchComplete)
-    }
-
-    func testFormatting() {
-        XCTAssertEqual(Format.number(999), "999")
-        XCTAssertEqual(Format.number(1_500), "1.50K")
-        XCTAssertEqual(Format.number(2_500_000), "2.50M")
-        XCTAssertEqual(Format.number(8_200_000_000), "8.20B")
-        XCTAssertTrue(Format.percent(0.00000037).contains("%"))
-    }
-
-    func testSaveRoundTrip() {
-        var s = GameState()
-        s.rings = 1234
-        s.promotionLevel = 4
-        s.spinEnergy = 7
-        s.ownedPerks = ["wreath"]
-        s.languageArabic = true
-        let defaults = UserDefaults(suiteName: "dawwar.tests")!
-        defaults.removePersistentDomain(forName: "dawwar.tests")
-        SaveStore.save(s, defaults: defaults)
-        let loaded = SaveStore.load(defaults: defaults)
-        XCTAssertEqual(loaded, s)
-    }
-
-    func testResetKeepsSettings() {
-        var s = GameState()
-        s.rings = 500
-        s.languageArabic = true
-        s.darkTheme = true
-        s.resetProgress()
-        XCTAssertEqual(s.rings, 0)
-        XCTAssertTrue(s.languageArabic)
-    }
-
-    func testGuestRoutes() {
-        var s = GameState()
-        XCTAssertFalse(s.routeUnlocked(1))
-        s.promotionLevel = 4
-        XCTAssertTrue(s.routeUnlocked(1))
-        s.rings = 100_000
-        XCTAssertTrue(s.buyRoute(1))
-        XCTAssertEqual(s.busLevel, 1)
-        XCTAssertGreaterThan(s.routeArrivalPerMinute, s.arrivalPerMinute)
-        s.busLevel = 3
-        XCTAssertTrue(s.routeUnlocked(2))
-    }
-
-    func testReopenAndSpinEnergy() {
-        var s = GameState()
-        XCTAssertFalse(s.canReopen)
-        s.totalAdmitted = 100_000
-        s.rings = 999
-        s.promotionLevel = 6
-        let pending = s.pendingSpinEnergy
-        XCTAssertGreaterThan(pending, 0)
-        let gained = s.reopen()
-        XCTAssertEqual(gained, pending)
-        XCTAssertEqual(s.spinEnergy, pending)
-        XCTAssertEqual(s.totalAdmitted, 0)
-        XCTAssertEqual(s.promotionLevel, 0)
-        XCTAssertEqual(s.rebirths, 1)
-    }
-
-    func testPerksAndContracts() {
-        var s = GameState()
-        s.spinEnergy = 10
-        let wreath = PerkCatalog.all.first { $0.id == "wreath" }!
-        XCTAssertTrue(s.buyPerk(wreath))
-        XCTAssertFalse(s.buyPerk(wreath))
-        XCTAssertTrue(s.hasPerk("wreath"))
-        s.franchisePoints = 1
-        let contract = ContractCatalog.all.first { $0.id == "handsOff" }!
-        XCTAssertTrue(s.signContract(contract))
-        XCTAssertTrue(s.contractActive("handsOff"))
-        XCTAssertGreaterThan(s.arrivalMultiplier, 1)
-        s.toggleContract("handsOff")
-        XCTAssertFalse(s.contractActive("handsOff"))
-    }
-
-    func testBranchCompletionAndSiteChoice() {
-        var s = GameState()
-        s.totalAdmitted = GameState.humanity
-        XCTAssertTrue(s.branchComplete)
-        _ = s.reopen(chooseSite: .luxury)
-        XCTAssertEqual(s.branch, 2)
-        XCTAssertEqual(s.site, .luxury)
-        XCTAssertEqual(s.franchisePoints, 1)
-        XCTAssertEqual(s.feeMultiplier, 1.8, accuracy: 0.001)
-    }
-
-    func testOrbitalGate() {
-        var s = GameState()
-        XCTAssertEqual(s.orbitalStage, 0)
-        XCTAssertFalse(s.addOrbitalCharge(0.4))
-        XCTAssertTrue(s.addOrbitalCharge(0.7))
-        XCTAssertEqual(s.orbitalShips, 1)
-        for _ in 0..<30 { _ = s.addOrbitalCharge(1) }
-        XCTAssertGreaterThan(s.orbitalStars, 0)
-        XCTAssertGreaterThanOrEqual(s.orbitalStage, 1)
-    }
-
-    func testAchievements() {
-        var s = GameState()
-        XCTAssertFalse(s.achievements.first { $0.id == "open" }!.unlocked)
-        s.totalAdmitted = 5
-        XCTAssertTrue(s.achievements.first { $0.id == "open" }!.unlocked)
-        XCTAssertEqual(s.achievements.count, 20)
-    }
-
-    func testEconomySimulation() {
-        // Simulate a first run: admit, buy in order, never go negative.
-        var s = GameState()
-        var minutes = 0
-        while s.totalAdmitted < 5_000, minutes < 600 {
-            minutes += 1
-            let visitors = s.arrivalRate * 60
-            s.admit(visitors: visitors)
-            for upgrade in Upgrade.allCases where s.canAfford(upgrade) {
-                _ = s.buy(upgrade)
+    func testAllLevelsGenerateAndAreSolverVerified() {
+        for n in 1...GameConstants.totalLevels {
+            let level = LevelGenerator.generate(n)
+            XCTAssertEqual(level.number, n)
+            XCTAssertGreaterThanOrEqual(level.blocks.count, 3, "level \(n) too empty")
+            XCTAssertTrue(Certificate.verify(level), "level \(n) not solvable by certificate solver")
+            // Every color used has at least one door.
+            for block in level.blocks {
+                XCTAssertTrue(level.doors.contains { $0.color == block.color },
+                              "level \(n) block \(block.id) has no door")
             }
-            for route in 1...3 where s.routeUnlocked(route) {
-                _ = s.buyRoute(route)
+            // No overlapping blocks at start (generator queue blocks share the entry).
+            var occupied: [Cell: Int] = [:]
+            for block in level.blocks where block.kind != .generator {
+                for cell in block.homeCells {
+                    XCTAssertNil(occupied[cell], "level \(n) overlap at \(cell)")
+                    occupied[cell] = block.id
+                    XCTAssertTrue(cell.x >= 0 && cell.y >= 0 && cell.x < level.width && cell.y < level.height,
+                                  "level \(n) block out of bounds")
+                    XCTAssertFalse(level.voidCells.contains(cell), "level \(n) block on void")
+                }
             }
-            XCTAssertGreaterThanOrEqual(s.rings, 0)
         }
-        XCTAssertGreaterThanOrEqual(s.totalAdmitted, 5_000)
+    }
+
+    func testGenerationIsDeterministic() {
+        XCTAssertEqual(LevelGenerator.generate(119), LevelGenerator.generate(119))
+        XCTAssertEqual(LevelGenerator.generate(7), LevelGenerator.generate(7))
+    }
+
+    func testDifficultyRampsUpInTrend() {
+        var scores: [Double] = []
+        for n in 1...GameConstants.totalLevels {
+            scores.append(LevelGenerator.difficulty(LevelGenerator.generate(n)))
+        }
+        // 10-level moving averages must strictly increase: every stretch of
+        // the game is measurably harder than the one before.
+        var averages: [Double] = []
+        for start in stride(from: 0, to: GameConstants.totalLevels, by: 10) {
+            let slice = scores[start..<(start + 10)]
+            averages.append(slice.reduce(0, +) / 10)
+        }
+        for i in 1..<averages.count {
+            XCTAssertGreaterThan(averages[i], averages[i - 1],
+                                 "difficulty average must rise (bucket \(i))")
+        }
+        // Timer pressure (seconds per block) tightens over the game.
+        XCTAssertLessThan(GameConstants.params(for: 240).secondsPerBlock,
+                          GameConstants.params(for: 1).secondsPerBlock)
+        XCTAssertGreaterThan(GameConstants.params(for: 240).blockCount,
+                             GameConstants.params(for: 1).blockCount)
+    }
+
+    func testHardAndSuperHardLabels() {
+        XCTAssertEqual(GameConstants.params(for: 5).label, .hard)
+        XCTAssertEqual(GameConstants.params(for: 10).label, .superHard)
+        XCTAssertEqual(GameConstants.params(for: 119).label, .normal)
+        XCTAssertEqual(GameConstants.params(for: 120).label, .superHard)
+    }
+
+    func testObstaclesAppearAfterIntroduction() {
+        var sawIce = false, sawPanel = false, sawGenerator = false
+        var sawDynamite = false, sawLock = false, sawOneWay = false
+        for n in 1...GameConstants.totalLevels {
+            let level = LevelGenerator.generate(n)
+            if level.doors.contains(where: { $0.ice > 0 }) { sawIce = true }
+            if level.panel != nil { sawPanel = true }
+            if level.generator != nil { sawGenerator = true }
+            if level.blocks.contains(where: { $0.kind == .dynamite }) { sawDynamite = true }
+            if level.blocks.contains(where: { $0.kind == .locked }) { sawLock = true }
+            if !level.oneWays.isEmpty { sawOneWay = true }
+        }
+        XCTAssertTrue(sawIce && sawPanel && sawGenerator && sawDynamite && sawLock && sawOneWay)
+    }
+
+    // MARK: Hand-built board helpers
+
+    private func makeLevel(blocks: [BlockSpec], doors: [DoorSpec],
+                           panel: PanelSpec? = nil, generator: GeneratorSpec? = nil,
+                           oneWays: [String: String] = [:]) -> LevelSpec {
+        LevelSpec(number: 1, width: 5, height: 6, blocks: blocks, doors: doors,
+                  panel: panel, generator: generator, voidCells: [], oneWays: oneWays,
+                  timerSeconds: 120, label: .normal)
+    }
+
+    private var square: [Cell] { GameConstants.shapes[6] } // 2x2
+    private var dominoH: [Cell] { GameConstants.shapes[0] }
+
+    // MARK: Movement & collision
+
+    func testSlideBlockedByOtherBlockAndWall() {
+        let a = BlockSpec(id: 0, kind: .normal, shape: dominoH, color: 0, x: 0, y: 0)
+        let b = BlockSpec(id: 1, kind: .normal, shape: dominoH, color: 1, x: 2, y: 0)
+        let level = makeLevel(blocks: [a, b], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 2, ice: 0),
+            DoorSpec(color: 1, edge: .right, start: 0, length: 2, ice: 0),
+        ])
+        var state = PlayState(level: level)
+        XCTAssertFalse(state.moveBlock(id: 0, to: Cell(x: 1, y: 0), level: level),
+                       "cannot slide into another block")
+        XCTAssertTrue(state.moveBlock(id: 0, to: Cell(x: 0, y: 3), level: level))
+        XCTAssertEqual(state.positions[0], Cell(x: 0, y: 3))
+        XCTAssertFalse(state.moveBlock(id: 0, to: Cell(x: 4, y: 3), level: level),
+                       "cannot slide through the wall")
+        XCTAssertFalse(state.moveBlock(id: 0, to: Cell(x: 1, y: 4), level: level),
+                       "diagonal moves are not allowed")
+    }
+
+    func testDoorColorMatching() {
+        let red = BlockSpec(id: 0, kind: .normal, shape: square, color: 5, x: 0, y: 1)
+        let level = makeLevel(blocks: [red], doors: [
+            DoorSpec(color: 0, edge: .left, start: 1, length: 3, ice: 0),
+            DoorSpec(color: 5, edge: .right, start: 1, length: 3, ice: 0),
+        ])
+        XCTAssertNil(Rules.exitDoor(block: red, at: Cell(x: 0, y: 1), level: level, exits: 0),
+                     "wrong-color door must not let the block out")
+        XCTAssertNotNil(Rules.exitDoor(block: red, at: Cell(x: 3, y: 1), level: level, exits: 0))
+        XCTAssertNil(Rules.exitDoor(block: red, at: Cell(x: 3, y: 4), level: level, exits: 0),
+                     "door span must cover the block")
+    }
+
+    // MARK: Obstacle counters
+
+    func testIceDoorOpensAfterExits() {
+        let a = BlockSpec(id: 0, kind: .normal, shape: square, color: 0, x: 0, y: 0)
+        let b = BlockSpec(id: 1, kind: .normal, shape: square, color: 1, x: 3, y: 0)
+        let level = makeLevel(blocks: [a, b], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 3, ice: 1),
+            DoorSpec(color: 1, edge: .right, start: 0, length: 3, ice: 0),
+        ])
+        var state = PlayState(level: level)
+        XCTAssertNil(Rules.exitDoor(block: a, at: Cell(x: 0, y: 0), level: level, exits: state.exits))
+        state.removeBlock(id: 1, level: level)
+        XCTAssertNotNil(Rules.exitDoor(block: a, at: Cell(x: 0, y: 0), level: level, exits: state.exits))
+    }
+
+    func testPanelOpensAndRevealsBlocks() {
+        let hidden = BlockSpec(id: 0, kind: .panel, shape: dominoH, color: 0, x: 0, y: 0)
+        let outside = BlockSpec(id: 1, kind: .normal, shape: square, color: 1, x: 3, y: 3)
+        let panel = PanelSpec(x: 0, y: 0, w: 3, h: 2, counter: 1)
+        let level = makeLevel(blocks: [hidden, outside], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 2, ice: 0),
+            DoorSpec(color: 1, edge: .right, start: 3, length: 3, ice: 0),
+        ], panel: panel)
+        var state = PlayState(level: level)
+        XCTAssertFalse(Rules.isMovable(block: hidden, level: level, state: state))
+        XCTAssertFalse(Rules.canPlace(block: outside, at: Cell(x: 1, y: 0), level: level, state: state),
+                       "closed panel area is walled off")
+        let events = state.removeBlock(id: 1, level: level)
+        XCTAssertTrue(events.panelOpened)
+        XCTAssertTrue(Rules.isMovable(block: hidden, level: level, state: state))
+    }
+
+    func testGeneratorSpawnsQueuedBlocks() {
+        let first = BlockSpec(id: 0, kind: .generator, shape: dominoH, color: 0, x: 3, y: 2)
+        let second = BlockSpec(id: 1, kind: .generator, shape: dominoH, color: 1, x: 3, y: 2)
+        let level = makeLevel(blocks: [first, second], doors: [
+            DoorSpec(color: 0, edge: .right, start: 2, length: 2, ice: 0),
+            DoorSpec(color: 1, edge: .right, start: 2, length: 2, ice: 0),
+        ], generator: GeneratorSpec(entryX: 3, entryY: 2, queue: [0, 1]))
+        var state = PlayState(level: level)
+        XCTAssertNotNil(state.positions[0])
+        XCTAssertNil(state.positions[1], "second block waits in the machine")
+        let events = state.removeBlock(id: 0, level: level)
+        XCTAssertEqual(events.spawnedId, 1)
+        XCTAssertEqual(state.positions[1], Cell(x: 3, y: 2))
+        let winEvents = state.removeBlock(id: 1, level: level)
+        XCTAssertTrue(winEvents.won)
+    }
+
+    func testLockedBlockNeedsKey() {
+        var locked = BlockSpec(id: 0, kind: .locked, shape: square, color: 0, x: 0, y: 0)
+        locked.keyId = 1
+        let key = BlockSpec(id: 1, kind: .key, shape: dominoH, color: 1, x: 3, y: 4)
+        let level = makeLevel(blocks: [locked, key], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 3, ice: 0),
+            DoorSpec(color: 1, edge: .right, start: 4, length: 2, ice: 0),
+        ])
+        var state = PlayState(level: level)
+        XCTAssertFalse(Rules.isMovable(block: locked, level: level, state: state))
+        state.removeBlock(id: 1, level: level)
+        XCTAssertTrue(Rules.isMovable(block: locked, level: level, state: state))
+    }
+
+    func testDynamiteExplodesWhenCounterRunsOut() {
+        var dynamite = BlockSpec(id: 0, kind: .dynamite, shape: dominoH, color: 0, x: 0, y: 0)
+        dynamite.dynamiteCounter = 2
+        let a = BlockSpec(id: 1, kind: .normal, shape: dominoH, color: 1, x: 3, y: 0)
+        let b = BlockSpec(id: 2, kind: .normal, shape: dominoH, color: 2, x: 3, y: 2)
+        let level = makeLevel(blocks: [dynamite, a, b], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 2, ice: 0),
+            DoorSpec(color: 1, edge: .right, start: 0, length: 2, ice: 0),
+            DoorSpec(color: 2, edge: .right, start: 2, length: 2, ice: 0),
+        ])
+        var state = PlayState(level: level)
+        XCTAssertFalse(state.removeBlock(id: 1, level: level).exploded)
+        XCTAssertTrue(state.removeBlock(id: 2, level: level).exploded,
+                      "second exit reaches the dynamite counter")
+    }
+
+    func testOneWayTileEntryDirection() {
+        let a = BlockSpec(id: 0, kind: .normal, shape: dominoH, color: 0, x: 0, y: 2)
+        let level = makeLevel(blocks: [a], doors: [
+            DoorSpec(color: 0, edge: .left, start: 2, length: 2, ice: 0),
+        ], oneWays: ["2,2": "1,0"])
+        var state = PlayState(level: level)
+        XCTAssertTrue(state.moveBlock(id: 0, to: Cell(x: 1, y: 2), level: level),
+                      "entering with the arrow is allowed")
+        XCTAssertTrue(state.moveBlock(id: 0, to: Cell(x: 3, y: 2), level: level))
+        XCTAssertFalse(state.moveBlock(id: 0, to: Cell(x: 1, y: 2), level: level),
+                       "entering against the arrow is blocked")
+    }
+
+    // MARK: Boosters (core removal semantics)
+
+    func testBoosterRemovalCountsAsExit() {
+        let a = BlockSpec(id: 0, kind: .normal, shape: square, color: 0, x: 0, y: 0)
+        let b = BlockSpec(id: 1, kind: .normal, shape: square, color: 0, x: 3, y: 0)
+        let level = makeLevel(blocks: [a, b], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 3, ice: 0),
+        ])
+        var state = PlayState(level: level)
+        // Rocket removes one; UFO removes every block of the color.
+        state.removeBlock(id: 0, level: level)
+        XCTAssertEqual(state.exits, 1)
+        let events = state.removeBlock(id: 1, level: level)
+        XCTAssertTrue(events.won)
+    }
+
+    // MARK: Hint solver
+
+    func testHintReturnsLegalMoveOnSampleLevels() {
+        for n in [1, 5, 10, 30, 50, 80, 100, 119, 150, 200, 240] {
+            let level = LevelGenerator.generate(n)
+            let state = PlayState(level: level)
+            let result = HintSolver.hint(level: level, state: state)
+            switch result {
+            case .move(let move):
+                XCTAssertNotNil(state.positions[move.blockId], "level \(n) hint block must be present")
+                if let block = level.block(move.blockId) {
+                    XCTAssertTrue(Rules.isMovable(block: block, level: level, state: state),
+                                  "level \(n) hint block must be movable")
+                }
+            case .unsolvable:
+                XCTFail("level \(n) initial state must not be unsolvable")
+            case .unknown:
+                XCTFail("level \(n) hint solver should find a move")
+            }
+        }
+    }
+
+    func testFollowingHintsSolvesEarlyLevel() {
+        let level = LevelGenerator.generate(3)
+        var state = PlayState(level: level)
+        var steps = 0
+        while !state.isWon(level: level) && steps < 200 {
+            steps += 1
+            guard case .move(let move) = HintSolver.hint(level: level, state: state) else {
+                XCTFail("hint failed at step \(steps)")
+                return
+            }
+            guard let block = level.block(move.blockId), let pos = state.positions[move.blockId] else {
+                XCTFail("hint block missing")
+                return
+            }
+            if move.isExit {
+                XCTAssertNotNil(Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits),
+                                "hint exit must be through a matching open door")
+                let events = state.removeBlock(id: move.blockId, level: level)
+                XCTAssertFalse(events.exploded)
+            } else {
+                let target = Cell(x: pos.x + move.dx, y: pos.y + move.dy)
+                XCTAssertTrue(state.moveBlock(id: move.blockId, to: target, level: level),
+                              "hint slide must be legal")
+            }
+        }
+        XCTAssertTrue(state.isWon(level: level), "following free hints must solve the level")
+    }
+
+    func testHintDetectsIceDeadlockAsUnsolvable() {
+        // Both doors frozen behind counters that can never be reached.
+        let a = BlockSpec(id: 0, kind: .normal, shape: square, color: 0, x: 0, y: 0)
+        let b = BlockSpec(id: 1, kind: .normal, shape: square, color: 1, x: 3, y: 0)
+        let level = makeLevel(blocks: [a, b], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 3, ice: 5),
+            DoorSpec(color: 1, edge: .right, start: 0, length: 3, ice: 5),
+        ])
+        let state = PlayState(level: level)
+        XCTAssertTrue(HintSolver.isProvablyUnsolvable(level: level, state: state))
+        XCTAssertEqual(HintSolver.hint(level: level, state: state), .unsolvable)
+    }
+
+    // MARK: Save / load
+
+    func testPlayStateCodableRoundTrip() throws {
+        let level = LevelGenerator.generate(42)
+        var state = PlayState(level: level)
+        if let first = level.blocks.first(where: { state.positions[$0.id] != nil }) {
+            state.removeBlock(id: first.id, level: level)
+        }
+        let data = try JSONEncoder().encode(state)
+        let decoded = try JSONDecoder().decode(PlayState.self, from: data)
+        XCTAssertEqual(decoded, state)
+    }
+
+    func testUndoSnapshotRestoresState() {
+        let level = LevelGenerator.generate(9)
+        var state = PlayState(level: level)
+        let snapshot = state
+        if let first = level.blocks.first(where: { state.positions[$0.id] != nil }) {
+            state.removeBlock(id: first.id, level: level)
+        }
+        XCTAssertNotEqual(state, snapshot)
+        state = snapshot
+        XCTAssertEqual(state.exits, 0)
+        XCTAssertEqual(state.positions.count, snapshot.positions.count)
     }
 }

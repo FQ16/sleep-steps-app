@@ -1,5 +1,5 @@
 build/
 Payload/
 *.ipa
-Dawwar.xcodeproj/
+SleepSteps.xcodeproj/
 Dawwar/Assets.xcassets/AppIcon.appiconset/*.png

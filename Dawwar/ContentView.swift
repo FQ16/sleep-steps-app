@@ -1,1834 +1,1686 @@
 import SwiftUI
-import UIKit
-import AudioToolbox
 
-// MARK: - Simulation entities
+// MARK: - Palette (own artwork style inspired by the reference screenshot)
 
-enum AgentState { case queue, loaded, exiting, flying, landed }
-
-struct Agent: Identifiable {
-    let id = UUID()
-    var kind: GuestKind = .visitor
-    var pos: CGPoint
-    var state: AgentState = .queue
-    var chamber: Int = 0
-    var slot: Int = 0
-    var velocity: CGVector = .zero
-    var rotation: Double = 0
-    var phase: Double = Double.random(in: 0...6.28)
-    var hasHair: Bool = Bool.random()
-    var landedTimer: Double = 0
-    var scale: Double { kind == .giant ? 3.0 : 1.0 }
+struct BlockPalette {
+    var light: Color
+    var main: Color
+    var dark: Color
 }
 
-struct Vehicle: Identifiable {
-    let id = UUID()
-    var kind: Int // 1 bus, 2 train, 3 plane/helicopter
-    var pos: CGPoint
-    var speed: Double
-    var dropped = false
+let palettes: [BlockPalette] = [
+    BlockPalette(light: Color(red: 1.0, green: 0.72, blue: 0.35), main: Color(red: 0.98, green: 0.52, blue: 0.10), dark: Color(red: 0.78, green: 0.34, blue: 0.02)), // orange
+    BlockPalette(light: Color(red: 0.78, green: 0.55, blue: 1.0), main: Color(red: 0.58, green: 0.30, blue: 0.95), dark: Color(red: 0.40, green: 0.16, blue: 0.75)), // purple
+    BlockPalette(light: Color(red: 0.40, green: 0.72, blue: 1.0), main: Color(red: 0.10, green: 0.48, blue: 0.98), dark: Color(red: 0.03, green: 0.30, blue: 0.78)), // blue
+    BlockPalette(light: Color(red: 0.45, green: 0.95, blue: 0.65), main: Color(red: 0.08, green: 0.78, blue: 0.45), dark: Color(red: 0.02, green: 0.55, blue: 0.30)), // green
+    BlockPalette(light: Color(red: 1.0, green: 0.90, blue: 0.45), main: Color(red: 0.99, green: 0.78, blue: 0.08), dark: Color(red: 0.82, green: 0.58, blue: 0.02)), // yellow
+    BlockPalette(light: Color(red: 1.0, green: 0.55, blue: 0.45), main: Color(red: 0.95, green: 0.22, blue: 0.16), dark: Color(red: 0.72, green: 0.08, blue: 0.08)), // red
+    BlockPalette(light: Color(red: 0.55, green: 0.95, blue: 1.0), main: Color(red: 0.10, green: 0.80, blue: 0.92), dark: Color(red: 0.02, green: 0.55, blue: 0.70)), // cyan
+    BlockPalette(light: Color(red: 1.0, green: 0.65, blue: 0.90), main: Color(red: 0.96, green: 0.35, blue: 0.72), dark: Color(red: 0.75, green: 0.16, blue: 0.52)), // pink
+]
+
+func palette(_ color: Int) -> BlockPalette {
+    palettes[((color % palettes.count) + palettes.count) % palettes.count]
 }
 
-struct Balloon: Identifiable {
-    let id = UUID()
-    var pos: CGPoint
-    var age: Double = 0
-}
-
-struct FloatText: Identifiable {
-    let id = UUID()
-    var pos: CGPoint
-    var text: String
-    var age: Double = 0
-}
-
-// MARK: - View model
-
-final class GameViewModel: ObservableObject {
-    @Published var state: GameState
-    @Published var frame: Int = 0
-    @Published var selected: Upgrade? = nil
-    @Published var showRoutes = false
-    @Published var showMenu = false
-    @Published var showOrbital = false
-    @Published var toast: String? = nil
-
-    var agents: [Agent] = []
-    var vehicles: [Vehicle] = []
-    var balloons: [Balloon] = []
-    var floatTexts: [FloatText] = []
-
-    var angle: Double = 0.6
-    var angularVelocity: Double = 0
-    var combo: Int = 0
-    var comboTimer: Double = 0
-    var onlookerBonus: Double = 0
-    var gulp: Double = 0
-    var rushRemaining: Double = 0
-    var wind: Double = 0
-
-    var playSize: CGSize = CGSize(width: 390, height: 700)
-    var isDragging = false
-    var dragAngle: Double = 0
-    private var lastDragAngle: Double? = nil
-    private var lastDragTime: Date? = nil
-    private var dragMoved: Double = 0
-
-    private var timer: Timer?
-    private var lastTick = Date()
-    private var spawnAccumulator: Double = 0
-    private var vehicleTimers: [Int: Double] = [1: 6, 2: 14, 3: 22]
-    private var balloonTimer: Double = 25
-    private var rushTimer: Double = 75
-    private var adminTimer: Double = 0
-    private var saveTimer: Double = 0
-    private var toastTimer: Double = 0
-    private var seeded = false
-
-    var ar: Bool { state.languageArabic }
-    func t(_ en: String, _ arText: String) -> String { ar ? arText : en }
-
-    var doorCenter: CGPoint { CGPoint(x: playSize.width / 2, y: playSize.height * 0.40) }
-    var doorRadius: CGFloat {
-        let base = min(playSize.width * 0.335, 175)
-        return min(playSize.width * 0.46, base * CGFloat(state.doorScale))
-    }
-    var queueAgents: [Agent] { agents.filter { $0.state == .queue } }
-    var needVisitors: Bool { queueAgents.isEmpty && abs(angularVelocity) > 1.2 }
-
-    init() {
-        var loaded = SaveStore.load() ?? GameState()
-        // Offline automatic-drive progress.
-        if loaded.lastSeen > 0 {
-            let away = Date().timeIntervalSince1970 - loaded.lastSeen
-            let off = loaded.offlineProgress(secondsAway: away)
-            if off.visitors > 0 {
-                let mult = loaded.hasPerk("nightShift") ? 2.0 : 1.0
-                loaded.admit(visitors: off.visitors * mult)
-            }
-        }
-        state = loaded
-        startTimer()
-    }
-
-    func startTimer() {
-        timer?.invalidate()
-        lastTick = Date()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
-    }
-
-    func seedIfNeeded() {
-        guard !seeded, playSize.width > 50 else { return }
-        seeded = true
-        for i in 0..<7 {
-            agents.append(Agent(pos: CGPoint(x: playSize.width * CGFloat(0.08 + 0.05 * Double(i % 3)),
-                                             y: playSize.height * CGFloat(0.78 + 0.04 * Double(i / 3)))))
-        }
-        if !state.seenIntro {
-            toast = t("Hold and move in a circle", "اضغط وحرّك إصبعك بحركة دائرية")
-        }
-    }
-
-    func save() {
-        state.lastSeen = Date().timeIntervalSince1970
-        SaveStore.save(state)
-    }
-
-    // MARK: Spawning
-    private func specialKind() -> GuestKind {
-        let roll = Double.random(in: 0...1)
-        let giantChance = (state.branch > 1 || state.hasPerk("giantInvitation") || state.contractActive("giantRegulars")) ? 0.012 : 0.0
-        if roll < giantChance { return .giant }
-        if state.site == .luxury, roll < 0.05 { return .vip }
-        if state.totalAdmitted > 2_000, roll < 0.012 { return .idol }
-        if state.totalAdmitted > 800, roll < 0.03 { return .parade }
-        if state.totalAdmitted > 300, roll < 0.05 { return .tourGuide }
-        if state.totalAdmitted > 150, roll < 0.07 { return .delivery }
-        if state.totalAdmitted > 80, roll < 0.10 { return .courier }
-        if state.totalAdmitted > 40, roll < 0.13 { return .repairRobot }
-        return .visitor
-    }
-
-    private func spawnAgent(from pos: CGPoint? = nil) {
-        guard agents.count < state.crowdLimit else { return }
-        let fromLeft = Bool.random()
-        let start = pos ?? CGPoint(x: fromLeft ? -20 : playSize.width + 20,
-                                   y: playSize.height * CGFloat(Double.random(in: 0.72...0.92)))
-        var agent = Agent(pos: start)
-        agent.kind = specialKind()
-        if !state.seenGuests.contains(agent.kind.rawValue) { state.seenGuests.append(agent.kind.rawValue) }
-        agents.append(agent)
-    }
-
-    // MARK: Main tick
-    func tick() {
-        let now = Date()
-        var dt = now.timeIntervalSince(lastTick)
-        lastTick = now
-        dt = min(max(dt, 0), 0.05)
-        guard dt > 0 else { return }
-        seedIfNeeded()
-        state.playSeconds += dt
-
-        // Rush hour scheduling.
-        if rushRemaining > 0 {
-            rushRemaining -= dt
-        } else {
-            rushTimer -= dt
-            if rushTimer <= 0 {
-                rushRemaining = 20
-                rushTimer = state.contractActive("rushHourClub") ? 55 : 105
-                state.rushHoursSeen += 1
-                showToast(t("Rush Hour!", "ساعة الذروة!"))
-            }
-        }
-        // Wind at the seaside.
-        wind = state.site == .seaside ? sin(state.playSeconds / 9.0) * 0.9 : 0
-
-        // Arrivals.
-        let rushMult = rushRemaining > 0 ? 4.0 : 1.0
-        let onlookerMult = 1.0 + onlookerBonus / 100.0
-        spawnAccumulator += state.arrivalRate * rushMult * onlookerMult * dt / max(1, state.batchSize) * 3
-        while spawnAccumulator >= 1 {
-            spawnAccumulator -= 1
-            spawnAgent()
-        }
-
-        updateVehicles(dt: dt)
-        updateBalloons(dt: dt)
-        updateDoor(dt: dt)
-        updateAgents(dt: dt)
-
-        // Combo / onlooker decay.
-        if comboTimer > 0 {
-            comboTimer -= dt
-            if comboTimer <= 0 { combo = 0 }
-        }
-        onlookerBonus = max(0, onlookerBonus - dt * 2.2)
-
-        // Admin Team auto-buy.
-        adminTimer += dt
-        if adminTimer >= 1 {
-            adminTimer = 0
-            adminBuy()
-        }
-
-        // Floating texts.
-        for i in floatTexts.indices { floatTexts[i].age += dt; floatTexts[i].pos.y -= CGFloat(dt * 34) }
-        floatTexts.removeAll { $0.age > 1.1 }
-
-        if toastTimer > 0 {
-            toastTimer -= dt
-            if toastTimer <= 0 { toast = nil }
-        }
-        saveTimer += dt
-        if saveTimer > 3 { saveTimer = 0; save() }
-        frame &+= 1
-    }
-
-    func showToast(_ text: String) { toast = text; toastTimer = 3.2 }
-
-    private func adminBuy() {
-        guard state.hasPerk("adminTeam"), state.adminTeamOn else { return }
-        let candidates = Upgrade.allCases
-            .filter { !state.adminSkipped.contains($0.rawValue) && state.canAfford($0) && isUnlocked($0) }
-            .sorted { state.cost(of: $0) < state.cost(of: $1) }
-        if let first = candidates.first { _ = state.buy(first) }
-    }
-
-    func isUnlocked(_ upgrade: Upgrade) -> Bool {
-        switch upgrade {
-        case .promotion, .gear: return true
-        case .blade: return state.totalAdmitted >= 20 || state.bladeLevel > 0
-        case .automaticDrive: return state.totalAdmitted >= 50 || state.automaticDriveLevel > 0
-        case .expansion: return state.totalAdmitted >= 140 || state.expansionLevel > 0
-        case .admissionFee: return state.totalAdmitted >= 280 || state.admissionFeeLevel > 0
-        case .flywheel: return state.totalAdmitted >= 480 || state.flywheelLevel > 0
-        case .groupAdmission: return state.totalAdmitted >= 900 || state.groupAdmissionLevel > 0
-        }
-    }
-    var unlockedUpgrades: [Upgrade] { Upgrade.allCases.filter { isUnlocked($0) } }
-
-    // MARK: Door physics
-    private func updateDoor(dt: Double) {
-        if state.automaticDriveOn, state.automaticDriveLevel > 0, !isDragging {
-            let target = state.automaticSpeed
-            angularVelocity += (target - angularVelocity) * min(1, dt * 1.6)
-        } else if isDragging, state.holdToTurn, dragMoved < 0.02 {
-            let top = state.maxAngularVelocity
-            let assist = top * (0.6 + 0.4 * Double(state.gearLevel) / 9.0)
-            angularVelocity += (assist - angularVelocity) * min(1, dt * 2.2)
-            addGulp(dt * 0.06)
-        } else if !isDragging {
-            angularVelocity = state.decayedVelocity(angularVelocity, dt: dt)
-        }
-        angularVelocity += wind * dt * 0.35
-        let cap = state.maxAngularVelocity + (state.site == .seaside ? 1.5 : 0)
-        angularVelocity = min(cap, max(-cap, angularVelocity))
-
-        let previous = angle
-        angle += angularVelocity * dt
-        handleChamberCrossings(from: previous, to: angle)
-    }
-
-    private func normalized(_ a: Double) -> Double {
-        var x = a.truncatingRemainder(dividingBy: 2 * Double.pi)
-        if x < 0 { x += 2 * Double.pi }
-        return x
-    }
-    private func crossed(from: Double, to: Double, target: Double) -> Bool {
-        // Positive (clockwise) crossings only for loading/unloading.
-        guard to > from else { return false }
-        let span = to - from
-        let offset = normalized(target - from)
-        return offset > 0 && offset <= span
-    }
-
-    private func handleChamberCrossings(from: Double, to: Double) {
-        let entrance = Double.pi / 2        // south gap
-        let exit = -Double.pi / 2           // north gap
-        for chamber in 0..<4 {
-            let centerFrom = from + Double(chamber) * Double.pi / 2 + Double.pi / 4
-            let centerTo = to + Double(chamber) * Double.pi / 2 + Double.pi / 4
-            if crossed(from: centerFrom, to: centerTo, target: entrance) {
-                loadChamber(chamber)
-            }
-            if crossed(from: centerFrom, to: centerTo, target: exit) {
-                unloadChamber(chamber)
-            }
-        }
-    }
-
-    private func loadChamber(_ chamber: Int) {
-        let already = agents.filter { $0.state == .loaded && $0.chamber == chamber }.count
-        var capacity = state.capacityPerChamber - already
-        guard capacity > 0 else { return }
-        // Nearest queued agents to the entrance board first; giants board alone.
-        let entrancePoint = CGPoint(x: doorCenter.x, y: doorCenter.y + doorRadius * 0.95)
-        let waiting = agents.indices
-            .filter { agents[$0].state == .queue }
-            .sorted { hypot(agents[$0].pos.x - entrancePoint.x, agents[$0].pos.y - entrancePoint.y)
-                    < hypot(agents[$1].pos.x - entrancePoint.x, agents[$1].pos.y - entrancePoint.y) }
-        var slot = already
-        for idx in waiting {
-            if capacity <= 0 { break }
-            if agents[idx].kind == .giant, already > 0 { continue }
-            agents[idx].state = .loaded
-            agents[idx].chamber = chamber
-            agents[idx].slot = slot
-            slot += 1
-            capacity -= agents[idx].kind == .giant ? 99 : 1
-        }
-    }
-
-    private func unloadChamber(_ chamber: Int) {
-        let speed = abs(angularVelocity)
-        for idx in agents.indices where agents[idx].state == .loaded && agents[idx].chamber == chamber {
-            let kind = agents[idx].kind
-            if speed > state.flingThreshold, kind != .giant {
-                // Fling!
-                combo += 1
-                comboTimer = 2.6
-                state.bestCombo = max(state.bestCombo, combo)
-                state.totalFlings += state.batchSize
-                onlookerBonus = min(100, onlookerBonus + 4)
-                let bonus = state.flingBonus(combo: combo) * kind.payMultiplier
-                    * (state.contractActive("handsOn") ? 1.5 : 1)
-                state.rings += bonus * state.batchSize
-                state.totalEarned += bonus * state.batchSize
-                agents[idx].state = .flying
-                let a = angle + Double(chamber) * Double.pi / 2 + Double.pi / 4
-                let tangent = CGVector(dx: CGFloat(-sin(a)), dy: CGFloat(cos(a) * 0.78))
-                let power = CGFloat(speed) * 46
-                agents[idx].velocity = CGVector(dx: tangent.dx * power + CGFloat.random(in: -40...40),
-                                                dy: tangent.dy * power - 190)
-                addFloat(at: agents[idx].pos, text: "Fling ×\(combo)")
-                feedback(fling: true)
-            } else {
-                let visitors = state.batchSize * (kind == .giant ? 40 : 1)
-                let earned = state.admit(visitors: visitors) * kind.payMultiplier
-                if kind.payMultiplier > 1 {
-                    state.rings += earned - visitors * state.admissionFee
-                    state.totalEarned += earned - visitors * state.admissionFee
-                }
-                agents[idx].state = .exiting
-                agents[idx].pos = CGPoint(x: doorCenter.x + CGFloat.random(in: -24...24),
-                                          y: doorCenter.y - doorRadius * 0.92)
-                addFloat(at: agents[idx].pos, text: "+◎\(Format.number(earned))")
-                if kind == .giant { showToast(t("Giant guest pays up!", "العملاق دفع مبلغًا كبيرًا!")) }
-            }
-        }
-        if state.branchComplete, !state.endingSeen {
-            state.endingSeen = true
-            showToast(t("All of humanity is in!", "دخلت البشرية كلها!"))
-        }
-    }
-
-    private func addFloat(at pos: CGPoint, text: String) {
-        guard floatTexts.count < 14 else { return }
-        floatTexts.append(FloatText(pos: pos, text: text))
-    }
-
-    func addGulp(_ amount: Double) {
-        gulp += amount * (state.hasPerk("gulpMaster") ? 2 : 1)
-        if gulp >= 1 {
-            gulp = 0
-            state.drawTickets += 1
-            // Gulp: the door swallows everyone waiting, with a bonus.
-            let waiting = agents.indices.filter { agents[$0].state == .queue }
-            var total: Double = 0
-            for idx in waiting {
-                total += state.admit(visitors: state.batchSize) * 1.5
-                agents[idx].state = .exiting
-                agents[idx].pos = CGPoint(x: doorCenter.x + CGFloat.random(in: -30...30),
-                                          y: doorCenter.y - doorRadius * 0.9)
-            }
-            showToast(t("Gulp! +◎\(Format.number(total)) · Prize ticket earned",
-                        "بلع! +◎\(Format.number(total)) · حصلت على تذكرة سحب"))
-            feedback(fling: true)
-        }
-    }
-
-    // MARK: Agents movement
-    private func updateAgents(dt: Double) {
-        let entrance = CGPoint(x: doorCenter.x, y: doorCenter.y + doorRadius * 1.12)
-        let queueList = agents.indices.filter { agents[$0].state == .queue }
-        var queueRank: [Int: Int] = [:]
-        for (rank, idx) in queueList.enumerated() { queueRank[idx] = rank }
-
-        for idx in agents.indices {
-            agents[idx].phase += dt * 9
-            switch agents[idx].state {
-            case .queue:
-                let rank = queueRank[idx] ?? 0
-                let col = rank % 7, row = rank / 7
-                let target = CGPoint(x: entrance.x + CGFloat(col - 3) * 17 + CGFloat(row % 2) * 8,
-                                     y: entrance.y + CGFloat(row) * 19)
-                move(&agents[idx], toward: target, speed: agents[idx].kind == .giant ? 34 : 74, dt: dt)
-            case .loaded:
-                let a = angle + Double(agents[idx].chamber) * Double.pi / 2 + Double.pi / 4
-                    + Double(agents[idx].slot % 3 - 1) * 0.16
-                let r = doorRadius * (0.58 + 0.13 * CGFloat(agents[idx].slot / 3))
-                agents[idx].pos = CGPoint(x: doorCenter.x + CGFloat(cos(a)) * r,
-                                          y: doorCenter.y + CGFloat(sin(a)) * r * 0.78)
-                agents[idx].rotation = 0
-            case .exiting:
-                let target = CGPoint(x: agents[idx].pos.x < doorCenter.x ? -30 : playSize.width + 30,
-                                     y: playSize.height * 0.10)
-                move(&agents[idx], toward: target, speed: 92, dt: dt)
-            case .flying:
-                agents[idx].velocity.dy += CGFloat(dt * 620)
-                agents[idx].pos.x += agents[idx].velocity.dx * CGFloat(dt)
-                agents[idx].pos.y += agents[idx].velocity.dy * CGFloat(dt)
-                agents[idx].rotation += dt * 9
-                // Pop balloons on contact.
-                for b in balloons where hypot(b.pos.x - agents[idx].pos.x, b.pos.y - agents[idx].pos.y) < 34 {
-                    popBalloon(b.id)
-                }
-                if agents[idx].pos.y > playSize.height * 0.86, agents[idx].velocity.dy > 0 {
-                    agents[idx].pos.y = playSize.height * 0.86
-                    agents[idx].state = .landed
-                    agents[idx].landedTimer = 0.9
-                    agents[idx].rotation = 0
-                }
-                if agents[idx].pos.x < -40 { agents[idx].pos.x = -40; agents[idx].velocity.dx = abs(agents[idx].velocity.dx) * 0.5 }
-                if agents[idx].pos.x > playSize.width + 40 { agents[idx].pos.x = playSize.width + 40; agents[idx].velocity.dx = -abs(agents[idx].velocity.dx) * 0.5 }
-            case .landed:
-                agents[idx].landedTimer -= dt
-                if agents[idx].landedTimer <= 0 { agents[idx].state = .queue } // get up, rejoin line
-            }
-        }
-        agents.removeAll { $0.state == .exiting && ($0.pos.x < -24 || $0.pos.x > playSize.width + 24) }
-    }
-
-    private func move(_ agent: inout Agent, toward target: CGPoint, speed: Double, dt: Double) {
-        let dx = target.x - agent.pos.x, dy = target.y - agent.pos.y
-        let dist = hypot(dx, dy)
-        guard dist > 2 else { return }
-        let step = min(dist, CGFloat(speed * dt))
-        agent.pos.x += dx / dist * step
-        agent.pos.y += dy / dist * step
-    }
-
-    // MARK: Vehicles & balloons
-    private func updateVehicles(dt: Double) {
-        for route in 1...3 where state.routeLevel(route) > 0 {
-            vehicleTimers[route, default: 10] -= dt
-            if vehicleTimers[route, default: 10] <= 0 {
-                vehicleTimers[route] = max(5, 26 - Double(state.routeLevel(route)) * 2.2)
-                let y: CGFloat = route == 3 ? playSize.height * 0.16 : playSize.height * 0.90
-                vehicles.append(Vehicle(kind: route,
-                                        pos: CGPoint(x: -90, y: y),
-                                        speed: route == 3 ? 210 : 130))
-            }
-        }
-        for idx in vehicles.indices {
-            vehicles[idx].pos.x += CGFloat(vehicles[idx].speed * dt)
-            if !vehicles[idx].dropped, vehicles[idx].pos.x > playSize.width * 0.42 {
-                vehicles[idx].dropped = true
-                let group = min(14, 4 + state.routeLevel(vehicles[idx].kind) * 2)
-                for _ in 0..<group {
-                    spawnAgent(from: CGPoint(x: vehicles[idx].pos.x + CGFloat.random(in: -36...36),
-                                             y: vehicles[idx].kind == 3 ? playSize.height * 0.30 : playSize.height * 0.86))
+struct GameBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.16, green: 0.13, blue: 0.38),
+                                    Color(red: 0.08, green: 0.06, blue: 0.24),
+                                    Color(red: 0.05, green: 0.04, blue: 0.16)],
+                           startPoint: .top, endPoint: .bottom)
+            Canvas { context, size in
+                var rng = SplitMix64(state: 12345)
+                for _ in 0..<90 {
+                    let x = rng.double() * size.width
+                    let y = rng.double() * size.height
+                    let r = 1.0 + rng.double() * 2.0
+                    context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
+                                 with: .color(.white.opacity(0.10 + rng.double() * 0.18)))
                 }
             }
         }
-        vehicles.removeAll { $0.pos.x > playSize.width + 110 }
-    }
-
-    private func updateBalloons(dt: Double) {
-        if state.promotionLevel >= 3 {
-            balloonTimer -= dt
-            if balloonTimer <= 0 {
-                balloonTimer = state.contractActive("balloonFleet") ? 16 : 38
-                balloons.append(Balloon(pos: CGPoint(x: -30, y: playSize.height * CGFloat(Double.random(in: 0.18...0.34)))))
-            }
-        }
-        for idx in balloons.indices {
-            balloons[idx].age += dt
-            balloons[idx].pos.x += CGFloat(dt * 42)
-            balloons[idx].pos.y += CGFloat(sin(balloons[idx].age * 2.2) * dt * 16)
-            if state.hasPerk("adDrone"), balloons[idx].age > 2.4 {
-                popBalloon(balloons[idx].id)
-            }
-        }
-        balloons.removeAll { $0.pos.x > playSize.width + 40 }
-    }
-
-    func popBalloon(_ id: UUID) {
-        guard let balloon = balloons.first(where: { $0.id == id }) else { return }
-        balloons.removeAll { $0.id == id }
-        let bonus = max(10, state.admissionFee * state.batchSize * 12)
-        state.rings += bonus
-        state.totalEarned += bonus
-        for _ in 0..<8 { spawnAgent() }
-        addFloat(at: balloon.pos, text: "+◎\(Format.number(bonus))")
-        showToast(t("Ad balloon popped — guest rush!", "انفجر بالون الإعلان — اندفاع زوار!"))
-        feedback(fling: false)
-    }
-
-    // MARK: Drag / crank
-    func dragChanged(location: CGPoint) {
-        if !isDragging {
-            // Balloon tap takes priority.
-            if let balloon = balloons.first(where: { hypot($0.pos.x - location.x, $0.pos.y - location.y) < 40 }) {
-                popBalloon(balloon.id)
-                return
-            }
-            isDragging = true
-            dragMoved = 0
-            lastDragAngle = nil
-            lastDragTime = nil
-            if !state.seenIntro { state.seenIntro = true; toast = nil }
-        }
-        let a = atan2(Double(location.y - doorCenter.y), Double(location.x - doorCenter.x))
-        dragAngle = a
-        let now = Date()
-        if let last = lastDragAngle, let lastTime = lastDragTime {
-            var delta = a - last
-            while delta > Double.pi { delta -= 2 * Double.pi }
-            while delta < -Double.pi { delta += 2 * Double.pi }
-            let dt = max(0.008, now.timeIntervalSince(lastTime))
-            // Crank ratio: several hand turns per door turn, fewer with better gears.
-            // Scaled for touch so the door still feels alive on a phone.
-            let divisor = max(0.55, state.crankTurnsPerDoorTurn / 2.6)
-            let doorDelta = delta / divisor
-            let previous = angle
-            angle += doorDelta
-            handleChamberCrossings(from: previous, to: angle)
-            let instant = doorDelta / dt
-            angularVelocity = angularVelocity * 0.55 + instant * 0.45
-            angularVelocity = min(state.maxAngularVelocity, max(-state.maxAngularVelocity, angularVelocity))
-            dragMoved += abs(delta)
-            state.crankTurnsTotal += abs(delta) / (2 * Double.pi)
-            addGulp(abs(delta) / (2 * Double.pi) * 0.16)
-        }
-        lastDragAngle = a
-        lastDragTime = now
-    }
-
-    func dragEnded() {
-        isDragging = false
-        lastDragAngle = nil
-        lastDragTime = nil
-        save()
-    }
-
-    // MARK: Actions
-    func buy(_ upgrade: Upgrade) {
-        if state.buy(upgrade) {
-            feedback(fling: false)
-            save()
-        }
-    }
-    func buyRoute(_ route: Int) {
-        if state.buyRoute(route) {
-            feedback(fling: false)
-            save()
-        }
-    }
-    func toggleAdminSkip(_ upgrade: Upgrade) {
-        if let i = state.adminSkipped.firstIndex(of: upgrade.rawValue) {
-            state.adminSkipped.remove(at: i)
-        } else {
-            state.adminSkipped.append(upgrade.rawValue)
-        }
-        save()
-    }
-
-    func feedback(fling: Bool) {
-        if state.hapticsOn {
-            UIImpactFeedbackGenerator(style: fling ? .medium : .light).impactOccurred()
-        }
-        if state.soundOn {
-            AudioServicesPlaySystemSound(fling ? 1057 : 1104)
-        }
+        .ignoresSafeArea()
     }
 }
 
-// MARK: - Palette (black & white only, light/dark themes)
-
-struct Palette {
-    let bg: Color
-    let ink: Color
-    let paper: Color
-    let gray: Color
-    let midGray: Color
-    let soft: Color
-    init(state: GameState) {
-        if state.darkTheme {
-            bg = Color(white: 0.07)
-            ink = Color(white: 0.96)
-            paper = Color(white: 0.13)
-            gray = Color(white: 0.62)
-            midGray = Color(white: 0.38)
-            soft = Color(white: 0.20)
-        } else {
-            bg = Color(white: state.whiteBrightness)
-            ink = Color(white: 0.05)
-            paper = Color(white: 0.985)
-            gray = Color(white: 0.42)
-            midGray = Color(white: 0.72)
-            soft = Color(white: 0.88)
+struct CoinPill: View {
+    var coins: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            ZStack {
+                Circle().fill(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 26, height: 26)
+                Image(systemName: "star.fill").font(.system(size: 12, weight: .bold)).foregroundColor(.white)
+            }
+            Text("\(coins)").font(.system(size: 17, weight: .heavy, design: .rounded)).foregroundColor(.white)
         }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Capsule().fill(Color.black.opacity(0.35)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.15), lineWidth: 1))
     }
 }
 
-// MARK: - Main view
+struct RedSquareButton: View {
+    var icon: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .heavy))
+                .foregroundColor(.white)
+                .frame(width: 48, height: 48)
+                .background(RoundedRectangle(cornerRadius: 14)
+                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.42, blue: 0.30),
+                                                  Color(red: 0.85, green: 0.12, blue: 0.10)],
+                                         startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.25), lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.35), radius: 4, y: 3)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Root
+
+enum Screen {
+    case home, levels, settings, howTo, game
+}
 
 struct ContentView: View {
-    @StateObject private var vm = GameViewModel()
-    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var store = AppStore()
+    @State private var screen: Screen = .home
+    @State private var currentLevel: Int = 1
+    @State private var gameToken: Int = 0
 
     var body: some View {
-        let pal = Palette(state: vm.state)
-        GeometryReader { geo in
-            ZStack {
-                pal.bg.ignoresSafeArea()
-                Canvas { context, size in
-                    GameRenderer.draw(context: &context, size: size, vm: vm, pal: pal)
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { vm.dragChanged(location: $0.location) }
-                        .onEnded { _ in vm.dragEnded() }
-                )
-                .onAppear { vm.playSize = geo.size }
-                .onChange(of: geo.size) { _, newSize in vm.playSize = newSize }
-
-                VStack(spacing: 0) {
-                    hud(pal: pal)
-                    Spacer()
-                    overlays(pal: pal)
-                    if let selected = vm.selected {
-                        UpgradeCard(vm: vm, upgrade: selected, pal: pal)
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 8)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    } else if vm.showRoutes {
-                        RoutesCard(vm: vm, pal: pal)
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 8)
-                    }
-                    upgradeBar(pal: pal)
-                        .padding(.bottom, 10)
-                }
-                .padding(.top, 6)
+        ZStack {
+            GameBackground()
+            switch screen {
+            case .home:
+                HomeView(store: store,
+                         onPlay: { start(level: store.lastLevel) },
+                         onLevels: { screen = .levels },
+                         onSettings: { screen = .settings },
+                         onHowTo: { screen = .howTo })
+            case .levels:
+                LevelSelectView(store: store,
+                                onPick: { start(level: $0) },
+                                onBack: { screen = .home })
+            case .settings:
+                SettingsView(store: store, onBack: { screen = .home })
+            case .howTo:
+                HowToView(store: store, onBack: { screen = .home })
+            case .game:
+                GameView(store: store, levelNumber: currentLevel,
+                         onHome: { screen = .home },
+                         onNext: { start(level: min(GameConstants.totalLevels, currentLevel + 1)) },
+                         onReplay: { gameToken += 1 })
+                    .id("\(currentLevel)-\(gameToken)")
             }
         }
-        .environment(\.layoutDirection, vm.ar ? .rightToLeft : .leftToRight)
-        .sheet(isPresented: $vm.showMenu) { MenuView(vm: vm) }
-        .fullScreenCover(isPresented: $vm.showOrbital) { OrbitalView(vm: vm) }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { vm.save() }
-        }
-        .statusBarHidden(false)
+        .environment(\.layoutDirection, store.isArabic ? .rightToLeft : .leftToRight)
+        .onAppear { currentLevel = store.lastLevel }
     }
 
-    private func hud(pal: Palette) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("◎ \(Format.number(vm.state.rings))")
-                    .font(.system(size: 21, weight: .bold, design: .rounded))
-                HStack(spacing: 4) {
-                    Image(systemName: "person.2.fill").font(.system(size: 11))
-                    Text("\(vm.t("Visitors", "الزوار")) \(Format.number(Double(vm.queueAgents.count) * vm.state.batchSize))")
-                        .font(.system(size: 12, weight: .medium))
+    private func start(level: Int) {
+        currentLevel = level
+        store.lastLevel = level
+        store.refillBoosters()
+        gameToken += 1
+        screen = .game
+    }
+}
+
+// MARK: - Home
+
+struct HomeView: View {
+    @ObservedObject var store: AppStore
+    var onPlay: () -> Void
+    var onLevels: () -> Void
+    var onSettings: () -> Void
+    var onHowTo: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack {
+                CoinPill(coins: store.coins)
+                Spacer()
+                HStack(spacing: 5) {
+                    Image(systemName: "star.fill").foregroundColor(.yellow)
+                    Text("\(store.stars.values.reduce(0, +))")
+                        .font(.system(size: 17, weight: .heavy, design: .rounded)).foregroundColor(.white)
                 }
-                Text(stageName)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(pal.gray)
-                if vm.state.spinEnergy > 0 || vm.state.rebirths > 0 {
-                    Text("✦ \(Format.number(vm.state.spinEnergy)) \(vm.t("Spin Energy", "طاقة الدوران"))")
-                        .font(.system(size: 11, weight: .semibold))
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Capsule().fill(Color.black.opacity(0.35)))
+            }
+            Spacer()
+            DecorativeBlocks()
+            Text(store.L("طلّع المكعبات", "Cube Out"))
+                .font(.system(size: 46, weight: .black, design: .rounded))
+                .foregroundColor(.white)
+                .shadow(color: .black.opacity(0.4), radius: 6, y: 4)
+            Text(store.L("اسحب كل مكعب لباب لونه وطلّعه قبل ما يخلص الوقت",
+                         "Slide every block out through the door of its color"))
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.8))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 30)
+            Button(action: onPlay) {
+                HStack(spacing: 10) {
+                    Image(systemName: "play.fill").font(.system(size: 24, weight: .black))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(store.L("العب على طول", "Play now"))
+                            .font(.system(size: 26, weight: .black, design: .rounded))
+                        Text(store.L("مرحلة \(store.lastLevel)", "Level \(store.lastLevel)"))
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .opacity(0.85)
+                    }
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(RoundedRectangle(cornerRadius: 22)
+                    .fill(LinearGradient(colors: [Color(red: 0.35, green: 0.90, blue: 0.35),
+                                                  Color(red: 0.08, green: 0.68, blue: 0.22)],
+                                         startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.35), lineWidth: 2))
+                .shadow(color: .black.opacity(0.4), radius: 8, y: 5)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 34)
+            HStack(spacing: 12) {
+                menuButton(icon: "square.grid.3x3.fill", title: store.L("المراحل", "Levels"), action: onLevels)
+                menuButton(icon: "questionmark.circle.fill", title: store.L("كيف تلعب", "How to play"), action: onHowTo)
+                menuButton(icon: "gearshape.fill", title: store.L("الإعدادات", "Settings"), action: onSettings)
+            }
+            .padding(.horizontal, 34)
+            Text(store.L("بدون إعلانات • بدون شراء • تلميح مجاني • كل مرحلة أصعب",
+                         "No ads • No purchases • Free hints • Harder every level"))
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundColor(.white.opacity(0.65))
+            Spacer()
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+    }
+
+    private func menuButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 22, weight: .bold))
+                Text(title).font(.system(size: 14, weight: .heavy, design: .rounded))
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
+            .background(RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.13)))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.18), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct DecorativeBlocks: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            miniBlock(color: 0, shape: GameConstants.shapes[6])
+            miniBlock(color: 1, shape: GameConstants.shapes[7])
+            miniBlock(color: 3, shape: GameConstants.shapes[4])
+            VStack(spacing: 2) {
+                Image(systemName: "arrow.left").font(.system(size: 22, weight: .black)).foregroundColor(.yellow)
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+    private func miniBlock(color: Int, shape: [Cell]) -> some View {
+        BlockShapeView(shape: shape, color: color, cell: 26)
+    }
+}
+
+// MARK: - Level select
+
+struct LevelSelectView: View {
+    @ObservedObject var store: AppStore
+    var onPick: (Int) -> Void
+    var onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                RedSquareButton(icon: store.isArabic ? "chevron.right" : "chevron.left", action: onBack)
+                Spacer()
+                Text(store.L("المراحل", "Levels"))
+                    .font(.system(size: 28, weight: .black, design: .rounded)).foregroundColor(.white)
+                Spacer()
+                CoinPill(coins: store.coins)
+            }
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
+                    ForEach(1...GameConstants.totalLevels, id: \.self) { n in
+                        levelCell(n)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+    }
+
+    private func levelCell(_ n: Int) -> some View {
+        let unlocked = n <= store.unlockedLevel
+        let label = GameConstants.params(for: n).label
+        return Button {
+            if unlocked { onPick(n) }
+        } label: {
+            VStack(spacing: 3) {
+                if unlocked {
+                    Text("\(n)").font(.system(size: 19, weight: .black, design: .rounded))
+                    HStack(spacing: 1) {
+                        ForEach(0..<3, id: \.self) { i in
+                            Image(systemName: i < (store.stars[n] ?? 0) ? "star.fill" : "star")
+                                .font(.system(size: 9))
+                                .foregroundColor(i < (store.stars[n] ?? 0) ? .yellow : .white.opacity(0.35))
+                        }
+                    }
+                } else {
+                    Image(systemName: "lock.fill").font(.system(size: 17, weight: .bold))
+                    Text("\(n)").font(.system(size: 12, weight: .bold, design: .rounded)).opacity(0.7)
+                }
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 15)
+                .fill(unlocked ? Color.white.opacity(0.16) : Color.black.opacity(0.30)))
+            .overlay(RoundedRectangle(cornerRadius: 15)
+                .stroke(label == .superHard ? Color.red : (label == .hard ? Color.orange : Color.white.opacity(0.14)),
+                        lineWidth: label == .normal ? 1 : 2.5))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Settings
+
+struct SettingsView: View {
+    @ObservedObject var store: AppStore
+    var onBack: () -> Void
+    @State private var confirmReset = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                RedSquareButton(icon: store.isArabic ? "chevron.right" : "chevron.left", action: onBack)
+                Spacer()
+                Text(store.L("الإعدادات", "Settings"))
+                    .font(.system(size: 28, weight: .black, design: .rounded)).foregroundColor(.white)
+                Spacer()
+                Color.clear.frame(width: 48, height: 48)
+            }
+            VStack(spacing: 0) {
+                HStack {
+                    Label(store.L("اللغة", "Language"), systemImage: "globe")
+                    Spacer()
+                    Picker("", selection: $store.language) {
+                        Text("العربية").tag("ar")
+                        Text("English").tag("en")
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 170)
+                }
+                .padding(16)
+                Divider().background(Color.white.opacity(0.15))
+                Toggle(isOn: $store.soundOn) {
+                    Label(store.L("الصوت", "Sound"), systemImage: "speaker.wave.2.fill")
+                }
+                .padding(16)
+                Divider().background(Color.white.opacity(0.15))
+                Toggle(isOn: $store.hapticsOn) {
+                    Label(store.L("الاهتزاز", "Haptics"), systemImage: "iphone.radiowaves.left.and.right")
+                }
+                .padding(16)
+            }
+            .font(.system(size: 17, weight: .bold, design: .rounded))
+            .foregroundColor(.white)
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.12)))
+            .tint(.green)
+
+            Button(role: .destructive) { confirmReset = true } label: {
+                Label(store.L("تصفير التقدم", "Reset progress"), systemImage: "trash.fill")
+                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 18).fill(Color.red.opacity(0.25)))
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(.white)
+            .confirmationDialog(store.L("متأكد؟ بينمسح تقدمك ونجومك", "Sure? Progress and stars will be erased"),
+                                isPresented: $confirmReset, titleVisibility: .visible) {
+                Button(store.L("صفّر كل شي", "Reset everything"), role: .destructive) {
+                    store.unlockedLevel = 1
+                    store.lastLevel = 1
+                    store.stars = [:]
+                    store.coins = 0
+                    store.clearResume()
+                }
+                Button(store.L("إلغاء", "Cancel"), role: .cancel) {}
+            }
+            Spacer()
+            Text(store.L("طلّع المكعبات • إصدار 1.0.0 • بدون إعلانات وبدون شراء",
+                         "Cube Out • Version 1.0.0 • No ads, no purchases"))
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.6))
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 16)
+    }
+}
+
+// MARK: - How to play
+
+struct HowToView: View {
+    @ObservedObject var store: AppStore
+    var onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                RedSquareButton(icon: store.isArabic ? "chevron.right" : "chevron.left", action: onBack)
+                Spacer()
+                Text(store.L("كيف تلعب", "How to play"))
+                    .font(.system(size: 28, weight: .black, design: .rounded)).foregroundColor(.white)
+                Spacer()
+                Color.clear.frame(width: 48, height: 48)
+            }
+            ScrollView {
+                VStack(spacing: 10) {
+                    row(icon: "hand.draw.fill", color: .orange,
+                        ar: "اسحب المكعب بأصبعك. يطلع بس من باب نفس لونه على طرف اللوحة، وطلّع الكل قبل ما يخلص الوقت.",
+                        en: "Drag a block with your finger. It only exits through a door of its own color. Clear them all before time runs out.")
+                    row(icon: "lightbulb.fill", color: .yellow,
+                        ar: "زر التلميح مجاني وغير محدود: يعلّم لك على المكعب الصح واتجاه حركته. وإذا صارت اللوحة مستحيلة يقول لك تراجع أو أعد.",
+                        en: "The hint button is free and unlimited: it marks the right block and direction. If the board becomes impossible it tells you to undo or restart.")
+                    row(icon: "snowflake", color: .cyan,
+                        ar: "أبواب الثلج: الرقم عليها يعني كم مكعب لازم يطلع قبل ما تذوب وتفتح.",
+                        en: "Ice doors: the number is how many blocks must exit before the ice melts open.")
+                    row(icon: "moon.fill", color: .purple,
+                        ar: "المنطقة المغطاة البنفسجية: تفتح بعد عدد معين من المكعبات وتطلع مكعبات مخفية.",
+                        en: "The purple covered area opens after a set number of exits, revealing hidden blocks.")
+                    row(icon: "shippingbox.fill", color: .blue,
+                        ar: "آلة المكعبات على الطرف: تنزّل مكعبات جديدة كل ما فضي مكانها. الرقم عليها هو الباقي.",
+                        en: "The machine on the edge drops new blocks whenever its spot is free. Its number is what remains.")
+                    row(icon: "flame.fill", color: .red,
+                        ar: "الديناميت: طلّعه قبل ما يوصل عدّاده صفر، وإلا ينفجر وتخسر المرحلة.",
+                        en: "Dynamite: get it out before its counter reaches zero or it blows and you lose.")
+                    row(icon: "key.fill", color: .yellow,
+                        ar: "المكعب المقفل بالسلسلة ما يتحرك إلا إذا طلّعت مكعب المفتاح أول.",
+                        en: "A chained block cannot move until you exit the key block first.")
+                    row(icon: "arrow.right.circle.fill", color: .green,
+                        ar: "بلاطة السهم: تقدر تدخلها بس باتجاه السهم.",
+                        en: "Arrow tiles can only be entered in the arrow's direction.")
+                    row(icon: "sparkles", color: .pink,
+                        ar: "المساعدات مجانية وتتجدد كل مرحلة: تجميد يوقف الوقت، صاروخ يشيل مكعب، وصحن طائر يشيل كل مكعبات لون واحد.",
+                        en: "Boosters are free and refill every level: freeze stops time, rocket removes one block, UFO removes a whole color.")
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+    }
+
+    private func row(icon: String, color: Color, ar: String, en: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundColor(color)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.12)))
+            Text(store.L(ar, en))
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.92))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(13)
+        .background(RoundedRectangle(cornerRadius: 17).fill(Color.white.opacity(0.10)))
+    }
+}
+
+// MARK: - Game screen
+
+enum Phase { case playing, paused, won, lost }
+enum TargetMode { case none, rocket, ufo }
+
+struct Ghost: Identifiable {
+    var id = UUID()
+    var block: BlockSpec
+    var origin: Cell
+    var dx: Double
+    var dy: Double
+    var progress: Double = 0
+}
+
+struct Particle: Identifiable {
+    var id = UUID()
+    var x: Double
+    var y: Double
+    var dx: Double
+    var dy: Double
+    var color: Int
+    var progress: Double = 0
+}
+
+struct GameView: View {
+    @ObservedObject var store: AppStore
+    var levelNumber: Int
+    var onHome: () -> Void
+    var onNext: () -> Void
+    var onReplay: () -> Void
+
+    @State private var level: LevelSpec
+    @State private var state: PlayState
+    @State private var timeLeft: Int
+    @State private var frozenSeconds: Int = 0
+    @State private var phase: Phase = .playing
+    @State private var loseByDynamite = false
+    @State private var undoStack: [PlayState] = []
+    @State private var dragId: Int? = nil
+    @State private var dragStartOrigin: Cell = Cell(x: 0, y: 0)
+    @State private var dragFloat: CGPoint = .zero
+    @State private var dragSnapshot: PlayState? = nil
+    @State private var ghosts: [Ghost] = []
+    @State private var particles: [Particle] = []
+    @State private var hint: HintMove? = nil
+    @State private var hintLoading = false
+    @State private var hintPulse = false
+    @State private var banner: String? = nil
+    @State private var showUnsolvable = false
+    @State private var targetMode: TargetMode = .none
+    @State private var ufoColor: Int? = nil
+    @State private var tutorialDismissed = false
+    @State private var earnedStars = 0
+    @State private var coinReward = 0
+    @State private var awarded = false
+    @State private var quarterTicks = 0
+
+    private let timer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+
+    init(store: AppStore, levelNumber: Int, onHome: @escaping () -> Void,
+         onNext: @escaping () -> Void, onReplay: @escaping () -> Void) {
+        self.store = store
+        self.levelNumber = levelNumber
+        self.onHome = onHome
+        self.onNext = onNext
+        self.onReplay = onReplay
+        let generated = LevelGenerator.generate(levelNumber)
+        _level = State(initialValue: generated)
+        if let resume = store.loadResume(), resume.level == levelNumber,
+           !resume.state.isWon(level: generated), resume.timeLeft > 0 {
+            _state = State(initialValue: resume.state)
+            _timeLeft = State(initialValue: resume.timeLeft)
+        } else {
+            _state = State(initialValue: PlayState(level: generated))
+            _timeLeft = State(initialValue: generated.timerSeconds)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 8) {
+                topBar
+                if let banner = banner {
+                    bannerView(banner)
+                }
+                BoardView(level: level, state: state, dragId: dragId, dragFloat: dragFloat,
+                          hint: hint, hintPulse: hintPulse, ghosts: ghosts, particles: particles,
+                          targetMode: targetMode,
+                          onTapBlock: tapBlock,
+                          onDragChanged: dragChanged,
+                          onDragEnded: dragEnded)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                boosterBar
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            if let tutorial = tutorialText, !tutorialDismissed, phase == .playing {
+                tutorialCard(tutorial)
+            }
+            if let color = ufoColor {
+                ufoConfirmCard(color: color)
+            }
+            if phase == .paused { pauseOverlay }
+            if phase == .won { winOverlay }
+            if phase == .lost { loseOverlay }
+        }
+        .onReceive(timer) { _ in tick() }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+                hintPulse = true
+            }
+        }
+    }
+
+    // MARK: Top / bottom bars
+
+    private var topBar: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                CoinPill(coins: store.coins)
+                RedSquareButton(icon: "arrow.uturn.backward") { undo() }
+                    .opacity(undoStack.isEmpty ? 0.45 : 1)
+            }
+            Spacer()
+            VStack(spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: frozenSeconds > 0 ? "snowflake" : "clock.fill")
+                        .foregroundColor(frozenSeconds > 0 ? .cyan : .white.opacity(0.75))
+                    Text(timeString)
+                        .font(.system(size: 30, weight: .black, design: .rounded))
+                        .foregroundColor(timeLeft <= 10 && frozenSeconds == 0 ? .red : .white)
+                        .monospacedDigit()
+                }
+                .padding(.horizontal, 14).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 16).fill(Color.black.opacity(0.40)))
+                .overlay(RoundedRectangle(cornerRadius: 16)
+                    .stroke(frozenSeconds > 0 ? Color.cyan : Color.white.opacity(0.15), lineWidth: 1.5))
+                if level.label == .superHard {
+                    Text("Super Hard").font(.system(size: 15, weight: .black, design: .rounded)).foregroundColor(.red)
+                } else if level.label == .hard {
+                    Text("Hard").font(.system(size: 15, weight: .black, design: .rounded)).foregroundColor(.orange)
+                } else {
+                    Text(store.L("باقي \(state.remaining(level: level)) مكعب", "\(state.remaining(level: level)) blocks left"))
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundColor(.white.opacity(0.7))
                 }
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(vm.t("Admitted", "تم إدخال"))
-                    .font(.system(size: 13, weight: .medium))
-                Text("\(Format.percent(vm.state.admittedPercent)) \(vm.t("of humanity", "من البشرية"))")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                Text("\(Format.number(vm.state.totalAdmitted)) / 8.2B")
-                    .font(.system(size: 11))
-                    .foregroundStyle(pal.gray)
-                HStack(spacing: 8) {
-                    if vm.state.drawTickets > 0 {
-                        Button {
-                            vm.showMenu = true
-                        } label: {
-                            Label("\(vm.state.drawTickets)", systemImage: "ticket.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .padding(.horizontal, 9).padding(.vertical, 5)
-                                .background(pal.ink, in: Capsule())
-                                .foregroundStyle(pal.paper)
+            VStack(alignment: .trailing, spacing: 8) {
+                Text(store.L("مرحلة \(levelNumber)", "Level \(levelNumber)"))
+                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.black.opacity(0.35)))
+                RedSquareButton(icon: "pause.fill") {
+                    if phase == .playing {
+                        phase = .paused
+                        saveResume()
+                        SoundPlayer.shared.play("click", enabled: store.soundOn)
+                    }
+                }
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private var timeString: String {
+        String(format: "%02d:%02d", timeLeft / 60, timeLeft % 60)
+    }
+
+    private var boosterBar: some View {
+        HStack(spacing: 12) {
+            Button { requestHint() } label: {
+                VStack(spacing: 1) {
+                    if hintLoading {
+                        ProgressView().tint(.white).frame(height: 30)
+                    } else {
+                        Image(systemName: "lightbulb.fill").font(.system(size: 27, weight: .bold))
+                    }
+                    Text(store.L("تلميح مجاني", "Free hint"))
+                        .font(.system(size: 12, weight: .black, design: .rounded))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 19)
+                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.78, blue: 0.15),
+                                                  Color(red: 0.95, green: 0.55, blue: 0.05)],
+                                         startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 19).stroke(Color.white.opacity(0.4), lineWidth: 2))
+                .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
+            }
+            .buttonStyle(.plain)
+            boosterButton(emoji: "❄️", count: store.freezeStock, active: frozenSeconds > 0) { useFreeze() }
+            boosterButton(emoji: "🚀", count: store.rocketStock, active: targetMode == .rocket) {
+                targetMode = targetMode == .rocket ? .none : .rocket
+                banner = targetMode == .rocket ? store.L("اضغط المكعب اللي تبي الصاروخ يشيله", "Tap the block the rocket should remove") : nil
+            }
+            boosterButton(emoji: "🛸", count: store.ufoStock, active: targetMode == .ufo) {
+                targetMode = targetMode == .ufo ? .none : .ufo
+                banner = targetMode == .ufo ? store.L("اضغط أي مكعب، والصحن يشيل كل لونه", "Tap a block and the UFO takes its whole color") : nil
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func boosterButton(emoji: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack(alignment: .bottomTrailing) {
+                Text(emoji).font(.system(size: 34))
+                    .frame(width: 66, height: 62)
+                    .background(RoundedRectangle(cornerRadius: 19)
+                        .fill(LinearGradient(colors: [Color(red: 0.42, green: 0.92, blue: 0.35),
+                                                      Color(red: 0.10, green: 0.72, blue: 0.20)],
+                                             startPoint: .top, endPoint: .bottom)))
+                    .overlay(RoundedRectangle(cornerRadius: 19)
+                        .stroke(active ? Color.yellow : Color.white.opacity(0.35), lineWidth: active ? 3.5 : 1.5))
+                    .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
+                Text("\(count)")
+                    .font(.system(size: 14, weight: .black, design: .rounded))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.red))
+                    .offset(x: 5, y: 5)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func bannerView(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Text(text)
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if showUnsolvable {
+                Button(store.L("تراجع", "Undo")) { undo() }
+                    .font(.system(size: 14, weight: .black, design: .rounded))
+                    .foregroundColor(.yellow)
+                Button(store.L("أعد", "Restart")) { restart() }
+                    .font(.system(size: 14, weight: .black, design: .rounded))
+                    .foregroundColor(.yellow)
+            }
+            Button {
+                banner = nil
+                showUnsolvable = false
+                targetMode = .none
+            } label: {
+                Image(systemName: "xmark.circle.fill").foregroundColor(.white.opacity(0.8))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 13).padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 15).fill(Color.black.opacity(0.45)))
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.yellow.opacity(0.5), lineWidth: 1.2))
+    }
+
+    // MARK: Tutorial
+
+    private var tutorialText: String? {
+        if store.seenTutorials.contains(levelNumber) { return nil }
+        switch levelNumber {
+        case 1:
+            return store.L("اسحب المكعب لباب نفس لونه على الطرف عشان يطلع. وزر التلميح مجاني دايمًا!",
+                           "Drag each block to a door of its own color. Hints are always free!")
+        case GameConstants.iceLevel:
+            return store.L("جديد: أبواب الثلج ❄️ الرقم عليها يعني كم مكعب يطلع قبل ما تذوب وتفتح.",
+                           "New: ice doors. The number is how many exits melt them open.")
+        case GameConstants.panelLevel:
+            return store.L("جديد: المنطقة المغطاة 🌙 تفتح بعد عدد من المكعبات وتكشف مكعبات مخفية.",
+                           "New: the covered area opens after some exits and reveals hidden blocks.")
+        case GameConstants.generatorLevel:
+            return store.L("جديد: آلة المكعبات تنزّل مكعبات جديدة كل ما فضي مكانها.",
+                           "New: the machine drops new blocks whenever its spot is free.")
+        case GameConstants.dynamiteLevel:
+            return store.L("جديد: الديناميت 🧨 طلّعه قبل ما يوصل عدّاده صفر!",
+                           "New: dynamite! Get it out before its counter hits zero.")
+        case GameConstants.lockLevel:
+            return store.L("جديد: المكعب المقفل 🔒 ما يتحرك إلا بعد ما تطلّع مكعب المفتاح 🔑",
+                           "New: the chained block only moves after the key block exits.")
+        case GameConstants.oneWayLevel:
+            return store.L("جديد: بلاطة السهم ➡️ تدخلها بس باتجاه السهم.",
+                           "New: arrow tiles can only be entered in the arrow direction.")
+        default:
+            return nil
+        }
+    }
+
+    private func tutorialCard(_ text: String) -> some View {
+        VStack {
+            Spacer()
+            VStack(spacing: 12) {
+                Text(text)
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                Button {
+                    store.seenTutorials.insert(levelNumber)
+                    tutorialDismissed = true
+                } label: {
+                    Text(store.L("فهمت، يلا نلعب", "Got it, let's play"))
+                        .font(.system(size: 17, weight: .black, design: .rounded))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 26).padding(.vertical, 11)
+                        .background(Capsule().fill(Color.green))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(18)
+            .background(RoundedRectangle(cornerRadius: 22).fill(Color(red: 0.13, green: 0.10, blue: 0.34).opacity(0.96)))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.25), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
+            .padding(.horizontal, 26)
+            Spacer().frame(height: 110)
+        }
+    }
+
+    // MARK: Overlays
+
+    private func overlayCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 16) { content() }
+                .padding(24)
+                .frame(maxWidth: 340)
+                .background(RoundedRectangle(cornerRadius: 26)
+                    .fill(LinearGradient(colors: [Color(red: 0.22, green: 0.17, blue: 0.48),
+                                                  Color(red: 0.12, green: 0.09, blue: 0.32)],
+                                         startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.25), lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.55), radius: 16, y: 8)
+                .padding(.horizontal, 24)
+        }
+    }
+
+    private func bigButton(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 19, weight: .black))
+                Text(title).font(.system(size: 19, weight: .black, design: .rounded))
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(RoundedRectangle(cornerRadius: 18).fill(color))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.3), lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var pauseOverlay: some View {
+        overlayCard {
+            Text(store.L("إيقاف مؤقت", "Paused"))
+                .font(.system(size: 30, weight: .black, design: .rounded)).foregroundColor(.white)
+            bigButton(store.L("كمّل اللعب", "Resume"), icon: "play.fill", color: .green) { phase = .playing }
+            bigButton(store.L("أعد المرحلة", "Restart level"), icon: "arrow.counterclockwise", color: .orange) { restart() }
+            HStack(spacing: 22) {
+                Toggle(isOn: $store.soundOn) {
+                    Image(systemName: "speaker.wave.2.fill").foregroundColor(.white)
+                }.labelsHidden().tint(.green)
+                Toggle(isOn: $store.hapticsOn) {
+                    Image(systemName: "iphone.radiowaves.left.and.right").foregroundColor(.white)
+                }.labelsHidden().tint(.green)
+            }
+            bigButton(store.L("الرئيسية", "Home"), icon: "house.fill", color: Color.white.opacity(0.22)) {
+                saveResume()
+                onHome()
+            }
+        }
+    }
+
+    private var winOverlay: some View {
+        overlayCard {
+            Text(store.L("أحسنت يا بطل! 🎉", "Well done! 🎉"))
+                .font(.system(size: 30, weight: .black, design: .rounded)).foregroundColor(.white)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                ForEach(0..<3, id: \.self) { i in
+                    Image(systemName: "star.fill")
+                        .font(.system(size: i == 1 ? 52 : 40, weight: .black))
+                        .foregroundColor(i < earnedStars ? .yellow : .white.opacity(0.25))
+                        .shadow(color: .black.opacity(0.35), radius: 4, y: 3)
+                }
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "star.circle.fill").foregroundColor(.yellow)
+                Text(store.L("+\(coinReward) عملة • باقي \(timeString)", "+\(coinReward) coins • \(timeString) left"))
+                    .font(.system(size: 16, weight: .bold, design: .rounded)).foregroundColor(.white.opacity(0.9))
+            }
+            if levelNumber < GameConstants.totalLevels {
+                bigButton(store.L("المرحلة التالية", "Next level"), icon: "play.fill", color: .green) { onNext() }
+            } else {
+                Text(store.L("خلصت كل المراحل! 🏆", "You finished every level! 🏆"))
+                    .font(.system(size: 18, weight: .black, design: .rounded)).foregroundColor(.yellow)
+            }
+            HStack(spacing: 12) {
+                bigButton(store.L("أعدها", "Replay"), icon: "arrow.counterclockwise", color: .orange) { onReplay() }
+                bigButton(store.L("الرئيسية", "Home"), icon: "house.fill", color: Color.white.opacity(0.22)) { onHome() }
+            }
+        }
+    }
+
+    private var loseOverlay: some View {
+        overlayCard {
+            Text(loseByDynamite ? "💥" : "⏰").font(.system(size: 54))
+            Text(loseByDynamite
+                 ? store.L("انفجر الديناميت!", "The dynamite blew up!")
+                 : store.L("خلص الوقت!", "Time's up!"))
+                .font(.system(size: 29, weight: .black, design: .rounded)).foregroundColor(.white)
+            Text(store.L("باقي \(state.remaining(level: level)) مكعب بس. كمّل مجانًا بدون أي انتظار.",
+                         "Only \(state.remaining(level: level)) blocks left. Continue free, no waiting."))
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+            bigButton(store.L("كمّل +٣٠ ثانية مجانًا", "Continue +30s free"), icon: "clock.badge.checkmark.fill", color: .green) {
+                continueFree()
+            }
+            HStack(spacing: 12) {
+                bigButton(store.L("أعد المرحلة", "Restart"), icon: "arrow.counterclockwise", color: .orange) { restart() }
+                bigButton(store.L("الرئيسية", "Home"), icon: "house.fill", color: Color.white.opacity(0.22)) { onHome() }
+            }
+        }
+    }
+
+    private func ufoConfirmCard(color: Int) -> some View {
+        let count = level.blocks.filter { $0.color == color && state.positions[$0.id] != nil }.count
+        return overlayCard {
+            Text("🛸").font(.system(size: 50))
+            Text(store.L("الصحن يشيل \(count) مكعب من هذا اللون؟",
+                         "UFO removes \(count) blocks of this color?"))
+                .font(.system(size: 19, weight: .black, design: .rounded))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+            bigButton(store.L("إيه، شيلهم", "Yes, take them"), icon: "checkmark", color: .green) {
+                useUFO(color: color)
+            }
+            bigButton(store.L("إلغاء", "Cancel"), icon: "xmark", color: Color.white.opacity(0.22)) {
+                ufoColor = nil
+                targetMode = .none
+                banner = nil
+            }
+        }
+    }
+
+    // MARK: Game flow
+
+    private func tick() {
+        if phase != .playing { return }
+        if state.isWon(level: level) { return }
+        if tutorialText != nil && !tutorialDismissed { return }
+        if ufoColor != nil { return }
+        quarterTicks += 1
+        if quarterTicks < 4 { return }
+        quarterTicks = 0
+        if frozenSeconds > 0 {
+            frozenSeconds -= 1
+            return
+        }
+        timeLeft -= 1
+        if timeLeft == 10 {
+            store.haptic(.medium)
+        }
+        if timeLeft <= 0 {
+            timeLeft = 0
+            phase = .lost
+            loseByDynamite = false
+            SoundPlayer.shared.play("lose", enabled: store.soundOn)
+            store.haptic(.heavy)
+        }
+    }
+
+    private func saveResume() {
+        if phase == .won { return }
+        store.saveResume(ResumeSave(level: levelNumber, state: state, timeLeft: max(1, timeLeft)))
+    }
+
+    private func restart() {
+        state = PlayState(level: level)
+        timeLeft = level.timerSeconds
+        frozenSeconds = 0
+        phase = .playing
+        undoStack = []
+        hint = nil
+        banner = nil
+        showUnsolvable = false
+        targetMode = .none
+        ufoColor = nil
+        ghosts = []
+        particles = []
+        awarded = false
+        store.refillBoosters()
+        store.clearResume()
+        SoundPlayer.shared.play("click", enabled: store.soundOn)
+    }
+
+    private func continueFree() {
+        if loseByDynamite {
+            // Clear the exploded dynamite so play can continue.
+            for b in level.blocks where b.kind == .dynamite && state.positions[b.id] != nil {
+                state.positions[b.id] = nil
+                state.exited.insert(b.id)
+            }
+            if state.isWon(level: level) {
+                handleWin()
+                return
+            }
+        }
+        timeLeft += 30
+        phase = .playing
+        SoundPlayer.shared.play("booster", enabled: store.soundOn)
+    }
+
+    private func undo() {
+        guard phase == .playing || phase == .paused, let previous = undoStack.popLast() else { return }
+        state = previous
+        hint = nil
+        banner = nil
+        showUnsolvable = false
+        phase = .playing
+        SoundPlayer.shared.play("click", enabled: store.soundOn)
+        store.haptic(.light)
+    }
+
+    private func pushUndo() {
+        undoStack.append(state)
+        if undoStack.count > 60 { undoStack.removeFirst() }
+    }
+
+    private func handleWin() {
+        if awarded { return }
+        awarded = true
+        let ratio = Double(timeLeft) / Double(max(1, level.timerSeconds))
+        earnedStars = ratio >= 0.5 ? 3 : (ratio >= 0.25 ? 2 : 1)
+        coinReward = store.awardWin(level: levelNumber, earnedStars: earnedStars)
+        phase = .won
+        SoundPlayer.shared.play("win", enabled: store.soundOn)
+        store.successHaptic()
+    }
+
+    private func afterRemoval(events: ExitEvents) {
+        hint = nil
+        saveResume()
+        if events.panelOpened {
+            banner = store.L("انفتحت المنطقة المغطاة! 🌙", "The covered area opened! 🌙")
+        }
+        if events.spawnedId != nil {
+            SoundPlayer.shared.play("click", enabled: store.soundOn)
+        }
+        if events.won {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { handleWin() }
+        } else if events.exploded {
+            loseByDynamite = true
+            phase = .lost
+            SoundPlayer.shared.play("boom", enabled: store.soundOn)
+            store.haptic(.heavy)
+        }
+    }
+
+    private func spawnParticles(at origin: Cell, block: BlockSpec) {
+        let cx = Double(origin.x) + Double(block.width) / 2
+        let cy = Double(origin.y) + Double(block.height) / 2
+        var rng = SplitMix64(state: UInt64(block.id &* 977 &+ state.exits &* 131 &+ 7))
+        for _ in 0..<12 {
+            let angle = rng.double() * 2 * Double.pi
+            let dist = 0.7 + rng.double() * 1.1
+            particles.append(Particle(x: cx, y: cy, dx: cos(angle) * dist, dy: sin(angle) * dist, color: block.color))
+        }
+        let ids = particles.suffix(12).map { $0.id }
+        withAnimation(.easeOut(duration: 0.55)) {
+            for i in particles.indices where ids.contains(particles[i].id) {
+                particles[i].progress = 1
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+            particles.removeAll { ids.contains($0.id) }
+        }
+    }
+
+    private func addGhost(block: BlockSpec, origin: Cell, dx: Double, dy: Double) {
+        let ghost = Ghost(block: block, origin: origin, dx: dx, dy: dy)
+        ghosts.append(ghost)
+        withAnimation(.easeOut(duration: 0.32)) {
+            if let i = ghosts.firstIndex(where: { $0.id == ghost.id }) {
+                ghosts[i].progress = 1
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            ghosts.removeAll { $0.id == ghost.id }
+        }
+    }
+
+    private func doExit(block: BlockSpec) {
+        guard phase == .playing, let pos = state.positions[block.id],
+              let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) else { return }
+        pushUndo()
+        let d = HintSolver.direction(for: door.edge)
+        addGhost(block: block, origin: pos, dx: Double(d.x), dy: Double(d.y))
+        spawnParticles(at: pos, block: block)
+        let events = state.removeBlock(id: block.id, level: level)
+        SoundPlayer.shared.play("exit", enabled: store.soundOn)
+        store.haptic(.medium)
+        afterRemoval(events: events)
+    }
+
+    private func tapBlock(_ block: BlockSpec) {
+        if phase != .playing { return }
+        switch targetMode {
+        case .rocket:
+            useRocket(block: block)
+        case .ufo:
+            ufoColor = block.color
+        case .none:
+            if Rules.isMovable(block: block, level: level, state: state),
+               let pos = state.positions[block.id],
+               Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) != nil {
+                doExit(block: block)
+            } else {
+                store.haptic(.light)
+            }
+        }
+    }
+
+    // MARK: Boosters (all free)
+
+    private func useFreeze() {
+        if phase != .playing { return }
+        if store.freezeStock <= 0 {
+            banner = store.L("خلص التجميد، يتجدد مجانًا المرحلة الجاية أو إذا أعدت المرحلة",
+                             "Freeze is out; it refills free next level or on restart")
+            return
+        }
+        store.freezeStock -= 1
+        frozenSeconds += 15
+        SoundPlayer.shared.play("booster", enabled: store.soundOn)
+        store.haptic(.medium)
+    }
+
+    private func useRocket(block: BlockSpec) {
+        if store.rocketStock <= 0 {
+            banner = store.L("خلصت الصواريخ، تتجدد مجانًا المرحلة الجاية أو إذا أعدت المرحلة",
+                             "Rockets are out; they refill free next level or on restart")
+            targetMode = .none
+            return
+        }
+        guard let pos = state.positions[block.id] else { return }
+        store.rocketStock -= 1
+        targetMode = .none
+        banner = nil
+        pushUndo()
+        addGhost(block: block, origin: pos, dx: 0, dy: -1)
+        spawnParticles(at: pos, block: block)
+        let events = state.removeBlock(id: block.id, level: level)
+        SoundPlayer.shared.play("booster", enabled: store.soundOn)
+        store.haptic(.heavy)
+        afterRemoval(events: events)
+    }
+
+    private func useUFO(color: Int) {
+        ufoColor = nil
+        targetMode = .none
+        banner = nil
+        if store.ufoStock <= 0 {
+            banner = store.L("خلص الصحن الطائر، يتجدد مجانًا المرحلة الجاية أو إذا أعدت المرحلة",
+                             "UFO is out; it refills free next level or on restart")
+            return
+        }
+        let targets = level.blocks.filter { $0.color == color && state.positions[$0.id] != nil }
+        if targets.isEmpty { return }
+        store.ufoStock -= 1
+        pushUndo()
+        var lastEvents = ExitEvents()
+        for block in targets {
+            if let pos = state.positions[block.id] {
+                addGhost(block: block, origin: pos, dx: 0, dy: -1.4)
+                spawnParticles(at: pos, block: block)
+                lastEvents = state.removeBlock(id: block.id, level: level)
+            }
+        }
+        SoundPlayer.shared.play("booster", enabled: store.soundOn)
+        store.haptic(.heavy)
+        afterRemoval(events: lastEvents)
+    }
+
+    // MARK: Hint (free, unlimited)
+
+    private func requestHint() {
+        if phase != .playing || hintLoading { return }
+        hintLoading = true
+        banner = nil
+        showUnsolvable = false
+        let levelCopy = level
+        let stateCopy = state
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = HintSolver.hint(level: levelCopy, state: stateCopy)
+            DispatchQueue.main.async {
+                hintLoading = false
+                switch result {
+                case .move(let move):
+                    hint = move
+                    SoundPlayer.shared.play("hint", enabled: store.soundOn)
+                    store.haptic(.light)
+                case .unsolvable:
+                    hint = nil
+                    banner = store.L("اللوحة صارت مستحيلة من هنا 😅 تراجع خطوة أو أعد المرحلة",
+                                     "This board is impossible from here. Undo a step or restart")
+                    showUnsolvable = true
+                case .unknown:
+                    banner = store.L("ما لقيت تلميح أكيد، جرّب تطلّع أي مكعب جاهز عند بابه أو تراجع",
+                                     "No certain hint found; exit a ready block or undo")
+                }
+            }
+        }
+    }
+
+    // MARK: Dragging
+
+    private func dragChanged(block: BlockSpec, translationCells: CGSize) {
+        if phase != .playing || targetMode != .none { return }
+        if dragId != block.id {
+            guard Rules.isMovable(block: block, level: level, state: state),
+                  let pos = state.positions[block.id] else { return }
+            dragId = block.id
+            dragStartOrigin = pos
+            dragFloat = CGPoint(x: Double(pos.x), y: Double(pos.y))
+            dragSnapshot = state
+        }
+        guard let pos = state.positions[block.id] else { return }
+        // Exit trigger: aligned with its door and dragged outward.
+        if let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) {
+            let d = HintSolver.direction(for: door.edge)
+            let outward = Double(translationCells.width) * Double(d.x) + Double(translationCells.height) * Double(d.y)
+            if outward > 0.55 {
+                dragId = nil
+                dragSnapshot = nil
+                doExit(block: block)
+                return
+            }
+        }
+        let proposed = CGPoint(x: Double(dragStartOrigin.x) + Double(translationCells.width),
+                               y: Double(dragStartOrigin.y) + Double(translationCells.height))
+        dragFloat = clampedFloat(block: block, from: dragFloat, proposed: proposed)
+    }
+
+    private func dragEnded(block: BlockSpec) {
+        if dragId != block.id { return }
+        dragId = nil
+        let target = Cell(x: Int(dragFloat.x.rounded()), y: Int(dragFloat.y.rounded()))
+        guard let pos = state.positions[block.id] else { return }
+        if target != pos {
+            var moved = false
+            if target.x != pos.x {
+                moved = state.moveBlock(id: block.id, to: Cell(x: target.x, y: pos.y), level: level) || moved
+            }
+            if let now = state.positions[block.id], target.y != now.y {
+                moved = state.moveBlock(id: block.id, to: Cell(x: now.x, y: target.y), level: level) || moved
+            }
+            if moved {
+                if let snapshot = dragSnapshot {
+                    undoStack.append(snapshot)
+                    if undoStack.count > 60 { undoStack.removeFirst() }
+                }
+                hint = nil
+                saveResume()
+                SoundPlayer.shared.play("slide", enabled: store.soundOn)
+                store.haptic(.light)
+            }
+        }
+        dragSnapshot = nil
+    }
+
+    private func floatCollides(block: BlockSpec, atFloat origin: CGPoint) -> Bool {
+        let eps = 0.03
+        var obstacles: [Cell] = level.voidCells
+        if let panel = level.panel, state.exits < panel.counter {
+            obstacles += panel.cells
+        }
+        for other in level.blocks where other.id != block.id {
+            if let pos = state.positions[other.id] {
+                obstacles += other.cells(at: pos)
+            }
+        }
+        for c in block.shape {
+            let bx = Double(origin.x) + Double(c.x)
+            let by = Double(origin.y) + Double(c.y)
+            for o in obstacles {
+                if bx + 1 - eps > Double(o.x) && bx + eps < Double(o.x) + 1 &&
+                    by + 1 - eps > Double(o.y) && by + eps < Double(o.y) + 1 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private func clampedFloat(block: BlockSpec, from: CGPoint, proposed: CGPoint) -> CGPoint {
+        var minX = 0.0, minY = 0.0
+        var maxX = Double(level.width - block.width)
+        var maxY = Double(level.height - block.height)
+        if let pos = state.positions[block.id],
+           let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) {
+            switch door.edge {
+            case .left: minX = -0.95
+            case .right: maxX += 0.95
+            case .top: minY = -0.95
+            case .bottom: maxY += 0.95
+            }
+        }
+        var cur = from
+        // X axis, in small steps so we slide along walls instead of sticking.
+        let targetX = min(max(proposed.x, minX), maxX)
+        cur.x = stepAxis(block: block, cur: cur, target: targetX, isX: true)
+        let targetY = min(max(proposed.y, minY), maxY)
+        cur.y = stepAxis(block: block, cur: cur, target: targetY, isX: false)
+        return cur
+    }
+
+    private func stepAxis(block: BlockSpec, cur: CGPoint, target: Double, isX: Bool) -> Double {
+        var value = isX ? Double(cur.x) : Double(cur.y)
+        let direction = target > value ? 1.0 : -1.0
+        if abs(target - value) < 0.001 { return value }
+        while abs(target - value) > 0.001 {
+            let step = min(0.05, abs(target - value)) * direction
+            let candidate = value + step
+            var point = cur
+            if isX { point.x = candidate } else { point.y = candidate }
+            if floatCollides(block: block, atFloat: point) { break }
+            // One-way tiles: validate when the rounded origin changes cell.
+            let oldRounded = Cell(x: Int(Double(cur.x).rounded()), y: Int(Double(cur.y).rounded()))
+            let newRounded = Cell(x: Int(Double(point.x).rounded()), y: Int(Double(point.y).rounded()))
+            if newRounded != oldRounded {
+                let dx = newRounded.x - oldRounded.x
+                let dy = newRounded.y - oldRounded.y
+                if abs(dx) + abs(dy) == 1 &&
+                    !Rules.oneWayOK(block: block, from: oldRounded, dx: dx, dy: dy, level: level) {
+                    break
+                }
+            }
+            value = candidate
+            if isX { /* cur updated by caller via return */ }
+        }
+        return value
+    }
+}
+
+// MARK: - Board rendering
+
+struct BlockShapeView: View {
+    var shape: [Cell]
+    var color: Int
+    var cell: CGFloat
+    var dimmed: Bool = false
+
+    var body: some View {
+        let w = (shape.map { $0.x }.max() ?? 0) + 1
+        let h = (shape.map { $0.y }.max() ?? 0) + 1
+        ZStack {
+            ForEach(Array(shape.enumerated()), id: \.offset) { _, c in
+                ZStack {
+                    RoundedRectangle(cornerRadius: cell * 0.20)
+                        .fill(LinearGradient(colors: [palette(color).light, palette(color).main, palette(color).dark],
+                                             startPoint: .top, endPoint: .bottom))
+                        .overlay(RoundedRectangle(cornerRadius: cell * 0.20)
+                            .stroke(palette(color).dark.opacity(0.85), lineWidth: 1.4))
+                    Circle()
+                        .fill(LinearGradient(colors: [palette(color).light, palette(color).main],
+                                             startPoint: .top, endPoint: .bottom))
+                        .frame(width: cell * 0.44, height: cell * 0.44)
+                        .overlay(Circle().stroke(palette(color).dark.opacity(0.45), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1.5)
+                    RoundedRectangle(cornerRadius: cell * 0.20)
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.28), Color.clear],
+                                             startPoint: .top, endPoint: .center))
+                }
+                .frame(width: cell - 2.5, height: cell - 2.5)
+                .position(x: (CGFloat(c.x) + 0.5) * cell, y: (CGFloat(c.y) + 0.5) * cell)
+            }
+        }
+        .frame(width: CGFloat(w) * cell, height: CGFloat(h) * cell)
+        .opacity(dimmed ? 0.55 : 1)
+        .shadow(color: .black.opacity(0.30), radius: 3, y: 3)
+    }
+}
+
+struct BoardView: View {
+    var level: LevelSpec
+    var state: PlayState
+    var dragId: Int?
+    var dragFloat: CGPoint
+    var hint: HintMove?
+    var hintPulse: Bool
+    var ghosts: [Ghost]
+    var particles: [Particle]
+    var targetMode: TargetMode
+    var onTapBlock: (BlockSpec) -> Void
+    var onDragChanged: (BlockSpec, CGSize) -> Void
+    var onDragEnded: (BlockSpec) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let cell = min(geo.size.width / (CGFloat(level.width) + 1.15),
+                           geo.size.height / (CGFloat(level.height) + 1.15))
+            let thick = cell * 0.55
+            let boardW = CGFloat(level.width) * cell
+            let boardH = CGFloat(level.height) * cell
+            let ox = (geo.size.width - boardW) / 2
+            let oy = (geo.size.height - boardH) / 2
+            ZStack {
+                boardBacking(cell: cell, thick: thick, ox: ox, oy: oy, boardW: boardW, boardH: boardH)
+                doorsLayer(cell: cell, thick: thick, ox: ox, oy: oy)
+                gridLayer(cell: cell, ox: ox, oy: oy)
+                panelLayer(cell: cell, ox: ox, oy: oy)
+                generatorLayer(cell: cell, thick: thick, ox: ox, oy: oy, boardW: boardW, boardH: boardH)
+                blocksLayer(cell: cell, ox: ox, oy: oy)
+                ghostsLayer(cell: cell, ox: ox, oy: oy)
+                particlesLayer(cell: cell, ox: ox, oy: oy)
+                hintLayer(cell: cell, ox: ox, oy: oy)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func center(_ origin: Cell, block: BlockSpec, cell: CGFloat, ox: CGFloat, oy: CGFloat) -> CGPoint {
+        CGPoint(x: ox + (CGFloat(origin.x) + CGFloat(block.width) / 2) * cell,
+                y: oy + (CGFloat(origin.y) + CGFloat(block.height) / 2) * cell)
+    }
+
+    private func boardBacking(cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat,
+                              boardW: CGFloat, boardH: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: cell * 0.45)
+            .fill(LinearGradient(colors: [Color(red: 0.30, green: 0.25, blue: 0.62),
+                                          Color(red: 0.20, green: 0.16, blue: 0.48)],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay(RoundedRectangle(cornerRadius: cell * 0.45)
+                .stroke(Color.white.opacity(0.16), lineWidth: 2))
+            .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
+            .frame(width: boardW + thick * 1.15, height: boardH + thick * 1.15)
+            .position(x: ox + boardW / 2, y: oy + boardH / 2)
+    }
+
+    private func gridLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        ZStack {
+            ForEach(0..<level.height, id: \.self) { y in
+                ForEach(0..<level.width, id: \.self) { x in
+                    let c = Cell(x: x, y: y)
+                    if level.voidCells.contains(c) {
+                        RoundedRectangle(cornerRadius: cell * 0.16)
+                            .fill(Color(red: 0.07, green: 0.05, blue: 0.20))
+                            .frame(width: cell - 3, height: cell - 3)
+                            .position(x: ox + (CGFloat(x) + 0.5) * cell, y: oy + (CGFloat(y) + 0.5) * cell)
+                    } else {
+                        RoundedRectangle(cornerRadius: cell * 0.16)
+                            .fill(Color.white.opacity((x + y) % 2 == 0 ? 0.055 : 0.028))
+                            .frame(width: cell - 3, height: cell - 3)
+                            .position(x: ox + (CGFloat(x) + 0.5) * cell, y: oy + (CGFloat(y) + 0.5) * cell)
+                        if let ow = level.oneWay(at: c) {
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: cell * 0.42, weight: .black))
+                                .foregroundColor(.green.opacity(0.85))
+                                .rotationEffect(.degrees(ow.x == 1 ? 0 : (ow.x == -1 ? 180 : (ow.y == 1 ? 90 : -90))))
+                                .position(x: ox + (CGFloat(x) + 0.5) * cell, y: oy + (CGFloat(y) + 0.5) * cell)
                         }
                     }
-                    Button {
-                        vm.showMenu = true
-                    } label: {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 15, weight: .bold))
-                            .frame(width: 34, height: 34)
-                            .background(pal.paper, in: Circle())
-                            .overlay(Circle().stroke(pal.ink, lineWidth: 1.2))
-                            .foregroundStyle(pal.ink)
+                }
+            }
+        }
+    }
+
+    private func doorsLayer(cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        ZStack {
+            ForEach(Array(level.doors.enumerated()), id: \.offset) { _, door in
+                doorView(door, cell: cell, thick: thick, ox: ox, oy: oy)
+            }
+        }
+    }
+
+    private func doorView(_ door: DoorSpec, cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        let frozen = state.exits < door.ice
+        let isHintDoor = hint.map { h in
+            h.isExit && level.block(h.blockId)?.color == door.color &&
+            HintSolver.direction(for: door.edge) == Cell(x: h.dx, y: h.dy)
+        } ?? false
+        let w: CGFloat
+        let h: CGFloat
+        let cx: CGFloat
+        let cy: CGFloat
+        switch door.edge {
+        case .left:
+            w = thick; h = CGFloat(door.length) * cell - 4
+            cx = ox - thick / 2 + 2; cy = oy + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
+        case .right:
+            w = thick; h = CGFloat(door.length) * cell - 4
+            cx = ox + CGFloat(level.width) * cell + thick / 2 - 2
+            cy = oy + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
+        case .top:
+            w = CGFloat(door.length) * cell - 4; h = thick
+            cx = ox + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell; cy = oy - thick / 2 + 2
+        case .bottom:
+            w = CGFloat(door.length) * cell - 4; h = thick
+            cx = ox + (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
+            cy = oy + CGFloat(level.height) * cell + thick / 2 - 2
+        }
+        return ZStack {
+            RoundedRectangle(cornerRadius: thick * 0.34)
+                .fill(frozen
+                      ? LinearGradient(colors: [Color(red: 0.85, green: 0.96, blue: 1), Color(red: 0.55, green: 0.85, blue: 0.98)],
+                                       startPoint: .top, endPoint: .bottom)
+                      : LinearGradient(colors: [palette(door.color).light, palette(door.color).main],
+                                       startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: thick * 0.34)
+                    .stroke(isHintDoor ? Color.yellow : Color.white.opacity(0.35),
+                            lineWidth: isHintDoor ? 3.5 : 1.2))
+                .shadow(color: isHintDoor ? .yellow.opacity(0.8) : .black.opacity(0.3),
+                        radius: isHintDoor ? 8 : 3, y: 2)
+            if frozen {
+                Text("\(door.ice - state.exits)")
+                    .font(.system(size: thick * 0.52, weight: .black, design: .rounded))
+                    .foregroundColor(Color(red: 0.55, green: 0.35, blue: 0.05))
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: thick * 0.44, weight: .black))
+                    .foregroundColor(.white.opacity(0.95))
+                    .rotationEffect(.degrees(door.edge == .right ? 0 :
+                        (door.edge == .left ? 180 : (door.edge == .bottom ? 90 : -90))))
+            }
+        }
+        .frame(width: w, height: h)
+        .position(x: cx, y: cy)
+    }
+
+    private func panelLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        Group {
+            if let panel = level.panel {
+                let w = CGFloat(panel.w) * cell
+                let h = CGFloat(panel.h) * cell
+                let cx = ox + (CGFloat(panel.x) + CGFloat(panel.w) / 2) * cell
+                let cy = oy + (CGFloat(panel.y) + CGFloat(panel.h) / 2) * cell
+                if state.exits < panel.counter {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: cell * 0.28)
+                            .fill(LinearGradient(colors: [Color(red: 0.38, green: 0.28, blue: 0.92),
+                                                          Color(red: 0.26, green: 0.18, blue: 0.72)],
+                                                 startPoint: .top, endPoint: .bottom))
+                        Canvas { context, size in
+                            var rng = SplitMix64(state: 777)
+                            for _ in 0..<26 {
+                                let x = rng.double() * size.width
+                                let y = rng.double() * size.height
+                                let r = 4.0 + rng.double() * 7.0
+                                context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
+                                             with: .color(.white.opacity(0.16)))
+                                context.fill(Path(ellipseIn: CGRect(x: x + r * 0.38, y: y - r * 0.18, width: r, height: r)),
+                                             with: .color(Color(red: 0.32, green: 0.23, blue: 0.82).opacity(0.9)))
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: cell * 0.28))
+                        RoundedRectangle(cornerRadius: cell * 0.28)
+                            .stroke(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom),
+                                    lineWidth: 3.5)
+                        Text("\(panel.counter - state.exits)")
+                            .font(.system(size: cell * 0.52, weight: .black, design: .rounded))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, cell * 0.22).padding(.vertical, cell * 0.06)
+                            .background(RoundedRectangle(cornerRadius: cell * 0.22).fill(Color.red))
+                            .overlay(RoundedRectangle(cornerRadius: cell * 0.22).stroke(Color.orange, lineWidth: 2))
                     }
+                    .frame(width: w - 4, height: h - 4)
+                    .position(x: cx, y: cy)
+                } else {
+                    RoundedRectangle(cornerRadius: cell * 0.28)
+                        .stroke(Color.yellow.opacity(0.35), lineWidth: 2)
+                        .frame(width: w - 4, height: h - 4)
+                        .position(x: cx, y: cy)
                 }
             }
-        }
-        .foregroundStyle(pal.ink)
-        .padding(.horizontal, 16)
-    }
-
-    private var stageName: String {
-        let branch = vm.state.branch > 1 ? " · \(vm.t("Branch", "فرع")) \(vm.state.branch) · \(vm.ar ? vm.state.site.nameAR : vm.state.site.nameEN)" : ""
-        switch vm.state.stage {
-        case .cornerShop: return vm.t("Corner Shop", "محل الحي") + branch
-        case .store: return vm.t("Department Store", "المتجر الكبير") + branch
-        case .mall: return vm.t("Shopping Mall", "المول") + branch
-        case .tower: return vm.t("Headquarters Tower", "برج الإدارة") + branch
         }
     }
 
-    @ViewBuilder
-    private func overlays(pal: Palette) -> some View {
-        VStack(spacing: 6) {
-            if vm.combo >= 2 {
-                VStack(spacing: 3) {
-                    Text("Fling ×\(vm.combo)")
-                        .font(.system(size: 17, weight: .heavy, design: .rounded))
-                        .padding(.horizontal, 14).padding(.vertical, 4)
-                        .background(pal.paper, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(pal.ink, lineWidth: 1.4))
-                    ProgressView(value: max(0, vm.comboTimer), total: 2.6)
-                        .frame(width: 92)
-                        .tint(pal.ink)
+    private func generatorLayer(cell: CGFloat, thick: CGFloat, ox: CGFloat, oy: CGFloat,
+                                boardW: CGFloat, boardH: CGFloat) -> some View {
+        Group {
+            if let gen = level.generator {
+                let remaining = gen.queue.filter { !state.exited.contains($0) }.count
+                if remaining > 0 {
+                    let entryCenterX = ox + (CGFloat(gen.entryX) + 1) * cell
+                    let entryCenterY = oy + (CGFloat(gen.entryY) + 1) * cell
+                    let distLeft = entryCenterX - ox
+                    let distRight = ox + boardW - entryCenterX
+                    let distTop = entryCenterY - oy
+                    let distBottom = oy + boardH - entryCenterY
+                    let minDist = min(distLeft, distRight, distTop, distBottom)
+                    let horizontal = minDist == distLeft || minDist == distRight
+                    let mx = horizontal ? (minDist == distLeft ? ox - thick * 0.42 : ox + boardW + thick * 0.42) : entryCenterX
+                    let my = horizontal ? entryCenterY : (minDist == distTop ? oy - thick * 0.42 : oy + boardH + thick * 0.42)
+                    let nextBlock = state.genSpawned < gen.queue.count ? level.block(gen.queue[state.genSpawned]) : nil
+                    VStack(spacing: 2) {
+                        Text("\(remaining)")
+                            .font(.system(size: cell * 0.42, weight: .black, design: .rounded))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.45)))
+                        if let next = nextBlock {
+                            BlockShapeView(shape: next.shape, color: next.color, cell: cell * 0.30)
+                        }
+                    }
+                    .padding(5)
+                    .background(RoundedRectangle(cornerRadius: 13)
+                        .fill(LinearGradient(colors: [Color(red: 0.45, green: 0.55, blue: 0.95),
+                                                      Color(red: 0.25, green: 0.30, blue: 0.75)],
+                                             startPoint: .top, endPoint: .bottom)))
+                    .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.white.opacity(0.4), lineWidth: 1.5))
+                    .shadow(color: .black.opacity(0.4), radius: 5, y: 3)
+                    .position(x: mx, y: my)
                 }
-                .foregroundStyle(pal.ink)
-            }
-            if vm.rushRemaining > 0 {
-                Text("\(vm.t("Rush Hour", "ساعة الذروة")) · \(Int(vm.rushRemaining))s")
-                    .font(.system(size: 13, weight: .bold))
-                    .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(pal.ink, in: Capsule())
-                    .foregroundStyle(pal.paper)
-            }
-            HStack(spacing: 8) {
-                if vm.onlookerBonus >= 1 {
-                    pill("\(vm.t("Onlookers · walk-ins", "المتفرجون · زوار")) +\(Int(vm.onlookerBonus))%", pal: pal)
-                }
-                if vm.needVisitors {
-                    pill(vm.t("Need visitors", "نحتاج زوارًا"), pal: pal)
-                }
-                if vm.isDragging {
-                    Text("\(Int(vm.state.crankTurnsPerDoorTurn)) : 1")
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(pal.ink, in: Capsule())
-                        .foregroundStyle(pal.paper)
-                }
-            }
-            // Gulp meter
-            HStack(spacing: 6) {
-                Text("Gulp").font(.system(size: 11, weight: .bold))
-                ProgressView(value: vm.gulp, total: 1)
-                    .frame(width: 110)
-                    .tint(pal.ink)
-            }
-            .foregroundStyle(pal.ink)
-            .opacity(vm.gulp > 0.02 ? 1 : 0.45)
-            if let toast = vm.toast {
-                Text(toast)
-                    .font(.system(size: 13, weight: .semibold))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 14).padding(.vertical, 6)
-                    .background(pal.paper, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(pal.ink, lineWidth: 1.2))
-                    .foregroundStyle(pal.ink)
-                    .padding(.horizontal, 24)
-            } else if vm.state.totalAdmitted < 5 {
-                pill(vm.t("Hold and move in a circle", "اضغط وحرّك إصبعك بحركة دائرية"), pal: pal)
             }
         }
-        .padding(.bottom, 8)
+    }
+
+    private func blocksLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        ZStack {
+            ForEach(level.blocks) { block in
+                if let pos = state.positions[block.id],
+                   !(block.kind == .panel && level.panel != nil && state.exits < (level.panel?.counter ?? 0)) {
+                    blockView(block, pos: pos, cell: cell, ox: ox, oy: oy)
+                }
+            }
+        }
+    }
+
+    private func blockView(_ block: BlockSpec, pos: Cell, cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        let isDragging = dragId == block.id
+        let originX = isDragging ? Double(dragFloat.x) : Double(pos.x)
+        let originY = isDragging ? Double(dragFloat.y) : Double(pos.y)
+        let cx = ox + (CGFloat(originX) + CGFloat(block.width) / 2) * cell
+        let cy = oy + (CGFloat(originY) + CGFloat(block.height) / 2) * cell
+        let movable = Rules.isMovable(block: block, level: level, state: state)
+        return ZStack {
+            BlockShapeView(shape: block.shape, color: block.color, cell: cell, dimmed: !movable && block.kind != .locked)
+            if block.kind == .dynamite {
+                VStack(spacing: 0) {
+                    Text("🧨").font(.system(size: cell * 0.52))
+                    Text("\(max(0, block.dynamiteCounter - state.exits))")
+                        .font(.system(size: cell * 0.40, weight: .black, design: .rounded))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .background(Capsule().fill(Color.red))
+                }
+            }
+            if block.kind == .key {
+                Text("🔑").font(.system(size: cell * 0.58))
+                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+            }
+            if block.kind == .locked && !state.exited.contains(block.keyId) {
+                Text("🔒").font(.system(size: cell * 0.58))
+                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+            }
+            if targetMode != .none {
+                RoundedRectangle(cornerRadius: cell * 0.25)
+                    .stroke(Color.yellow.opacity(0.85), lineWidth: 2.5)
+                    .frame(width: CGFloat(block.width) * cell - 2, height: CGFloat(block.height) * cell - 2)
+            }
+        }
+        .frame(width: CGFloat(block.width) * cell, height: CGFloat(block.height) * cell)
+        .position(x: cx, y: cy)
+        .zIndex(isDragging ? 10 : 1)
+        .onTapGesture { onTapBlock(block) }
+        .gesture(
+            DragGesture(minimumDistance: 6)
+                .onChanged { value in
+                    onDragChanged(block, CGSize(width: value.translation.width / cell,
+                                                height: value.translation.height / cell))
+                }
+                .onEnded { _ in onDragEnded(block) }
+        )
+    }
+
+    private func ghostsLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        ZStack {
+            ForEach(ghosts) { ghost in
+                let cx = ox + (CGFloat(ghost.origin.x) + CGFloat(ghost.block.width) / 2 +
+                               CGFloat(ghost.dx * ghost.progress * 1.25)) * cell
+                let cy = oy + (CGFloat(ghost.origin.y) + CGFloat(ghost.block.height) / 2 +
+                               CGFloat(ghost.dy * ghost.progress * 1.25)) * cell
+                BlockShapeView(shape: ghost.block.shape, color: ghost.block.color, cell: cell)
+                    .opacity(1 - ghost.progress)
+                    .scaleEffect(1 - ghost.progress * 0.25)
+                    .position(x: cx, y: cy)
+            }
+        }
         .allowsHitTesting(false)
     }
 
-    private func pill(_ text: String, pal: Palette) -> some View {
-        Text(text)
-            .font(.system(size: 12.5, weight: .semibold))
-            .padding(.horizontal, 11).padding(.vertical, 4)
-            .background(pal.paper, in: Capsule())
-            .overlay(Capsule().stroke(pal.ink, lineWidth: 1.1))
-            .foregroundStyle(pal.ink)
-    }
-
-    private func upgradeBar(pal: Palette) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
-                ForEach(Array(vm.unlockedUpgrades.enumerated()), id: \.element) { index, upgrade in
-                    upgradeButton(upgrade, number: index + 1, pal: pal)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-        }
-        .background(pal.paper.opacity(0.94), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(pal.ink, lineWidth: 1.3))
-        .padding(.horizontal, 14)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func upgradeButton(_ upgrade: Upgrade, number: Int, pal: Palette) -> some View {
-        let affordable = vm.state.canAfford(upgrade)
-        let isSelected = vm.selected == upgrade || (upgrade == .promotion && vm.showRoutes)
-        return VStack(spacing: 3) {
-            ZStack(alignment: .bottomLeading) {
+    private func particlesLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        ZStack {
+            ForEach(particles) { particle in
                 Circle()
-                    .fill(affordable ? pal.ink : pal.paper)
-                    .frame(width: 52, height: 52)
-                    .overlay(Circle().stroke(pal.ink, lineWidth: isSelected ? 3 : 1.6))
-                Image(systemName: upgrade.symbol)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(affordable ? pal.paper : pal.ink)
-                    .frame(width: 52, height: 52)
-                Text("\(number)")
-                    .font(.system(size: 10, weight: .bold))
-                    .frame(width: 16, height: 16)
-                    .background(pal.paper, in: Circle())
-                    .overlay(Circle().stroke(pal.ink, lineWidth: 1))
-                    .foregroundStyle(pal.ink)
-                    .offset(x: -3, y: 3)
-                if vm.state.adminSkipped.contains(upgrade.rawValue) {
-                    Image(systemName: "pause.fill")
-                        .font(.system(size: 10, weight: .heavy))
-                        .foregroundStyle(pal.ink)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .fill(palette(particle.color).light)
+                    .frame(width: cell * 0.20, height: cell * 0.20)
+                    .opacity(1 - particle.progress)
+                    .position(x: ox + CGFloat(particle.x + particle.dx * particle.progress) * cell,
+                              y: oy + CGFloat(particle.y + particle.dy * particle.progress) * cell)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func hintLayer(cell: CGFloat, ox: CGFloat, oy: CGFloat) -> some View {
+        Group {
+            if let hint = hint, let block = level.block(hint.blockId),
+               let pos = state.positions[block.id] {
+                let c = center(pos, block: block, cell: cell, ox: ox, oy: oy)
+                ZStack {
+                    RoundedRectangle(cornerRadius: cell * 0.30)
+                        .stroke(Color.yellow, lineWidth: 4)
+                        .frame(width: CGFloat(block.width) * cell + 8, height: CGFloat(block.height) * cell + 8)
+                        .scaleEffect(hintPulse ? 1.06 : 0.98)
+                        .opacity(hintPulse ? 1 : 0.65)
+                        .position(x: c.x, y: c.y)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: cell * 0.62, weight: .black))
+                        .foregroundColor(.yellow)
+                        .shadow(color: .black.opacity(0.55), radius: 3, y: 2)
+                        .rotationEffect(.degrees(hint.dx == 1 ? 0 : (hint.dx == -1 ? 180 : (hint.dy == 1 ? 90 : -90))))
+                        .position(x: c.x + CGFloat(hint.dx) * (CGFloat(block.width) / 2 + 0.55 + (hintPulse ? 0.14 : 0)) * cell,
+                                  y: c.y + CGFloat(hint.dy) * (CGFloat(block.height) / 2 + 0.55 + (hintPulse ? 0.14 : 0)) * cell)
                 }
-            }
-            Text("◎ \(Format.number(vm.state.cost(of: upgrade)))")
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(affordable ? pal.ink : pal.gray)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.spring(duration: 0.28)) {
-                if upgrade == .promotion, vm.state.routeUnlocked(1) {
-                    vm.showRoutes.toggle()
-                    vm.selected = nil
-                } else if vm.selected == upgrade {
-                    vm.selected = nil
-                } else {
-                    vm.selected = upgrade
-                    vm.showRoutes = false
-                }
+                .allowsHitTesting(false)
             }
         }
-        .onLongPressGesture {
-            vm.toggleAdminSkip(upgrade)
-            vm.showToast(vm.t("Admin Team skip toggled", "تبدّل تخطي الفريق الإداري"))
-        }
-    }
-}
-
-// MARK: - Upgrade cards (same layout as the reference: title, Lv, description, before -> after, cost, buy pill)
-
-struct UpgradeCard: View {
-    @ObservedObject var vm: GameViewModel
-    let upgrade: Upgrade
-    let pal: Palette
-
-    private var level: Int { vm.state.level(of: upgrade) }
-    private var maxLevel: Int { upgrade.maxLevel }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(.system(size: 17, weight: .bold))
-                Spacer()
-                Text("Lv.\(displayLevel) / \(maxLevel)")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(pal.gray)
-            }
-            Text(desc).font(.system(size: 13)).foregroundStyle(pal.gray)
-            Divider().overlay(pal.ink)
-            Text(currentLine).font(.system(size: 13)).foregroundStyle(pal.gray)
-            if level < maxLevel {
-                Text("→  \(nextLine)").font(.system(size: 13.5, weight: .semibold))
-            } else {
-                Text(vm.t("Max level", "أعلى مستوى")).font(.system(size: 13.5, weight: .semibold))
-            }
-            HStack {
-                if level < maxLevel {
-                    Text("◎ \(Format.number(vm.state.cost(of: upgrade)))")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                }
-                Spacer()
-                if upgrade == .automaticDrive, level > 0 {
-                    Button(vm.state.automaticDriveOn ? vm.t("Turn off", "إيقاف") : vm.t("Turn on", "تشغيل")) {
-                        vm.state.automaticDriveOn.toggle()
-                        vm.save()
-                    }
-                    .font(.system(size: 13, weight: .bold))
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(pal.paper, in: Capsule())
-                    .overlay(Capsule().stroke(pal.ink, lineWidth: 1.3))
-                    .foregroundStyle(pal.ink)
-                }
-                if level < maxLevel {
-                    Button(vm.t("Tap to buy", "اضغط للشراء")) { vm.buy(upgrade) }
-                        .font(.system(size: 13.5, weight: .bold))
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(vm.state.canAfford(upgrade) ? pal.ink : pal.midGray, in: Capsule())
-                        .foregroundStyle(pal.paper)
-                        .disabled(!vm.state.canAfford(upgrade))
-                }
-            }
-        }
-        .foregroundStyle(pal.ink)
-        .padding(14)
-        .background(pal.paper, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(pal.ink, lineWidth: 1.4))
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
-    }
-
-    private var displayLevel: Int { upgrade == .promotion ? level + 1 : level }
-
-    private var title: String {
-        switch upgrade {
-        case .promotion: return vm.t("Promotion", "الترويج")
-        case .gear: return vm.t("Gear Replacement", "استبدال التروس")
-        case .automaticDrive: return vm.t("Automatic Drive", "المحرك التلقائي")
-        case .blade: return vm.t("Blade Replacement", "استبدال الشفرات")
-        case .expansion: return vm.t("Door Expansion", "توسيع الباب")
-        case .admissionFee: return vm.t("Admission Fee", "رسوم الدخول")
-        case .flywheel: return vm.t("Flywheel", "الحدافة")
-        case .groupAdmission: return vm.t("Group Admission", "دخول المجموعات")
-        }
-    }
-    private var desc: String {
-        switch upgrade {
-        case .promotion: return vm.t("More visitors arrive more often and in larger groups.", "زوار أكثر يصلون بوتيرة أعلى وبمجموعات أكبر.")
-        case .gear: return vm.t("The door turns farther with the same crank movement.", "يدور الباب أكثر بنفس حركة التدوير.")
-        case .automaticDrive: return vm.t("A motor turns the door for you, even while you rest.", "محرك يدوّر الباب عنك حتى وأنت مرتاح.")
-        case .blade: return vm.t("New blade shapes handle the crowd in new ways.", "أشكال شفرات جديدة تتعامل مع الحشود بطرق جديدة.")
-        case .expansion: return vm.t("A bigger door swallows a bigger crowd.", "باب أكبر يبتلع حشدًا أكبر.")
-        case .admissionFee: return vm.t("Every visitor pays more at the door.", "كل زائر يدفع أكثر عند الباب.")
-        case .flywheel: return vm.t("Hand force builds up and keeps the door turning longer.", "قوة يدك تتراكم وتبقي الباب يدور أطول.")
-        case .groupAdmission: return vm.t("Each compartment takes more people at once.", "كل حجرة تستقبل أشخاصًا أكثر دفعة واحدة.")
-        }
-    }
-    private var promotionTiers: [String] {
-        ["Sidewalk Sign", "Flyers", "Local Ads", "Bus Stop Ads", "Radio Spot", "Billboard",
-         "Social Campaign", "TV Spot", "City Festival", "Stadium Screen", "National Campaign",
-         "Sky Writing", "Blimp Ads", "Moon Billboard", "Orbital Ads", "Galaxy Broadcast",
-         "Time-Slot Ads", "Dream Ads", "Universal Signal", "Everywhere"]
-    }
-    private func bladeName(_ lvl: Int) -> String {
-        [vm.t("Straight Blades", "شفرات مستقيمة"), vm.t("Scoops", "مغارف"),
-         vm.t("Impellers", "دافعات"), vm.t("Spiral Blades", "شفرات حلزونية"),
-         vm.t("Turbines", "توربينات")][min(lvl, 4)]
-    }
-    private var currentLine: String {
-        switch upgrade {
-        case .promotion:
-            return "\(promotionTiers[min(level, 19)]) — \(Format.number(vm.state.arrivalPerMinute))/min"
-        case .gear:
-            return vm.t("Crank turns per door turn: \(Int(vm.state.crankTurnsPerDoorTurn))",
-                        "لفات اليد لكل لفة باب: \(Int(vm.state.crankTurnsPerDoorTurn))")
-        case .automaticDrive:
-            return level == 0 ? vm.t("No motor yet", "لا محرك بعد")
-                : vm.t("Motor speed: \(Format.rate(vm.state.automaticSpeed)) rad/s", "سرعة المحرك: \(Format.rate(vm.state.automaticSpeed))")
-        case .blade:
-            return "\(bladeName(level)) · \(vm.t("capacity", "السعة")) \(vm.state.capacityPerChamber)"
-        case .expansion:
-            return vm.t("Door size ×\(Format.rate(vm.state.doorScale))", "حجم الباب ×\(Format.rate(vm.state.doorScale))")
-        case .admissionFee:
-            return vm.t("Fee: ◎\(Format.number(vm.state.admissionFee)) per visitor", "الرسوم: ◎\(Format.number(vm.state.admissionFee)) لكل زائر")
-        case .flywheel:
-            return vm.t("Momentum Lv.\(level)", "القصور مستوى \(level)")
-        case .groupAdmission:
-            return vm.t("Per compartment: \(vm.state.capacityPerChamber) people", "لكل حجرة: \(vm.state.capacityPerChamber) أشخاص")
-        }
-    }
-    private var nextLine: String {
-        switch upgrade {
-        case .promotion:
-            let nextRate = 12.0 * pow(1.71, Double(level + 1))
-            return "\(promotionTiers[min(level + 1, 19)]) — \(Format.number(nextRate))/min · \(vm.t("groups of", "مجموعات من")) \(level + 2)"
-        case .gear:
-            return vm.t("Crank turns per door turn: \(max(1, Int(vm.state.crankTurnsPerDoorTurn) - 1)) · Hand speed limit +5%",
-                        "لفات اليد لكل لفة باب: \(max(1, Int(vm.state.crankTurnsPerDoorTurn) - 1)) · حد سرعة اليد +5%")
-        case .automaticDrive:
-            return vm.t("Motor speed: \(Format.rate(1.1 + Double(level + 1) * 0.38)) rad/s", "سرعة المحرك أعلى")
-        case .blade:
-            return bladeName(level + 1)
-        case .expansion:
-            return vm.t("Door size ×\(Format.rate(min(1.72, 1.0 + Double(level + 1) * 0.06)))", "باب أكبر")
-        case .admissionFee:
-            return vm.t("Fee: ◎\(Format.number(pow(1.55, Double(level + 1)) * vm.state.feeMultiplier)) per visitor", "رسوم أعلى")
-        case .flywheel:
-            return vm.t("Momentum lasts longer", "قصور يدوم أطول")
-        case .groupAdmission:
-            return vm.t("Per compartment: \(vm.state.capacityPerChamber + 1) people", "لكل حجرة: \(vm.state.capacityPerChamber + 1)")
-        }
-    }
-}
-
-struct RoutesCard: View {
-    @ObservedObject var vm: GameViewModel
-    let pal: Palette
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(vm.t("Guest Routes", "مسارات الزوار")).font(.system(size: 17, weight: .bold))
-                Spacer()
-                Text("Promotion").font(.system(size: 12)).foregroundStyle(pal.gray)
-            }
-            Divider().overlay(pal.ink)
-            ForEach(0..<4, id: \.self) { route in
-                HStack(spacing: 10) {
-                    Image(systemName: ["figure.walk", "bus.fill", "tram.fill", "airplane"][route])
-                        .frame(width: 26)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(routeName(route)).font(.system(size: 14, weight: .semibold))
-                        Text("Lv.\(vm.state.routeLevel(route))").font(.system(size: 11.5)).foregroundStyle(pal.gray)
-                    }
-                    Spacer()
-                    if vm.state.routeUnlocked(route) {
-                        Button("◎ \(Format.number(vm.state.routeCost(route)))") { vm.buyRoute(route) }
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 13).padding(.vertical, 7)
-                            .background(vm.state.rings >= vm.state.routeCost(route) ? pal.ink : pal.midGray, in: Capsule())
-                            .foregroundStyle(pal.paper)
-                            .disabled(vm.state.rings < vm.state.routeCost(route))
-                    } else {
-                        Text(vm.t("Locked", "مقفل")).font(.system(size: 12, weight: .semibold)).foregroundStyle(pal.gray)
-                    }
-                }
-            }
-        }
-        .foregroundStyle(pal.ink)
-        .padding(14)
-        .background(pal.paper, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(pal.ink, lineWidth: 1.4))
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
-    }
-    private func routeName(_ route: Int) -> String {
-        switch (vm.state.site, route) {
-        case (_, 0): return vm.t("Walk-ins", "المشاة")
-        case (.seaside, 1): return vm.t("Water Taxis", "تاكسي مائي")
-        case (.seaside, 2): return vm.t("Landing Ships", "سفن إنزال")
-        case (.seaside, 3): return vm.t("Cruise Ships", "سفن سياحية")
-        case (.luxury, 1): return vm.t("Sedans", "سيارات فاخرة")
-        case (.luxury, 2): return vm.t("Coaches", "حافلات فاخرة")
-        case (.luxury, 3): return vm.t("VIP Motorcades", "مواكب كبار الشخصيات")
-        case (.airport, 1): return vm.t("Fighter Jets", "طائرات مقاتلة")
-        case (.airport, 2): return vm.t("Airliners", "طائرات ركاب")
-        case (.airport, 3): return vm.t("Jumbos", "طائرات عملاقة")
-        case (_, 1): return vm.t("Buses", "الباصات")
-        case (_, 2): return vm.t("Trains / Subway", "القطارات / المترو")
-        default: return vm.t("Planes", "الطائرات")
-        }
-    }
-}
-
-// MARK: - Company paper / menu
-
-struct MenuView: View {
-    @ObservedObject var vm: GameViewModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var confirmReset = false
-    @State private var confirmReopen = false
-    @State private var prizeText: String? = nil
-    @State private var chosenSite: BranchSite = .seaside
-
-    var body: some View {
-        let pal = Palette(state: vm.state)
-        NavigationStack {
-            List {
-                Section(vm.t("Company Paper", "ورقة الشركة")) {
-                    row(vm.t("Branch", "الفرع"), "\(vm.state.branch) · \(vm.ar ? vm.state.site.nameAR : vm.state.site.nameEN)")
-                    row(vm.t("Admitted", "تم إدخال"), "\(Format.number(vm.state.totalAdmitted)) (\(Format.percent(vm.state.admittedPercent)))")
-                    row(vm.t("Rings earned", "الحلقات المكتسبة"), "◎ \(Format.number(vm.state.totalEarned))")
-                    row(vm.t("Best Fling combo", "أفضل كومبو قذف"), "×\(vm.state.bestCombo)")
-                    row(vm.t("Reopenings", "مرات إعادة الافتتاح"), "\(vm.state.rebirths)")
-                    row(vm.t("Spin Energy", "طاقة الدوران"), "✦ \(Format.number(vm.state.spinEnergy))")
-                    row(vm.t("Franchise points", "نقاط الامتياز"), "\(vm.state.franchisePoints)")
-                    if vm.state.branchComplete {
-                        Text(vm.t("All of humanity is in. The record stands. Choose the next branch site and keep turning.",
-                                  "دخلت البشرية كلها. اختر موقع الفرع التالي وواصل الدوران."))
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                }
-
-                if vm.state.drawTickets > 0 {
-                    Section(vm.t("Grand Opening Prize Draw", "سحب جوائز الافتتاح الكبير")) {
-                        Button("\(vm.t("Use a draw ticket", "استخدم تذكرة سحب")) (\(vm.state.drawTickets))") {
-                            drawPrize()
-                        }
-                        if let prizeText { Text(prizeText).font(.system(size: 14, weight: .bold)) }
-                    }
-                }
-
-                Section(vm.t("Reopen the Company", "إعادة افتتاح الشركة")) {
-                    Text(vm.t("Reset this run and collect Spin Energy for permanent perks. Pending: ✦\(Format.number(vm.state.pendingSpinEnergy)) (needs 1,000 admitted).",
-                              "صفّر هذه الجولة واجمع طاقة الدوران لمزايا دائمة. المتاح: ✦\(Format.number(vm.state.pendingSpinEnergy))"))
-                        .font(.system(size: 13))
-                    if vm.state.branchComplete {
-                        Picker(vm.t("Next branch site", "موقع الفرع التالي"), selection: $chosenSite) {
-                            ForEach([BranchSite.seaside, .luxury, .airport], id: \.self) { site in
-                                Text(vm.ar ? site.nameAR : site.nameEN).tag(site)
-                            }
-                        }
-                        Text(chosenSite.descEN).font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                    Button(vm.t("Reopen", "إعادة الافتتاح")) { confirmReopen = true }
-                        .disabled(!vm.state.canReopen)
-                }
-
-                ForEach(PerkCatalog.groups, id: \.self) { group in
-                    Section("\(vm.t("Spin Energy Shop", "متجر طاقة الدوران")) · \(group)") {
-                        ForEach(PerkCatalog.all.filter { $0.group == group }) { perk in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(vm.ar ? perk.nameAR : perk.nameEN).font(.system(size: 14.5, weight: .semibold))
-                                    Text(perk.descEN).font(.system(size: 12)).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if vm.state.ownedPerks.contains(perk.id) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                } else {
-                                    Button("✦ \(Format.number(perk.cost))") {
-                                        if vm.state.buyPerk(perk) { vm.save() }
-                                    }
-                                    .disabled(vm.state.spinEnergy < perk.cost)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section(vm.t("Franchise Contracts", "عقود الامتياز")) {
-                    Text(vm.t("Earn 1 franchise point per completed branch. Owned contracts can be switched on or off.",
-                              "اكسب نقطة امتياز لكل فرع مكتمل. العقود المملوكة يمكن تشغيلها أو إيقافها."))
-                        .font(.system(size: 12.5)).foregroundStyle(.secondary)
-                    ForEach(ContractCatalog.all) { contract in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(contract.nameEN).font(.system(size: 14.5, weight: .semibold))
-                                Text(contract.descEN).font(.system(size: 12)).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if vm.state.ownedContracts.contains(contract.id) {
-                                Toggle("", isOn: Binding(
-                                    get: { vm.state.activeContracts.contains(contract.id) },
-                                    set: { _ in vm.state.toggleContract(contract.id); vm.save() }
-                                )).labelsHidden()
-                            } else {
-                                Button(vm.t("Sign · 1 pt", "وقّع · نقطة")) {
-                                    if vm.state.signContract(contract) { vm.save() }
-                                }
-                                .disabled(vm.state.franchisePoints < 1)
-                            }
-                        }
-                    }
-                }
-
-                Section(vm.t("Side Story", "القصة الجانبية")) {
-                    Button(vm.t("Orbital Gate", "البوابة المدارية")) {
-                        dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { vm.showOrbital = true }
-                    }
-                    row(vm.t("Ships launched", "السفن المنطلقة"), "\(vm.state.orbitalShips)")
-                    row(vm.t("Star chart", "خريطة النجوم"), "\(vm.state.orbitalStars) / 33")
-                }
-
-                Section(vm.t("Collections", "المجموعات")) {
-                    ForEach(GuestKind.allCases, id: \.self) { kind in
-                        HStack {
-                            Text(kind.nameEN)
-                            Spacer()
-                            Image(systemName: vm.state.seenGuests.contains(kind.rawValue) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(vm.state.seenGuests.contains(kind.rawValue) ? pal.ink : pal.midGray)
-                        }
-                    }
-                }
-
-                Section(vm.t("Achievements", "الإنجازات")) {
-                    ForEach(vm.state.achievements) { achievement in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(achievement.nameEN).font(.system(size: 14, weight: .semibold))
-                                Text(achievement.descEN).font(.system(size: 12)).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: achievement.unlocked ? "trophy.fill" : "trophy")
-                                .foregroundStyle(achievement.unlocked ? pal.ink : pal.midGray)
-                        }
-                    }
-                }
-
-                Section(vm.t("Settings", "الإعدادات")) {
-                    Toggle(vm.t("Arabic language", "اللغة العربية"), isOn: binding(\.languageArabic))
-                    Toggle(vm.t("Dark theme", "الثيم الداكن"), isOn: binding(\.darkTheme))
-                    Toggle(vm.t("Sound", "الصوت"), isOn: binding(\.soundOn))
-                    Toggle(vm.t("Haptics", "الاهتزاز"), isOn: binding(\.hapticsOn))
-                    Toggle(vm.t("Hold to turn (rotation assist)", "اضغط مطولًا للتدوير"), isOn: binding(\.holdToTurn))
-                    if vm.state.hasPerk("adminTeam") {
-                        Toggle(vm.t("Admin Team auto-buy", "شراء تلقائي للفريق الإداري"), isOn: binding(\.adminTeamOn))
-                    }
-                    VStack(alignment: .leading) {
-                        Text(vm.t("White brightness", "سطوع الأبيض")).font(.system(size: 14))
-                        Slider(value: Binding(get: { vm.state.whiteBrightness },
-                                              set: { vm.state.whiteBrightness = $0; vm.save() }),
-                               in: 0.78...1.0)
-                    }
-                    Picker(vm.t("Crowd limit", "حد الحشود"), selection: Binding(
-                        get: { vm.state.crowdLimit },
-                        set: { vm.state.crowdLimit = $0; vm.save() }
-                    )) {
-                        Text("60").tag(60)
-                        Text("120").tag(120)
-                        Text("240").tag(240)
-                        Text("480").tag(480)
-                    }
-                    Button(vm.t("Reset everything", "تصفير كل شيء"), role: .destructive) { confirmReset = true }
-                }
-            }
-            .navigationTitle(vm.t("Dawwar", "دوّار"))
-            .toolbar {
-                Button(vm.t("Done", "تم")) { dismiss() }
-            }
-            .alert(vm.t("Reset everything?", "تصفير كل شيء؟"), isPresented: $confirmReset) {
-                Button(vm.t("Cancel", "إلغاء"), role: .cancel) {}
-                Button(vm.t("Reset", "صفّر"), role: .destructive) {
-                    vm.state.resetProgress()
-                    vm.agents.removeAll()
-                    vm.combo = 0
-                    vm.save()
-                }
-            }
-            .alert(vm.t("Reopen the company?", "إعادة افتتاح الشركة؟"), isPresented: $confirmReopen) {
-                Button(vm.t("Cancel", "إلغاء"), role: .cancel) {}
-                Button(vm.t("Reopen", "إعادة الافتتاح")) {
-                    let gained = vm.state.reopen(chooseSite: vm.state.branchComplete ? chosenSite : nil)
-                    vm.agents.removeAll()
-                    vm.combo = 0
-                    vm.angularVelocity = 0
-                    vm.save()
-                    vm.showToast("✦ +\(Format.number(gained)) \(vm.t("Spin Energy", "طاقة دوران"))")
-                    dismiss()
-                }
-            }
-        }
-        .environment(\.layoutDirection, vm.ar ? .rightToLeft : .leftToRight)
-    }
-
-    private func row(_ title: String, _ value: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value).fontWeight(.semibold)
-        }
-    }
-    private func binding(_ keyPath: WritableKeyPath<GameState, Bool>) -> Binding<Bool> {
-        Binding(get: { vm.state[keyPath: keyPath] },
-                set: { vm.state[keyPath: keyPath] = $0; vm.save() })
-    }
-    private func drawPrize() {
-        guard vm.state.drawTickets > 0 else { return }
-        vm.state.drawTickets -= 1
-        let roll = Double.random(in: 0...1)
-        let base = max(25, vm.state.admissionFee * vm.state.batchSize * 20)
-        if roll < 0.08 {
-            let prize = base * 50
-            vm.state.rings += prize; vm.state.totalEarned += prize
-            prizeText = "JACKPOT! +◎\(Format.number(prize))"
-        } else if roll < 0.35 {
-            let prize = base * 6
-            vm.state.rings += prize; vm.state.totalEarned += prize
-            prizeText = "+◎\(Format.number(prize))"
-        } else if roll < 0.6 {
-            vm.state.spinEnergy += 1
-            prizeText = "+✦1 Spin Energy"
-        } else {
-            let prize = base
-            vm.state.rings += prize; vm.state.totalEarned += prize
-            prizeText = "+◎\(Format.number(prize))"
-        }
-        vm.feedback(fling: true)
-        vm.save()
-    }
-}
-
-// MARK: - Orbital Gate side story
-
-struct OrbitalView: View {
-    @ObservedObject var vm: GameViewModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var ringAngle: Double = 0
-    @State private var ringVelocity: Double = 0
-    @State private var lastDragAngle: Double? = nil
-    @State private var shipOffset: CGFloat = 0
-    @State private var brokenShipTurns: Int = 0
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color(white: 0.05).ignoresSafeArea()
-                // Star chart: 33 stars, lit as collected.
-                ForEach(0..<33, id: \.self) { i in
-                    let x = geo.size.width * CGFloat((i * 37 % 100)) / 100
-                    let y = geo.size.height * CGFloat((i * 53 % 70)) / 100 + 40
-                    Circle()
-                        .fill(i < vm.state.orbitalStars ? Color.white : Color.white.opacity(0.22))
-                        .frame(width: i < vm.state.orbitalStars ? 4 : 2.5, height: i < vm.state.orbitalStars ? 4 : 2.5)
-                        .position(x: x, y: y)
-                }
-                VStack(spacing: 10) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(vm.t("Orbital Gate", "البوابة المدارية"))
-                                .font(.system(size: 22, weight: .heavy, design: .rounded))
-                            Text(vm.state.orbitalStageName).font(.system(size: 13)).foregroundStyle(.gray)
-                        }
-                        Spacer()
-                        Button(vm.t("Back", "رجوع")) { vm.save(); dismiss() }
-                            .font(.system(size: 14, weight: .bold))
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(Color.white, in: Capsule())
-                            .foregroundStyle(.black)
-                    }
-                    .padding(.horizontal, 18)
-                    Spacer()
-                    ZStack {
-                        Circle()
-                            .stroke(Color.white, lineWidth: 10)
-                            .frame(width: 250, height: 250)
-                        Circle()
-                            .stroke(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [5, 7]))
-                            .frame(width: 292, height: 292)
-                        ForEach(0..<12, id: \.self) { i in
-                            Rectangle()
-                                .fill(Color.white)
-                                .frame(width: 5, height: 22)
-                                .offset(y: -125)
-                                .rotationEffect(.degrees(Double(i) * 30 + ringAngle * 180 / Double.pi))
-                        }
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 30))
-                            .rotationEffect(.degrees(-45))
-                            .offset(y: -shipOffset)
-                        if brokenShipTurns > 0 {
-                            VStack(spacing: 2) {
-                                Image(systemName: "wrench.and.screwdriver.fill").font(.system(size: 22))
-                                Text(vm.t("Broken ship — tow: \(brokenShipTurns) turns", "سفينة معطلة — اسحب: \(brokenShipTurns) لفات"))
-                                    .font(.system(size: 12, weight: .bold))
-                            }
-                        }
-                    }
-                    .frame(height: 330)
-                    VStack(spacing: 6) {
-                        Text(vm.t("Charge", "الشحنة")).font(.system(size: 12, weight: .bold)).foregroundStyle(.gray)
-                        ProgressView(value: vm.state.orbitalCharge, total: 1)
-                            .frame(width: 240).tint(.white)
-                        Text("\(vm.t("Ships launched", "السفن المنطلقة")): \(vm.state.orbitalShips) · \(vm.t("Special ships", "سفن خاصة")): \(vm.state.orbitalSpecialShips)/16")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(vm.t("Draw circles to spin the ring. Each full charge launches a ship — to the Moon, Mars, or a distant galaxy.",
-                                  "ارسم دوائر لتدوير الحلقة. كل شحنة كاملة تطلق سفينة — للقمر أو المريخ أو مجرة بعيدة."))
-                            .font(.system(size: 12.5))
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.gray)
-                            .padding(.horizontal, 30)
-                    }
-                    Spacer()
-                }
-                .foregroundStyle(.white)
-                .padding(.vertical, 14)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let center = CGPoint(x: geo.size.width / 2, y: geo.size.height * 0.52)
-                        let a = atan2(Double(value.location.y - center.y), Double(value.location.x - center.x))
-                        if let last = lastDragAngle {
-                            var delta = a - last
-                            while delta > Double.pi { delta -= 2 * Double.pi }
-                            while delta < -Double.pi { delta += 2 * Double.pi }
-                            ringAngle += delta
-                            ringVelocity = delta * 8
-                            if brokenShipTurns > 0 {
-                                if abs(delta) > 0.5 { brokenShipTurns -= 1 }
-                            } else if vm.state.addOrbitalCharge(abs(delta) / (2 * Double.pi) * 0.55) {
-                                shipOffset = 0
-                                withAnimation(.easeOut(duration: 0.9)) { shipOffset = 260 }
-                                vm.feedback(fling: true)
-                                if vm.state.orbitalShips % 9 == 0 { brokenShipTurns = 12 }
-                                vm.save()
-                            }
-                        }
-                        lastDragAngle = a
-                    }
-                    .onEnded { _ in lastDragAngle = nil; vm.save() }
-            )
-        }
-        .environment(\.layoutDirection, vm.ar ? .rightToLeft : .leftToRight)
-    }
-}
-
-// MARK: - Renderer (isometric black & white, drawn with code like the reference)
-
-enum GameRenderer {
-    static func draw(context: inout GraphicsContext, size: CGSize, vm: GameViewModel, pal: Palette) {
-        let center = vm.doorCenter
-        let r = vm.doorRadius
-        drawBackdrop(context: &context, size: size, vm: vm, pal: pal)
-        drawWalls(context: &context, size: size, center: center, r: r, pal: pal)
-        if vm.isDragging || abs(vm.angularVelocity) > 0.4 {
-            drawCrankRing(context: &context, center: center, r: r, vm: vm, pal: pal)
-        }
-        drawEnclosure(context: &context, center: center, r: r, pal: pal, back: true)
-        drawBlades(context: &context, center: center, r: r, vm: vm, pal: pal)
-        // Agents sorted by y for depth.
-        for agent in vm.agents.sorted(by: { $0.pos.y < $1.pos.y }) {
-            drawAgent(context: &context, agent: agent, vm: vm, pal: pal)
-        }
-        drawEnclosure(context: &context, center: center, r: r, pal: pal, back: false)
-        drawHub(context: &context, center: center, r: r, pal: pal)
-        for vehicle in vm.vehicles { drawVehicle(context: &context, vehicle: vehicle, pal: pal) }
-        for balloon in vm.balloons { drawBalloon(context: &context, balloon: balloon, pal: pal) }
-        for text in vm.floatTexts {
-            let opacity = max(0, 1 - text.age / 1.1)
-            context.draw(
-                Text(text.text).font(.system(size: 13, weight: .heavy, design: .rounded))
-                    .foregroundColor(pal.ink.opacity(opacity)),
-                at: text.pos
-            )
-        }
-    }
-
-    private static func iso(_ center: CGPoint, _ angle: Double, _ radius: CGFloat) -> CGPoint {
-        CGPoint(x: center.x + CGFloat(cos(angle)) * radius, y: center.y + CGFloat(sin(angle)) * radius * 0.78)
-    }
-
-    private static func drawBackdrop(context: inout GraphicsContext, size: CGSize, vm: GameViewModel, pal: Palette) {
-        // Stage skyline / site scenery, faint gray silhouettes.
-        let baseY = size.height * 0.30
-        var path = Path()
-        let heights: [CGFloat] = [0.10, 0.16, 0.12, 0.20, 0.14, 0.18, 0.11, 0.15]
-        let stageBoost = CGFloat(vm.state.stage.rawValue) * 0.045
-        for (i, h) in heights.enumerated() {
-            let w = size.width / CGFloat(heights.count)
-            let height = size.height * (h + stageBoost) * (vm.state.stage == .cornerShop ? 0.45 : 1)
-            path.addRect(CGRect(x: CGFloat(i) * w + 3, y: baseY - height, width: w - 6, height: height))
-        }
-        context.fill(path, with: .color(pal.soft))
-        // Windows
-        var windows = Path()
-        for i in 0..<70 {
-            let x = CGFloat((i * 53) % Int(max(60, size.width - 20))) + 10
-            let y = baseY - CGFloat((i * 37) % 110) - 8
-            windows.addRect(CGRect(x: x, y: y, width: 5, height: 7))
-        }
-        context.fill(windows, with: .color(pal.midGray.opacity(0.55)))
-
-        switch vm.state.site {
-        case .seaside:
-            // Waves along the bottom.
-            for row in 0..<3 {
-                var wave = Path()
-                let y = size.height * (0.88 + 0.035 * Double(row))
-                wave.move(to: CGPoint(x: 0, y: y))
-                for x in stride(from: 0, through: size.width, by: 14) {
-                    wave.addLine(to: CGPoint(x: x, y: y + CGFloat(sin(Double(x) / 26 + Double(row)) * 4)))
-                }
-                context.stroke(wave, with: .color(pal.midGray), lineWidth: 1.6)
-            }
-        case .airport:
-            var runway = Path()
-            runway.addRect(CGRect(x: 0, y: size.height * 0.86, width: size.width, height: 26))
-            context.fill(runway, with: .color(pal.soft))
-            for i in 0..<9 {
-                var dash = Path()
-                dash.addRect(CGRect(x: CGFloat(i) * size.width / 9 + 8, y: size.height * 0.86 + 11, width: 22, height: 3))
-                context.fill(dash, with: .color(pal.ink.opacity(0.6)))
-            }
-        case .luxury:
-            // Road for the motorcade.
-            var road = Path()
-            road.addRect(CGRect(x: 0, y: size.height * 0.87, width: size.width, height: 30))
-            context.fill(road, with: .color(pal.midGray.opacity(0.5)))
-        case .main:
-            break
-        }
-        // Ground shadow under the door.
-        let shadow = Path(ellipseIn: CGRect(x: vm.doorCenter.x - vm.doorRadius * 1.18,
-                                            y: vm.doorCenter.y + vm.doorRadius * 0.62,
-                                            width: vm.doorRadius * 2.36,
-                                            height: vm.doorRadius * 0.42))
-        context.fill(shadow, with: .color(pal.ink.opacity(0.07)))
-    }
-
-    private static func drawWalls(context: inout GraphicsContext, size: CGSize, center: CGPoint, r: CGFloat, pal: Palette) {
-        // Diagonal walls running NW-SE through the door, as 3D beams.
-        let slope: CGFloat = 0.34
-        func beam(from start: CGPoint, to end: CGPoint) {
-            let h: CGFloat = 15
-            let thick: CGFloat = 13
-            // Front face
-            var front = Path()
-            front.move(to: start)
-            front.addLine(to: end)
-            front.addLine(to: CGPoint(x: end.x, y: end.y + thick))
-            front.addLine(to: CGPoint(x: start.x, y: start.y + thick))
-            front.closeSubpath()
-            context.fill(front, with: .color(pal.midGray))
-            context.stroke(front, with: .color(pal.ink.opacity(0.75)), lineWidth: 1.1)
-            // Top face
-            var top = Path()
-            top.move(to: CGPoint(x: start.x, y: start.y - h))
-            top.addLine(to: CGPoint(x: end.x, y: end.y - h))
-            top.addLine(to: end)
-            top.addLine(to: start)
-            top.closeSubpath()
-            context.fill(top, with: .color(pal.paper))
-            context.stroke(top, with: .color(pal.ink.opacity(0.75)), lineWidth: 1.1)
-        }
-        let leftEnd = CGPoint(x: center.x - r * 0.92, y: center.y - r * 0.92 * slope)
-        let leftStart = CGPoint(x: -20, y: leftEnd.y - (leftEnd.x + 20) * slope)
-        beam(from: leftStart, to: leftEnd)
-        let rightStart = CGPoint(x: center.x + r * 0.92, y: center.y + r * 0.92 * slope)
-        let rightEnd = CGPoint(x: size.width + 20, y: rightStart.y + (size.width + 20 - rightStart.x) * slope)
-        beam(from: rightStart, to: rightEnd)
-    }
-
-    private static func drawCrankRing(context: inout GraphicsContext, center: CGPoint, r: CGFloat, vm: GameViewModel, pal: Palette) {
-        let ringR = r * 2.02
-        let circle = Path(ellipseIn: CGRect(x: center.x - ringR, y: center.y - ringR, width: ringR * 2, height: ringR * 2))
-        context.stroke(circle, with: .color(pal.ink.opacity(0.42)), lineWidth: 1.1)
-        for i in 0..<24 {
-            let a = Double(i) * Double.pi / 12
-            var tick = Path()
-            tick.move(to: CGPoint(x: center.x + CGFloat(cos(a)) * (ringR - 4), y: center.y + CGFloat(sin(a)) * (ringR - 4)))
-            tick.addLine(to: CGPoint(x: center.x + CGFloat(cos(a)) * (ringR + 4), y: center.y + CGFloat(sin(a)) * (ringR + 4)))
-            context.stroke(tick, with: .color(pal.ink.opacity(0.42)), lineWidth: 1)
-        }
-        if vm.isDragging {
-            let marker = CGPoint(x: center.x + CGFloat(cos(vm.dragAngle)) * ringR, y: center.y + CGFloat(sin(vm.dragAngle)) * ringR)
-            let badge = Path(ellipseIn: CGRect(x: marker.x - 9, y: marker.y - 9, width: 18, height: 18))
-            context.fill(badge, with: .color(pal.paper))
-            context.stroke(badge, with: .color(pal.ink), lineWidth: 1.3)
-            context.draw(Text("⊕").font(.system(size: 13, weight: .bold)).foregroundColor(pal.ink), at: marker)
-        }
-    }
-
-    private static func arcBand(center: CGPoint, r: CGFloat, from: Double, to: Double, height: CGFloat) -> Path {
-        var path = Path()
-        let steps = 42
-        for i in 0...steps {
-            let a = from + (to - from) * Double(i) / Double(steps)
-            let p = iso(center, a, r)
-            let top = CGPoint(x: p.x, y: p.y - height)
-            if i == 0 { path.move(to: top) } else { path.addLine(to: top) }
-        }
-        for i in stride(from: steps, through: 0, by: -1) {
-            let a = from + (to - from) * Double(i) / Double(steps)
-            path.addLine(to: iso(center, a, r))
-        }
-        path.closeSubpath()
-        return path
-    }
-
-    private static func drawEnclosure(context: inout GraphicsContext, center: CGPoint, r: CGFloat, pal: Palette, back: Bool) {
-        // Curved enclosure walls with south entrance and north exit gaps.
-        let height = r * 0.34
-        let arcs: [(Double, Double)] = back
-            ? [(Double.pi * 0.62, Double.pi * 1.38)]            // west / north-west arc behind
-            : [(-Double.pi * 0.38, Double.pi * 0.38)]           // east arc in front
-        for (from, to) in arcs {
-            let band = arcBand(center: center, r: r, from: from, to: to, height: height)
-            context.fill(band, with: .color(pal.soft))
-            context.stroke(band, with: .color(pal.ink.opacity(0.8)), lineWidth: 1.2)
-            // Top rim highlight
-            var rim = Path()
-            for i in 0...42 {
-                let a = from + (to - from) * Double(i) / 42
-                let p = iso(center, a, r)
-                let top = CGPoint(x: p.x, y: p.y - height)
-                if i == 0 { rim.move(to: top) } else { rim.addLine(to: top) }
-            }
-            context.stroke(rim, with: .color(pal.paper), lineWidth: 3)
-            context.stroke(rim, with: .color(pal.ink.opacity(0.8)), lineWidth: 1)
-        }
-        if back {
-            // Dashed rotation guide over the north-east arc.
-            var dashed = Path()
-            for i in 0...30 {
-                let a = -Double.pi * 0.52 + Double.pi * 0.72 * Double(i) / 30
-                let p = iso(center, a, r * 1.02)
-                let top = CGPoint(x: p.x, y: p.y - height)
-                if i == 0 { dashed.move(to: top) } else { dashed.addLine(to: top) }
-            }
-            context.stroke(dashed, with: .color(pal.ink.opacity(0.65)),
-                           style: StrokeStyle(lineWidth: 1.4, dash: [4, 5]))
-            // Floor circle
-            let floor = Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r * 0.78,
-                                               width: r * 2, height: r * 1.56))
-            context.stroke(floor, with: .color(pal.ink.opacity(0.28)), lineWidth: 1.1)
-        }
-    }
-
-    private static func drawBlades(context: inout GraphicsContext, center: CGPoint, r: CGFloat, vm: GameViewModel, pal: Palette) {
-        let shape = vm.state.bladeShape
-        let bladeCount = shape == .turbine ? 8 : 4
-        let height = r * 0.36
-        // Draw far blades first.
-        let order = (0..<bladeCount).sorted {
-            sin(vm.angle + Double($0) * 2 * Double.pi / Double(bladeCount))
-                < sin(vm.angle + Double($1) * 2 * Double.pi / Double(bladeCount))
-        }
-        for i in order {
-            let baseAngle = vm.angle + Double(i) * 2 * Double.pi / Double(bladeCount)
-            var panel = Path()
-            let steps = 14
-            var basePoints: [CGPoint] = []
-            for s in 0...steps {
-                let t = CGFloat(s) / CGFloat(steps)
-                let curve: Double
-                switch shape {
-                case .straight: curve = 0
-                case .scoop: curve = 0.34 * Double(t * t)
-                case .impeller: curve = 0.5 * Double(t)
-                case .spiral: curve = 0.85 * Double(t * t)
-                case .turbine: curve = 0.62 * Double(t)
-                }
-                basePoints.append(iso(center, baseAngle + curve, r * 0.97 * t))
-            }
-            panel.move(to: basePoints[0])
-            for p in basePoints.dropFirst() { panel.addLine(to: p) }
-            for p in basePoints.reversed() { panel.addLine(to: CGPoint(x: p.x, y: p.y - height)) }
-            panel.closeSubpath()
-            context.fill(panel, with: .color(pal.ink))
-            // Top edge
-            var topEdge = Path()
-            for (j, p) in basePoints.enumerated() {
-                let top = CGPoint(x: p.x, y: p.y - height)
-                if j == 0 { topEdge.move(to: top) } else { topEdge.addLine(to: top) }
-            }
-            context.stroke(topEdge, with: .color(pal.midGray), lineWidth: 1.6)
-        }
-    }
-
-    private static func drawHub(context: inout GraphicsContext, center: CGPoint, r: CGFloat, pal: Palette) {
-        let w: CGFloat = 17, h = r * 0.40
-        var body = Path()
-        body.addRect(CGRect(x: center.x - w / 2, y: center.y - h, width: w, height: h))
-        context.fill(body, with: .color(pal.paper))
-        context.stroke(body, with: .color(pal.ink.opacity(0.8)), lineWidth: 1.1)
-        let cap = Path(ellipseIn: CGRect(x: center.x - w / 2, y: center.y - h - 5, width: w, height: 10))
-        context.fill(cap, with: .color(pal.paper))
-        context.stroke(cap, with: .color(pal.ink), lineWidth: 1.2)
-    }
-
-    private static func drawAgent(context: inout GraphicsContext, agent: Agent, vm: GameViewModel, pal: Palette) {
-        let s = CGFloat(agent.scale)
-        let pos = agent.pos
-        // Shadow
-        let shadow = Path(ellipseIn: CGRect(x: pos.x - 7 * s, y: pos.y + 9 * s, width: 14 * s, height: 5 * s))
-        context.fill(shadow, with: .color(pal.ink.opacity(0.16)))
-        var ctx = context
-        ctx.translateBy(x: pos.x, y: pos.y)
-        ctx.rotate(by: .radians(agent.rotation))
-        let walking = agent.state == .queue || agent.state == .exiting
-        let swing: CGFloat = walking ? CGFloat(sin(agent.phase)) * 4.5 * s : 0
-        let bob: CGFloat = walking ? CGFloat(abs(cos(agent.phase))) * 1.6 * s : 0
-        let bodyColor = agent.kind == .vip ? pal.paper : pal.ink
-        // Legs
-        var legs = Path()
-        legs.move(to: CGPoint(x: 0, y: 2 * s - bob))
-        legs.addLine(to: CGPoint(x: swing, y: 11 * s))
-        legs.move(to: CGPoint(x: 0, y: 2 * s - bob))
-        legs.addLine(to: CGPoint(x: -swing, y: 11 * s))
-        ctx.stroke(legs, with: .color(pal.ink), style: StrokeStyle(lineWidth: 2.6 * s, lineCap: .round))
-        // Body
-        var body = Path()
-        body.move(to: CGPoint(x: 0, y: -7 * s - bob))
-        body.addLine(to: CGPoint(x: 0, y: 3 * s - bob))
-        ctx.stroke(body, with: .color(bodyColor), style: StrokeStyle(lineWidth: 6.5 * s, lineCap: .round))
-        if agent.kind == .vip {
-            ctx.stroke(body, with: .color(pal.ink.opacity(0.7)), style: StrokeStyle(lineWidth: 7.5 * s, lineCap: .round))
-            ctx.stroke(body, with: .color(pal.paper), style: StrokeStyle(lineWidth: 5.5 * s, lineCap: .round))
-        }
-        // Arms
-        var arms = Path()
-        arms.move(to: CGPoint(x: 0, y: -5 * s - bob))
-        arms.addLine(to: CGPoint(x: -swing * 0.8 - 3 * s, y: 2 * s - bob))
-        arms.move(to: CGPoint(x: 0, y: -5 * s - bob))
-        arms.addLine(to: CGPoint(x: swing * 0.8 + 3 * s, y: 2 * s - bob))
-        ctx.stroke(arms, with: .color(pal.ink), style: StrokeStyle(lineWidth: 2.2 * s, lineCap: .round))
-        // Head
-        if agent.kind == .repairRobot {
-            let head = Path(roundedRect: CGRect(x: -5 * s, y: -17 * s - bob, width: 10 * s, height: 9 * s), cornerRadius: 2)
-            ctx.fill(head, with: .color(pal.midGray))
-            ctx.stroke(head, with: .color(pal.ink), lineWidth: 1.2)
-            var antenna = Path()
-            antenna.move(to: CGPoint(x: 0, y: -17 * s - bob))
-            antenna.addLine(to: CGPoint(x: 0, y: -22 * s - bob))
-            ctx.stroke(antenna, with: .color(pal.ink), lineWidth: 1.4)
-            let tip = Path(ellipseIn: CGRect(x: -2, y: -25 * s - bob, width: 4, height: 4))
-            ctx.fill(tip, with: .color(pal.ink))
-        } else {
-            let head = Path(ellipseIn: CGRect(x: -5.2 * s, y: -17.5 * s - bob, width: 10.4 * s, height: 10.4 * s))
-            ctx.fill(head, with: .color(pal.ink))
-            if agent.hasHair {
-                let hair = Path(ellipseIn: CGRect(x: -5.6 * s, y: -15 * s - bob, width: 11.2 * s, height: 13 * s))
-                ctx.stroke(hair, with: .color(pal.ink), lineWidth: 2.4 * s)
-            }
-        }
-        // Kind markers
-        switch agent.kind {
-        case .idol:
-            ctx.draw(Text("★").font(.system(size: 13)).foregroundColor(pal.ink),
-                     at: CGPoint(x: 0, y: -27 * s - bob))
-        case .vip:
-            let bubble = Path(roundedRect: CGRect(x: -14, y: -36 * s - bob, width: 28, height: 14), cornerRadius: 7)
-            ctx.fill(bubble, with: .color(pal.paper))
-            ctx.stroke(bubble, with: .color(pal.ink), lineWidth: 1)
-            ctx.draw(Text("VIP").font(.system(size: 9, weight: .heavy)).foregroundColor(pal.ink),
-                     at: CGPoint(x: 0, y: -29 * s - bob))
-        case .courier, .delivery:
-            let box = Path(roundedRect: CGRect(x: 5 * s, y: -8 * s - bob, width: 11 * s, height: 9 * s), cornerRadius: 1.5)
-            ctx.fill(box, with: .color(pal.midGray))
-            ctx.stroke(box, with: .color(pal.ink), lineWidth: 1.1)
-        case .tourGuide:
-            var flag = Path()
-            flag.move(to: CGPoint(x: 6 * s, y: -24 * s - bob))
-            flag.addLine(to: CGPoint(x: 6 * s, y: -6 * s - bob))
-            ctx.stroke(flag, with: .color(pal.ink), lineWidth: 1.4)
-            var pennant = Path()
-            pennant.move(to: CGPoint(x: 6 * s, y: -24 * s - bob))
-            pennant.addLine(to: CGPoint(x: 17 * s, y: -20.5 * s - bob))
-            pennant.addLine(to: CGPoint(x: 6 * s, y: -17 * s - bob))
-            pennant.closeSubpath()
-            ctx.fill(pennant, with: .color(pal.ink))
-        default:
-            break
-        }
-        if vm.state.site == .airport, agent.kind == .visitor {
-            // Rolling suitcase.
-            let suitcase = Path(roundedRect: CGRect(x: 8 * s, y: 2 * s, width: 8 * s, height: 10 * s), cornerRadius: 2)
-            ctx.fill(suitcase, with: .color(pal.midGray))
-            ctx.stroke(suitcase, with: .color(pal.ink), lineWidth: 1)
-        }
-    }
-
-    private static func drawVehicle(context: inout GraphicsContext, vehicle: Vehicle, pal: Palette) {
-        let p = vehicle.pos
-        switch vehicle.kind {
-        case 1: // bus
-            let body = Path(roundedRect: CGRect(x: p.x - 46, y: p.y - 30, width: 92, height: 34), cornerRadius: 7)
-            context.fill(body, with: .color(pal.paper))
-            context.stroke(body, with: .color(pal.ink), lineWidth: 1.8)
-            for i in 0..<5 {
-                let win = Path(roundedRect: CGRect(x: p.x - 38 + CGFloat(i) * 17, y: p.y - 24, width: 12, height: 11), cornerRadius: 2)
-                context.fill(win, with: .color(pal.ink))
-            }
-            for dx: CGFloat in [-28, 28] {
-                let wheel = Path(ellipseIn: CGRect(x: p.x + dx - 8, y: p.y - 4, width: 16, height: 16))
-                context.fill(wheel, with: .color(pal.ink))
-            }
-        case 2: // train
-            for car in 0..<3 {
-                let x = p.x - CGFloat(car) * 86
-                let body = Path(roundedRect: CGRect(x: x - 42, y: p.y - 32, width: 82, height: 36), cornerRadius: 6)
-                context.fill(body, with: .color(car == 0 ? pal.ink : pal.paper))
-                context.stroke(body, with: .color(pal.ink), lineWidth: 1.8)
-                for i in 0..<4 {
-                    let win = Path(roundedRect: CGRect(x: x - 34 + CGFloat(i) * 19, y: p.y - 25, width: 13, height: 12), cornerRadius: 2)
-                    context.fill(win, with: .color(car == 0 ? pal.paper : pal.ink))
-                }
-            }
-        default: // plane
-            var fuselage = Path()
-            fuselage.move(to: CGPoint(x: p.x - 52, y: p.y))
-            fuselage.addQuadCurve(to: CGPoint(x: p.x + 58, y: p.y), control: CGPoint(x: p.x, y: p.y - 17))
-            fuselage.addQuadCurve(to: CGPoint(x: p.x - 52, y: p.y), control: CGPoint(x: p.x, y: p.y + 13))
-            context.fill(fuselage, with: .color(pal.paper))
-            context.stroke(fuselage, with: .color(pal.ink), lineWidth: 1.7)
-            var wing = Path()
-            wing.move(to: CGPoint(x: p.x - 4, y: p.y + 2))
-            wing.addLine(to: CGPoint(x: p.x - 26, y: p.y + 30))
-            wing.addLine(to: CGPoint(x: p.x + 12, y: p.y + 4))
-            wing.closeSubpath()
-            context.fill(wing, with: .color(pal.ink))
-            var tail = Path()
-            tail.move(to: CGPoint(x: p.x - 48, y: p.y - 2))
-            tail.addLine(to: CGPoint(x: p.x - 62, y: p.y - 22))
-            tail.addLine(to: CGPoint(x: p.x - 36, y: p.y - 4))
-            tail.closeSubpath()
-            context.fill(tail, with: .color(pal.ink))
-            for i in 0..<6 {
-                let win = Path(ellipseIn: CGRect(x: p.x - 30 + CGFloat(i) * 13, y: p.y - 7, width: 6, height: 6))
-                context.fill(win, with: .color(pal.ink))
-            }
-        }
-    }
-
-    private static func drawBalloon(context: inout GraphicsContext, balloon: Balloon, pal: Palette) {
-        let p = balloon.pos
-        let body = Path(ellipseIn: CGRect(x: p.x - 17, y: p.y - 22, width: 34, height: 42))
-        context.fill(body, with: .color(pal.paper))
-        context.stroke(body, with: .color(pal.ink), lineWidth: 1.7)
-        context.draw(Text("AD").font(.system(size: 12, weight: .heavy)).foregroundColor(pal.ink), at: p)
-        var string = Path()
-        string.move(to: CGPoint(x: p.x, y: p.y + 20))
-        string.addQuadCurve(to: CGPoint(x: p.x - 5, y: p.y + 42), control: CGPoint(x: p.x + 7, y: p.y + 31))
-        context.stroke(string, with: .color(pal.ink.opacity(0.7)), lineWidth: 1.2)
     }
 }

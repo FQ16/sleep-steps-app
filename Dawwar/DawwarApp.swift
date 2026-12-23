@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct DawwarApp: App {
+struct CubeOutApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

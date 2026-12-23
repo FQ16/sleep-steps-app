@@ -1,15 +1,16 @@
-# دوّار | Dawwar
+# طلّع المكعبات | Cube Out
 
-لعبة آيفون أصلية: باب دوّار أبيض وأسود، دوّره بإصبعك بحركة دائرية، أدخل الزوار،
-اجمع الحلقات ◎، طوّر الترويج والتروس والشفرات والمحرك التلقائي، واقذف الزوار
-إذا سرّعت أكثر من اللازم. الهدف: إدخال البشرية كلها (8.2 مليار).
+لعبة ألغاز مكعبات للآيفون: اسحب كل مكعب ملوّن لباب نفس لونه وطلّعه من اللوحة قبل ما يخلص الوقت.
 
-An original iPhone incremental game: spin the revolving door by drawing circles,
-admit visitors, earn Rings, upgrade promotion, gears, blades and the automatic
-drive, fling guests for combos, reopen the company for Spin Energy, sign
-franchise contracts, open branch sites (seaside / luxury / airport), and spin
-the Orbital Gate side story. Black and white only, light and dark themes.
+- 240 مرحلة، كل مرحلة أصعب من اللي قبلها، مع مراحل Hard و Super Hard
+- بدون إعلانات، بدون شراء، بدون انتظار
+- زر تلميح مجاني وغير محدود يحلّل اللوحة ويشير للحركة الصحيحة
+- عقبات: أبواب ثلج، مناطق مغطاة، آلة مكعبات، ديناميت، مفاتيح وأقفال، بلاطات أسهم
+- مساعدات مجانية تتجدد كل مرحلة: تجميد، صاروخ، صحن طائر
+- عربي / English، يعمل بدون إنترنت، التقدم محفوظ على الجهاز
 
-- SwiftUI + Canvas, iOS 17+, iPhone only, fully offline, progress saved on device.
-- Unsigned IPA built by GitHub Actions (XcodeGen) for signing with a Plus certificate.
-- All code and artwork are original, drawn by the game's own code.
+An iPhone sliding-block puzzle: drag every colored block out through the door
+of its own color before the timer runs out. 240 levels of rising difficulty,
+no ads, no purchases, free unlimited solver hints, Arabic/English, fully offline.
+
+Original code and artwork. Built as an unsigned IPA for personal signing.
