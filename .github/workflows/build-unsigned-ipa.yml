@@ -35,7 +35,7 @@ jobs:
           xcodebuild test \
             -project SleepSteps.xcodeproj \
             -scheme SleepSteps \
-            -destination "id=$DEVICE_ID" \
+            -destination "id=$DEVICE_ID"  -configuration Release ENABLE_TESTABILITY=YES \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Build unsigned app
