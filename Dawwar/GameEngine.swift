@@ -101,16 +101,49 @@ enum GameConstants {
     static let oneWayLevel = 52
     static let maskLevel = 24
 
+    // Deterministic obstacle counts. Difficulty is controlled by making
+    // every term of the difficulty formula a known function of the level
+    // number (blocks, total cells, obstacles, timer pressure, board area)
+    // and then selecting a generated board that lands on that target, so
+    // bucket averages rise by design instead of drifting with RNG luck on
+    // saturated boards (the v2.0.0 failure: buckets 21 and 23 dipped).
+    static func panelCount(for n: Int) -> Int {
+        if n < panelLevel { return 0 }
+        if n < 70 { return 1 }
+        if n < 150 { return 2 }
+        return 3
+    }
+    static func generatorCount(for n: Int) -> Int {
+        if n < generatorLevel { return 0 }
+        if n < 90 { return 1 }
+        return 2
+    }
+    static func iceCount(for n: Int, colorCount: Int) -> Int {
+        if n < iceLevel { return 0 }
+        return min(1 + n / 50, max(0, colorCount - 2))
+    }
+    static func oneWayCount(for n: Int) -> Int {
+        if n < oneWayLevel { return 0 }
+        return n < 120 ? 2 : 4
+    }
+    static func hasDynamite(for n: Int) -> Bool { n >= dynamiteLevel && n % 2 == 1 }
+    static func hasLock(for n: Int) -> Bool { n >= lockLevel && n % 3 == 2 }
+    // Total block cells the generator aims for at this level.
+    static func cellBudget(for n: Int, blockCount: Int) -> Int {
+        let t = Double(n - 1) / Double(totalLevels - 1)
+        return Int((Double(blockCount) * (2.5 + 0.4 * t)).rounded())
+    }
+
     static func params(for n: Int) -> LevelParams {
         let t = Double(n - 1) / Double(totalLevels - 1)
-        let w = 6 + (n > 30 ? 1 : 0) + (n > 120 ? 1 : 0)
-        let h = 7 + (n > 30 ? 1 : 0) + (n > 90 ? 1 : 0) + (n > 180 ? 1 : 0)
+        let w = 6 + (n > 60 ? 1 : 0) + (n > 130 ? 1 : 0) + (n > 160 ? 1 : 0)
+        let h = 7 + (n > 45 ? 1 : 0) + (n > 90 ? 1 : 0) + (n > 140 ? 1 : 0) + (n > 170 ? 1 : 0)
         let label: LevelLabel = (n % 10 == 0) ? .superHard : ((n % 10 == 5) ? .hard : .normal)
-        var blocks = 7 + Int((t * 17).rounded())
+        var blocks = 7 + Int((t * 16).rounded())
         if label == .hard { blocks += 1 }
         if label == .superHard { blocks += 2 }
         let colors = min(7, 3 + n / 35)
-        var sec = 14.0 - 7.0 * t
+        var sec = 14.0 - 7.5 * t
         if label == .hard { sec *= 0.88 }
         if label == .superHard { sec *= 0.78 }
         // Permanent timer-pressure steps. Board generation saturates in
@@ -192,14 +225,16 @@ enum LevelGenerator {
         cacheLock.unlock()
         let p = GameConstants.params(for: n)
         var result = fallbackLevel(n: n, p: p)
-        // Collect a few certificate-verified attempts and keep the one whose
-        // measured difficulty is closest to the level's target. The target
-        // rises monotonically, so bucket averages rise with it instead of
-        // drifting with RNG variance on dense boards.
+        // Keep the certificate-verified attempt closest to the level's
+        // difficulty target, stopping as soon as one lands inside the
+        // ±3 band around it (the floor is target-3: below it we keep
+        // searching for a harder board). Target bucket averages rise by
+        // at least 8.4 points per bucket, so a ±3 band still leaves a
+        // positive margin on every bucket comparison.
         let target = targetDifficulty(n: n, p: p)
         var verified = 0
         var bestGap = Double.greatestFiniteMagnitude
-        for attempt in 0..<90 {
+        for attempt in 0..<70 {
             if let level = attemptGenerate(n: n, p: p, attempt: attempt),
                Certificate.verify(level) {
                 verified += 1
@@ -208,7 +243,8 @@ enum LevelGenerator {
                     bestGap = gap
                     result = level
                 }
-                if verified >= 6 { break }
+                if bestGap <= 3 { break }
+                if verified >= 16 && bestGap <= 6 { break }
             }
         }
         cacheLock.lock()
@@ -217,21 +253,21 @@ enum LevelGenerator {
         return result
     }
 
-    // Monotonic difficulty target from parameters alone (same weights as
-    // difficulty(_:), with realistic average cells/obstacles per level).
+    // Exact difficulty target: same formula as difficulty(_:) with the
+    // block count, cell budget and obstacle counts the generator is
+    // built to produce at this level. A board that hits its cell budget
+    // and keeps all its obstacles measures exactly this value.
     static func targetDifficulty(n: Int, p: LevelParams) -> Double {
-        let t = Double(n - 1) / Double(GameConstants.totalLevels - 1)
-        let avgCells = 2.3 + 1.1 * t
-        var obs = 0.0
-        if p.hasIce { obs += 1.5 }
-        if p.hasPanel { obs += n >= 110 ? 3 : (n >= 60 ? 2 : 1) }
-        if p.hasGenerator { obs += n >= 90 ? 2 : 1 }
-        if p.hasDynamite { obs += 0.5 }
-        if p.hasLock { obs += 0.5 }
-        if p.hasOneWay { obs += 0.7 }
+        var obs = GameConstants.iceCount(for: n, colorCount: p.colorCount)
+        obs += GameConstants.panelCount(for: n)
+        obs += GameConstants.generatorCount(for: n)
+        obs += GameConstants.oneWayCount(for: n)
+        if GameConstants.hasDynamite(for: n) { obs += 1 }
+        if GameConstants.hasLock(for: n) { obs += 1 }
+        let cells = GameConstants.cellBudget(for: n, blockCount: p.blockCount)
         return Double(p.blockCount) * 10
-            + Double(p.blockCount) * avgCells * 1.5
-            + obs * 6
+            + Double(cells) * 1.5
+            + Double(obs) * 6
             + (14 - p.secondsPerBlock) * 4
             + Double(p.width * p.height) * 0.3
     }
@@ -274,7 +310,7 @@ enum LevelGenerator {
         // Doors: one per color, extra doors for the first colors later on.
         var doors: [DoorSpec] = []
         var usedSlots: [Edge: Set<Int>] = [.top: [], .bottom: [], .left: [], .right: []]
-        let extraDoors = n < 25 ? 0 : min(4, 1 + (n - 25) / 45)
+        let extraDoors = GameConstants.iceCount(for: n, colorCount: p.colorCount)
         let edges: [Edge] = [.top, .bottom, .left, .right]
         for color in 0..<p.colorCount {
             let doorCount = 1 + (color < extraDoors ? 1 : 0)
@@ -298,34 +334,72 @@ enum LevelGenerator {
             }
         }
 
+        // Freeze spare doors before placing blocks, and exclude them
+        // from placement exit paths: a certificate path must never rely
+        // on a door that is still frozen when its block leaves. The
+        // colour's open door carries the certificate; the frozen spare
+        // melts during play and becomes a second exit.
+        let iceTarget = GameConstants.iceCount(for: n, colorCount: p.colorCount)
+        var frozenDoors = 0
+        if iceTarget > 0 {
+            var spareIndices: [Int] = []
+            for color in 0..<p.colorCount {
+                let indices = doors.indices.filter { doors[$0].color == color }
+                if indices.count > 1 { spareIndices.append(indices[1]) }
+            }
+            rng.shuffle(&spareIndices)
+            for di in spareIndices.prefix(iceTarget) {
+                doors[di].ice = 4 + rng.int(below: 9)
+                frozenDoors += 1
+            }
+        }
+
         let total = p.blockCount
-        let wantPanels = (p.hasPanel && (n >= 60 || n % 2 == 0 || p.label != .normal))
-            ? (n >= 110 ? 3 : (n >= 60 ? 2 : 1)) : 0
-        let wantGenerators = (p.hasGenerator && n % 3 != 1)
-            ? (n >= 90 && n % 2 == 0 ? 2 : 1) : 0
-        let hasDyn = p.hasDynamite && n % 2 == 1 && total >= 8
-        let hasLock = p.hasLock && n % 3 == 2 && total >= 10
+        let wantPanels = GameConstants.panelCount(for: n)
+        let wantGenerators = GameConstants.generatorCount(for: n)
+        let hasDyn = GameConstants.hasDynamite(for: n) && total >= 8
+        let hasLock = GameConstants.hasLock(for: n) && total >= 10
 
         // Covered panels: big purple sections like the original, each
-        // hiding its own blocks behind a counter.
+        // hiding its own blocks behind a counter. Placement is guaranteed
+        // (random tries, then a deterministic scan) so the panel count
+        // always matches the difficulty target, and total panel area is
+        // capped so the visible board keeps room for its blocks.
         var panels: [PanelSpec] = []
         var panelCells = Set<Cell>()
+        let panelAreaCap = W * H * 30 / 100
+        let panelSizes = [(3, 3), (2, 4), (4, 2), (3, 2), (2, 3), (2, 2)]
         for _ in 0..<wantPanels {
             var placedPanel: PanelSpec? = nil
-            for _ in 0..<70 {
-                let pw = rng.double() < 0.6 ? 3 : 2
-                let ph = min(H - 2, rng.double() < 0.55 ? 4 : 3)
-                if pw >= W || ph < 2 { continue }
-                let px = rng.int(below: W - pw + 1)
-                let py = rng.int(below: H - ph + 1)
+            func tryPanel(_ pw: Int, _ ph: Int, _ px: Int, _ py: Int) -> PanelSpec? {
+                if pw >= W || ph < 2 || px < 0 || py < 0 || px + pw > W || py + ph > H { return nil }
                 let spec = PanelSpec(x: px, y: py, w: pw, h: ph, counter: 1)
                 let cells = Set(spec.cells)
-                if !cells.intersection(voidSet).isEmpty { continue }
-                if !cells.intersection(panelCells).isEmpty { continue }
-                // Keep at least half the board outside panels.
-                if panelCells.count + cells.count > W * H / 2 { continue }
-                placedPanel = spec
-                break
+                if !cells.intersection(voidSet).isEmpty { return nil }
+                if !cells.intersection(panelCells).isEmpty { return nil }
+                if panelCells.count + cells.count > panelAreaCap { return nil }
+                return spec
+            }
+            for _ in 0..<70 {
+                let size = panelSizes[rng.int(below: 4)]
+                if let spec = tryPanel(size.0, size.1,
+                                       rng.int(below: max(1, W - size.0 + 1)),
+                                       rng.int(below: max(1, H - size.1 + 1))) {
+                    placedPanel = spec
+                    break
+                }
+            }
+            if placedPanel == nil {
+                scan: for size in panelSizes {
+                    for py in 0...max(0, H - size.1) {
+                        for px in 0...max(0, W - size.0) {
+                            if let spec = tryPanel(size.0, size.1, px, py) {
+                                placedPanel = spec
+                                break scan
+                            }
+                        }
+                    }
+                }
             }
             if let spec = placedPanel {
                 panels.append(spec)
@@ -334,12 +408,19 @@ enum LevelGenerator {
         }
 
         // Generator machines on the edges, each with its own queue.
+        // Preferred entries first, then a scan of every edge entry, so
+        // the machine count always matches the difficulty target.
         var generators: [GeneratorSpec] = []
         var reserved = Set<Cell>()
         var genEntries: [Cell] = []
-        let entryOptions = [Cell(x: 0, y: H / 2 - 1), Cell(x: W - 2, y: H / 2 - 1),
+        var entryOptions = [Cell(x: 0, y: H / 2 - 1), Cell(x: W - 2, y: H / 2 - 1),
                             Cell(x: W / 2 - 1, y: 0), Cell(x: W / 2 - 1, y: H - 2),
                             Cell(x: 0, y: 1), Cell(x: W - 2, y: H - 3)]
+        for x in 0...(W - 2) {
+            for y in 0...(H - 2) where x == 0 || y == 0 || x == W - 2 || y == H - 2 {
+                entryOptions.append(Cell(x: x, y: y))
+            }
+        }
         for _ in 0..<wantGenerators {
             var placedEntry: Cell? = nil
             var shuffled = entryOptions
@@ -360,7 +441,7 @@ enum LevelGenerator {
             }
         }
 
-        struct PlanItem { var kind: BlockKind; var panelIndex: Int; var generatorIndex: Int }
+        struct PlanItem { var kind: BlockKind; var panelIndex: Int; var generatorIndex: Int; var targetSize: Int }
         var plan: [PlanItem] = []
         // Obstacle blocks share a budget so enough normal blocks remain
         // to fill the visible board like the original.
@@ -371,18 +452,55 @@ enum LevelGenerator {
             else if panelBlocksEach > 1 { panelBlocksEach -= 1 }
             else { break }
         }
+        let nPanelBlocks = panels.count * panelBlocksEach
+        let nGenBlocks = generators.count * genBlocksEach
+        let nNormal = total - nPanelBlocks - nGenBlocks
+            - (hasDyn ? 1 : 0) - (hasLock ? 2 : 0)
+        if nNormal < 3 { return nil }
+        // Cell budget: fixed sizes for obstacle blocks, the rest of the
+        // budget spread over normal blocks, so total cells land on the
+        // difficulty target instead of saturating unpredictably.
+        let fixedCells = nPanelBlocks * 3 + nGenBlocks * 3
+            + (hasLock ? 6 : 0) + (hasDyn ? 3 : 0)
+        let budget = GameConstants.cellBudget(for: n, blockCount: total)
+        var normalSizes: [Int] = []
+        let remaining = budget - fixedCells
+        let baseSize = max(2, min(4, remaining / max(1, nNormal)))
+        var leftover = remaining - baseSize * nNormal
+        for _ in 0..<nNormal {
+            var size = baseSize
+            if leftover > 0 && size < 5 { size += 1; leftover -= 1 }
+            normalSizes.append(size)
+        }
+        // Variety without changing the total: grow one block, shrink its
+        // neighbour (respecting the size cap for this stage of the game).
+        let maxNormalSize = n < 16 ? 3 : (n < 31 ? 4 : 5)
+        var pair = 0
+        while pair + 1 < normalSizes.count {
+            if normalSizes[pair] < maxNormalSize && normalSizes[pair + 1] > 2
+                && rng.double() < 0.6 {
+                normalSizes[pair] += 1
+                normalSizes[pair + 1] -= 1
+            }
+            pair += 2
+        }
+        normalSizes.sort(by: >)
         for i in panels.indices {
-            for _ in 0..<panelBlocksEach { plan.append(PlanItem(kind: .panel, panelIndex: i, generatorIndex: -1)) }
+            for _ in 0..<panelBlocksEach {
+                plan.append(PlanItem(kind: .panel, panelIndex: i, generatorIndex: -1, targetSize: 3))
+            }
         }
         for i in generators.indices {
-            for _ in 0..<genBlocksEach { plan.append(PlanItem(kind: .generator, panelIndex: -1, generatorIndex: i)) }
+            for _ in 0..<genBlocksEach {
+                plan.append(PlanItem(kind: .generator, panelIndex: -1, generatorIndex: i, targetSize: 3))
+            }
         }
-        if hasLock { plan.append(PlanItem(kind: .locked, panelIndex: -1, generatorIndex: -1)) }
-        let nNormal = total - plan.count - (hasDyn ? 1 : 0) - (hasLock ? 1 : 0)
-        if nNormal < 3 { return nil }
-        for _ in 0..<nNormal { plan.append(PlanItem(kind: .normal, panelIndex: -1, generatorIndex: -1)) }
-        if hasLock { plan.append(PlanItem(kind: .key, panelIndex: -1, generatorIndex: -1)) }
-        if hasDyn { plan.append(PlanItem(kind: .dynamite, panelIndex: -1, generatorIndex: -1)) }
+        if hasLock { plan.append(PlanItem(kind: .locked, panelIndex: -1, generatorIndex: -1, targetSize: 4)) }
+        for size in normalSizes {
+            plan.append(PlanItem(kind: .normal, panelIndex: -1, generatorIndex: -1, targetSize: size))
+        }
+        if hasLock { plan.append(PlanItem(kind: .key, panelIndex: -1, generatorIndex: -1, targetSize: 2)) }
+        if hasDyn { plan.append(PlanItem(kind: .dynamite, panelIndex: -1, generatorIndex: -1, targetSize: 3)) }
 
         var shell = LevelSpec(number: n, width: W, height: H, blocks: [], doors: doors,
                               panels: panels, generators: generators, voidCells: voidCells,
@@ -391,17 +509,39 @@ enum LevelGenerator {
         var occupied = voidSet
         var blocks: [BlockSpec] = []
         var colorCount = Array(repeating: 0, count: p.colorCount)
-        let shapePool: [[Cell]]
-        if n < 6 {
-            shapePool = Array(GameConstants.shapes.prefix(6))
-        } else if n < 16 {
-            shapePool = Array(GameConstants.shapes.prefix(10))
-        } else if n < 31 {
-            shapePool = Array(GameConstants.shapes.prefix(13))
-        } else {
-            shapePool = GameConstants.shapes
+        // Exit origins per shape/color are fixed for the whole attempt;
+        // caching them keeps distance maps cheap (the old code rebuilt
+        // door slot sets for every origin of every shape/color/block,
+        // which is what made generation take ~10 minutes in tests).
+        var exitCache: [Int: [Cell]] = [:]
+        func exitOrigins(shapeIndex: Int, color: Int) -> [Cell] {
+            let key = shapeIndex * 16 + color
+            if let cached = exitCache[key] { return cached }
+            let shape = GameConstants.shapes[shapeIndex]
+            let sw = (shape.map { $0.x }.max() ?? 0) + 1
+            let sh = (shape.map { $0.y }.max() ?? 0) + 1
+            let minX = shape.map { $0.x }.min() ?? 0
+            let maxX = shape.map { $0.x }.max() ?? 0
+            let minY = shape.map { $0.y }.min() ?? 0
+            let maxY = shape.map { $0.y }.max() ?? 0
+            var origins: [Cell] = []
+            for door in doors where door.color == color && door.ice == 0 {
+                switch door.edge {
+                case .left, .right:
+                    let x = door.edge == .left ? 0 : W - sw
+                    let lo = max(0, door.start - minY)
+                    let hi = min(H - sh, door.start + door.length - 1 - maxY)
+                    if lo <= hi { for y in lo...hi { origins.append(Cell(x: x, y: y)) } }
+                case .top, .bottom:
+                    let y = door.edge == .top ? 0 : H - sh
+                    let lo = max(0, door.start - minX)
+                    let hi = min(W - sw, door.start + door.length - 1 - maxX)
+                    if lo <= hi { for x in lo...hi { origins.append(Cell(x: x, y: y)) } }
+                }
+            }
+            exitCache[key] = origins
+            return origins
         }
-        let sizeWeight = 0.9 + 1.9 * Double(n - 1) / Double(GameConstants.totalLevels - 1)
 
         for (idx, item) in plan.enumerated() {
             var blockedBase = occupied
@@ -410,59 +550,72 @@ enum LevelGenerator {
 
             struct Cand { var score: Double; var shape: [Cell]; var color: Int; var x: Int; var y: Int }
             var cands: [Cand] = []
-            var shapes = shapePool
-            rng.shuffle(&shapes)
             var colors = Array(0..<p.colorCount)
             rng.shuffle(&colors)
-            outer: for shape in shapes {
-                let sw = (shape.map { $0.x }.max() ?? 0) + 1
-                let sh = (shape.map { $0.y }.max() ?? 0) + 1
-                if item.kind == .panel {
-                    let pn = panels[item.panelIndex]
-                    if sw > pn.w || sh > pn.h { continue }
+            // Exact target size first; neighbouring sizes only if the
+            // board cannot take the target size anywhere legal.
+            for sizeOption in [item.targetSize, item.targetSize - 1, item.targetSize + 1] {
+                if sizeOption < 2 || sizeOption > 6 { continue }
+                var shapeIndices = GameConstants.shapes.indices.filter {
+                    GameConstants.shapes[$0].count == sizeOption
                 }
-                if item.kind == .generator && (sw > 2 || sh > 2) { continue }
-                for color in colors {
-                    let dm = distanceMap(shape: shape, color: color, blocked: blockedBase, level: shell)
-                    if dm.isEmpty { continue }
-                    var positions: [Cell] = []
+                rng.shuffle(&shapeIndices)
+                outer: for shapeIndex in shapeIndices {
+                    let shape = GameConstants.shapes[shapeIndex]
+                    let sw = (shape.map { $0.x }.max() ?? 0) + 1
+                    let sh = (shape.map { $0.y }.max() ?? 0) + 1
                     if item.kind == .panel {
                         let pn = panels[item.panelIndex]
-                        for x in pn.x...(pn.x + pn.w - sw) {
-                            for y in pn.y...(pn.y + pn.h - sh) { positions.append(Cell(x: x, y: y)) }
-                        }
-                    } else if item.kind == .generator {
-                        positions = [genEntries[item.generatorIndex]]
-                    } else {
-                        for x in 0...(W - sw) { for y in 0...(H - sh) { positions.append(Cell(x: x, y: y)) } }
+                        if sw > pn.w || sh > pn.h { continue }
                     }
-                    for pos in positions {
-                        guard let d = dm[pos] else { continue }
-                        let cells = shape.map { Cell(x: pos.x + $0.x, y: pos.y + $0.y) }
-                        if cells.contains(where: { occupied.contains($0) }) { continue }
-                        if item.kind != .panel && item.kind != .generator &&
-                            cells.contains(where: { panelCells.contains($0) || reserved.contains($0) }) { continue }
-                        var score = Double(min(d, 6)) * 1.2 + Double(shape.count) * sizeWeight
-                            - Double(colorCount[color]) * 1.5 + rng.double() * 2.0
-                        if d == 0 && idx < plan.count - 1 { score -= 4 }
-                        // Dense boards: prefer placements touching other
-                        // blocks / walls so free space stays in lanes.
-                        var touching = 0
-                        for c in cells {
-                            for dir in [Cell(x:1,y:0), Cell(x:-1,y:0), Cell(x:0,y:1), Cell(x:0,y:-1)] {
-                                let nb = Cell(x: c.x + dir.x, y: c.y + dir.y)
-                                if occupied.contains(nb) || panelCells.contains(nb) { touching += 1 }
+                    if item.kind == .generator && (sw > 2 || sh > 2) { continue }
+                    for color in colors {
+                        let dm = distanceMap(shape: shape,
+                                             exitOrigins: exitOrigins(shapeIndex: shapeIndex, color: color),
+                                             blocked: blockedBase, width: W, height: H)
+                        let stride = W - sw + 1
+                        var positions: [Cell] = []
+                        if item.kind == .panel {
+                            let pn = panels[item.panelIndex]
+                            for x in pn.x...(pn.x + pn.w - sw) {
+                                for y in pn.y...(pn.y + pn.h - sh) { positions.append(Cell(x: x, y: y)) }
                             }
+                        } else if item.kind == .generator {
+                            positions = [genEntries[item.generatorIndex]]
+                        } else {
+                            for x in 0...(W - sw) { for y in 0...(H - sh) { positions.append(Cell(x: x, y: y)) } }
                         }
-                        score += Double(min(touching, 8)) * 0.35
-                        cands.append(Cand(score: score, shape: shape, color: color, x: pos.x, y: pos.y))
+                        for pos in positions {
+                            let d = dm[pos.y * stride + pos.x]
+                            if d < 0 { continue }
+                            let cells = shape.map { Cell(x: pos.x + $0.x, y: pos.y + $0.y) }
+                            if cells.contains(where: { occupied.contains($0) }) { continue }
+                            if item.kind != .panel && item.kind != .generator &&
+                                cells.contains(where: { panelCells.contains($0) || reserved.contains($0) }) { continue }
+                            var score = Double(min(d, 6)) * 1.2
+                                - Double(colorCount[color]) * 1.5 + rng.double() * 2.0
+                            if d == 0 && idx < plan.count - 1 { score -= 4 }
+                            // Dense boards: prefer placements touching
+                            // other blocks / walls so free space stays
+                            // in lanes.
+                            var touching = 0
+                            for c in cells {
+                                for dir in [Cell(x:1,y:0), Cell(x:-1,y:0), Cell(x:0,y:1), Cell(x:0,y:-1)] {
+                                    let nb = Cell(x: c.x + dir.x, y: c.y + dir.y)
+                                    if occupied.contains(nb) || panelCells.contains(nb) { touching += 1 }
+                                }
+                            }
+                            score += Double(min(touching, 8)) * 0.35
+                            cands.append(Cand(score: score, shape: shape, color: color, x: pos.x, y: pos.y))
+                        }
+                        if cands.count >= 72 { break outer }
                     }
-                    if cands.count >= 140 { break outer }
                 }
+                if !cands.isEmpty { break }
             }
             if cands.isEmpty { return nil }
             cands.sort { $0.score > $1.score }
-            let pick = cands[rng.int(below: min(8, cands.count))]
+            let pick = cands[rng.int(below: min(6, cands.count))]
             var block = BlockSpec(id: idx, kind: item.kind, shape: pick.shape, color: pick.color, x: pick.x, y: pick.y)
             block.panelIndex = item.panelIndex
             block.generatorIndex = item.generatorIndex
@@ -494,29 +647,25 @@ enum LevelGenerator {
             }
         }
 
-        // Ice on some doors, big counters like the original strips,
-        // always met by the certificate order.
-        if p.hasIce {
+        // Fill any remaining ice quota on sole doors whose colour
+        // first leaves after at least one other exit, with a counter
+        // met before that colour must exit in certificate order. At
+        // most colorCount-2 colours are frozen in total, so two colours
+        // always start with an open door.
+        if frozenDoors < iceTarget {
             var firstExit: [Int: Int] = [:]
             for (i, b) in blocks.reversed().enumerated() {
                 if firstExit[b.color] == nil { firstExit[b.color] = i }
             }
-            var cands = (0..<p.colorCount).filter { (firstExit[$0] ?? 0) >= 3 }
+            var cands = (0..<p.colorCount).filter { color in
+                doors.filter { $0.color == color }.count == 1
+                    && (firstExit[color] ?? 0) >= 1
+            }
             rng.shuffle(&cands)
-            let nIce = min(cands.count, 1 + n / 35)
-            for color in cands.prefix(nIce) {
+            for color in cands.prefix(iceTarget - frozenDoors) {
                 if let di = doors.firstIndex(where: { $0.color == color }) {
-                    let cap = max(1, (firstExit[color] ?? 1) - 1)
+                    let cap = max(1, firstExit[color] ?? 1)
                     doors[di].ice = max(1, min(cap, 3 + rng.int(below: max(2, total / 2))))
-                }
-            }
-            func openColors() -> Int {
-                (0..<p.colorCount).filter { c in doors.contains { $0.color == c && $0.ice == 0 } }.count
-            }
-            if openColors() < 2 {
-                for c in 0..<p.colorCount {
-                    for i in doors.indices where doors[i].color == c { doors[i].ice = 0 }
-                    if openColors() >= 2 { break }
                 }
             }
         }
@@ -526,7 +675,8 @@ enum LevelGenerator {
         shell.panels = panels
         shell.generators = generators
 
-        if p.hasOneWay {
+        let oneWayTarget = GameConstants.oneWayCount(for: n)
+        if oneWayTarget > 0 {
             var empties: [Cell] = []
             for x in 0..<W { for y in 0..<H {
                 let c = Cell(x: x, y: y)
@@ -536,47 +686,65 @@ enum LevelGenerator {
             } }
             rng.shuffle(&empties)
             let dirs = [Cell(x:1,y:0), Cell(x:-1,y:0), Cell(x:0,y:1), Cell(x:0,y:-1)]
-            var ow: [String: String] = [:]
-            for c in empties.prefix(n >= 120 ? 4 : 2) {
-                let d = dirs[rng.int(below: 4)]
-                ow["\(c.x),\(c.y)"] = "\(d.x),\(d.y)"
+            var tiles: [(Cell, Cell)] = []
+            for c in empties.prefix(oneWayTarget + 2) {
+                tiles.append((c, dirs[rng.int(below: 4)]))
             }
-            shell.oneWays = ow
-            if !Certificate.verify(shell) { shell.oneWays = [:] }
+            // Keep the largest prefix of tiles that keeps the level
+            // certificate-solvable, instead of dropping all of them.
+            var kept = min(oneWayTarget, tiles.count)
+            while kept > 0 {
+                var ow: [String: String] = [:]
+                for (c, d) in tiles.prefix(kept) {
+                    ow["\(c.x),\(c.y)"] = "\(d.x),\(d.y)"
+                }
+                shell.oneWays = ow
+                if Certificate.verify(shell) { break }
+                kept -= 1
+            }
+            if kept == 0 { shell.oneWays = [:] }
         }
         return shell
     }
 
-    // BFS distance from every origin to an exit origin for one shape/color.
-    private static func distanceMap(shape: [Cell], color: Int, blocked: Set<Cell>, level: LevelSpec) -> [Cell: Int] {
-        let W = level.width, H = level.height
+    // BFS distance from every origin to an exit origin for one shape.
+    // Returns a flat array indexed by y * (width - shapeWidth + 1) + x,
+    // with -1 for unreachable origins. Exit origins are cached by the
+    // caller; no set allocations in the inner loop.
+    private static func distanceMap(shape: [Cell], exitOrigins: [Cell],
+                                    blocked: Set<Cell>, width: Int, height: Int) -> [Int] {
         let sw = (shape.map { $0.x }.max() ?? 0) + 1
         let sh = (shape.map { $0.y }.max() ?? 0) + 1
-        var dist: [Cell: Int] = [:]
-        var queue: [Cell] = []
-        for x in 0...(W - sw) {
-            for y in 0...(H - sh) {
-                let cells = shape.map { Cell(x: x + $0.x, y: y + $0.y) }
-                if cells.contains(where: { blocked.contains($0) }) { continue }
-                let probe = BlockSpec(id: -1, kind: .normal, shape: shape, color: color, x: x, y: y)
-                if Rules.exitDoor(block: probe, at: Cell(x: x, y: y), level: level, exits: Int.max) != nil {
-                    dist[Cell(x: x, y: y)] = 0
-                    queue.append(Cell(x: x, y: y))
-                }
+        let stride = width - sw + 1
+        let rows = height - sh + 1
+        if stride <= 0 || rows <= 0 { return [] }
+        var dist = Array(repeating: -1, count: stride * rows)
+        var queue: [Int] = []
+        func isBlocked(_ x: Int, _ y: Int) -> Bool {
+            for c in shape {
+                if blocked.contains(Cell(x: x + c.x, y: y + c.y)) { return true }
             }
+            return false
+        }
+        for origin in exitOrigins {
+            if origin.x < 0 || origin.y < 0 || origin.x >= stride || origin.y >= rows { continue }
+            let idx = origin.y * stride + origin.x
+            if dist[idx] >= 0 || isBlocked(origin.x, origin.y) { continue }
+            dist[idx] = 0
+            queue.append(idx)
         }
         var head = 0
         while head < queue.count {
             let cur = queue[head]; head += 1
+            let cx = cur % stride
+            let cy = cur / stride
             for d in [Cell(x:1,y:0), Cell(x:-1,y:0), Cell(x:0,y:1), Cell(x:0,y:-1)] {
-                let nx = cur.x + d.x, ny = cur.y + d.y
-                if nx < 0 || ny < 0 || nx > W - sw || ny > H - sh { continue }
-                let key = Cell(x: nx, y: ny)
-                if dist[key] != nil { continue }
-                let cells = shape.map { Cell(x: nx + $0.x, y: ny + $0.y) }
-                if cells.contains(where: { blocked.contains($0) }) { continue }
-                dist[key] = (dist[cur] ?? 0) + 1
-                queue.append(key)
+                let nx = cx + d.x, ny = cy + d.y
+                if nx < 0 || ny < 0 || nx >= stride || ny >= rows { continue }
+                let idx = ny * stride + nx
+                if dist[idx] >= 0 || isBlocked(nx, ny) { continue }
+                dist[idx] = dist[cur] + 1
+                queue.append(idx)
             }
         }
         return dist
@@ -617,19 +785,24 @@ enum LevelGenerator {
 enum Rules {
 
     static func exitDoor(block: BlockSpec, at origin: Cell, level: LevelSpec, exits: Int) -> DoorSpec? {
+        let minX = block.shape.map { $0.x }.min() ?? 0
+        let maxX = block.shape.map { $0.x }.max() ?? 0
+        let minY = block.shape.map { $0.y }.min() ?? 0
+        let maxY = block.shape.map { $0.y }.max() ?? 0
         for door in level.doors where door.color == block.color && exits >= door.ice {
-            let slots = Set(door.start..<(door.start + door.length))
+            let lo = door.start
+            let hi = door.start + door.length - 1
             switch door.edge {
             case .left:
-                if origin.x == 0 && Set(block.shape.map { origin.y + $0.y }).isSubset(of: slots) { return door }
+                if origin.x == 0 && origin.y + minY >= lo && origin.y + maxY <= hi { return door }
             case .right:
-                if origin.x + block.width == level.width &&
-                    Set(block.shape.map { origin.y + $0.y }).isSubset(of: slots) { return door }
+                if origin.x + block.width == level.width
+                    && origin.y + minY >= lo && origin.y + maxY <= hi { return door }
             case .top:
-                if origin.y == 0 && Set(block.shape.map { origin.x + $0.x }).isSubset(of: slots) { return door }
+                if origin.y == 0 && origin.x + minX >= lo && origin.x + maxX <= hi { return door }
             case .bottom:
-                if origin.y + block.height == level.height &&
-                    Set(block.shape.map { origin.x + $0.x }).isSubset(of: slots) { return door }
+                if origin.y + block.height == level.height
+                    && origin.x + minX >= lo && origin.x + maxX <= hi { return door }
             }
         }
         return nil
@@ -640,7 +813,7 @@ enum Rules {
     // out. No precise placement needed. Wrong-color doors never attract.
     static func magneticExitDoor(block: BlockSpec, floatX: Double, floatY: Double,
                                  level: LevelSpec, exits: Int,
-                                 radius: Double = 1.05) -> DoorSpec? {
+                                 radius: Double = 1.25) -> DoorSpec? {
         var best: DoorSpec? = nil
         var bestDist = radius
         for door in level.doors where door.color == block.color && exits >= door.ice {
@@ -656,11 +829,9 @@ enum Rules {
                 guard exitDoor(block: block, at: origin, level: level, exits: exits)?.edge == door.edge else { continue }
                 let dx = floatX - Double(origin.x)
                 let dy = floatY - Double(origin.y)
-                // Only attract when pulled toward the door side, not when
-                // merely passing near the edge inside the board.
-                let d = HintSolver.direction(for: door.edge)
-                let outward = dx * Double(d.x) + dy * Double(d.y)
-                if outward < -0.35 { continue }
+                // Proximity alone triggers the pull: brought near its
+                // own door, the block is sucked out immediately, with
+                // no precise placement and no direction requirement.
                 let dist = (dx * dx + dy * dy).squareRoot()
                 if dist <= bestDist {
                     bestDist = dist
@@ -673,10 +844,11 @@ enum Rules {
 
     static func isMovable(block: BlockSpec, level: LevelSpec, state: PlayState) -> Bool {
         if state.positions[block.id] == nil { return false }
-        if block.kind == .panel, block.panelIndex >= 0,
-           block.panelIndex < level.panels.count,
-           state.exits < level.panels[block.panelIndex].counter { return false }
-        if block.kind == .locked && !state.exited.contains(block.keyId) { return false }
+        let spec = level.block(block.id) ?? block
+        if spec.kind == .panel, spec.panelIndex >= 0,
+           spec.panelIndex < level.panels.count,
+           state.exits < level.panels[spec.panelIndex].counter { return false }
+        if spec.kind == .locked && !state.exited.contains(spec.keyId) { return false }
         return true
     }
 
