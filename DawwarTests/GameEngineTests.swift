@@ -125,6 +125,23 @@ final class GameEngineTests: XCTestCase {
                      "door span must cover the block")
     }
 
+    func testTopEdgeDominoExitsThroughMatchingDoor() {
+        // Screenshot scenario: domino at the top edge, door above it.
+        let purple = BlockSpec(id: 0, kind: .normal, shape: dominoH, color: 1, x: 0, y: 0)
+        let orange = BlockSpec(id: 1, kind: .normal, shape: dominoH, color: 0, x: 3, y: 0)
+        let level = makeLevel(blocks: [purple, orange], doors: [
+            DoorSpec(color: 1, edge: .top, start: 0, length: 3, ice: 0),
+            DoorSpec(color: 0, edge: .top, start: 3, length: 2, ice: 0),
+        ])
+        XCTAssertEqual(Rules.exitDoor(block: purple, at: Cell(x: 0, y: 0),
+                                      level: level, exits: 0)?.edge, .top)
+        XCTAssertEqual(Rules.exitDoor(block: orange, at: Cell(x: 3, y: 0),
+                                      level: level, exits: 0)?.edge, .top)
+        XCTAssertNil(Rules.exitDoor(block: purple, at: Cell(x: 3, y: 0),
+                                    level: level, exits: 0),
+                     "purple must not exit through the orange door")
+    }
+
     // MARK: Obstacle counters
 
     func testIceDoorOpensAfterExits() {

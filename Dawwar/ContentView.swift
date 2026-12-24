@@ -1252,7 +1252,7 @@ struct GameView: View {
         if let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) {
             let d = HintSolver.direction(for: door.edge)
             let outward = Double(translationCells.width) * Double(d.x) + Double(translationCells.height) * Double(d.y)
-            if outward > 0.55 {
+            if outward > 0.26 {
                 dragId = nil
                 dragSnapshot = nil
                 doExit(block: block)
@@ -1267,6 +1267,19 @@ struct GameView: View {
     private func dragEnded(block: BlockSpec) {
         if dragId != block.id { return }
         dragId = nil
+        // Released while pulled toward its door: exit even if the
+        // drag-out threshold was not crossed during the drag.
+        if let pos = state.positions[block.id],
+           let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) {
+            let d = HintSolver.direction(for: door.edge)
+            let pulled = (Double(dragFloat.x) - Double(pos.x)) * Double(d.x)
+                + (Double(dragFloat.y) - Double(pos.y)) * Double(d.y)
+            if pulled > 0.16 {
+                dragSnapshot = nil
+                doExit(block: block)
+                return
+            }
+        }
         let target = Cell(x: Int(dragFloat.x.rounded()), y: Int(dragFloat.y.rounded()))
         guard let pos = state.positions[block.id] else { return }
         if target != pos {
@@ -1373,37 +1386,6 @@ struct GameView: View {
 // type-check the expression in reasonable time (build run 57). Keeping
 // each piece in a separate struct bounds every type-checking problem.
 
-struct StudCellView: View {
-    var color: Int
-    var cell: CGFloat
-
-    var body: some View {
-        let pal: BlockPalette = palette(color)
-        let radius: CGFloat = cell * 0.20
-        let stud: CGFloat = cell * 0.44
-        let bodyGradient = LinearGradient(colors: [pal.light, pal.main, pal.dark],
-                                          startPoint: .top, endPoint: .bottom)
-        let studGradient = LinearGradient(colors: [pal.light, pal.main],
-                                          startPoint: .top, endPoint: .bottom)
-        let glossGradient = LinearGradient(colors: [Color.white.opacity(0.28), Color.clear],
-                                           startPoint: .top, endPoint: .center)
-        ZStack {
-            RoundedRectangle(cornerRadius: radius)
-                .fill(bodyGradient)
-                .overlay(RoundedRectangle(cornerRadius: radius)
-                    .stroke(pal.dark.opacity(0.85), lineWidth: 1.4))
-            Circle()
-                .fill(studGradient)
-                .frame(width: stud, height: stud)
-                .overlay(Circle().stroke(pal.dark.opacity(0.45), lineWidth: 1))
-                .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1.5)
-            RoundedRectangle(cornerRadius: radius)
-                .fill(glossGradient)
-        }
-        .frame(width: cell - 2.5, height: cell - 2.5)
-    }
-}
-
 struct BlockShapeView: View {
     var shape: [Cell]
     var color: Int
@@ -1413,12 +1395,79 @@ struct BlockShapeView: View {
     var body: some View {
         let w: Int = (shape.map { $0.x }.max() ?? 0) + 1
         let h: Int = (shape.map { $0.y }.max() ?? 0) + 1
-        ZStack {
-            ForEach(Array(shape.enumerated()), id: \.offset) { _, c in
-                StudCellView(color: color, cell: cell)
-                    .position(x: (CGFloat(c.x) + 0.5) * cell,
-                              y: (CGFloat(c.y) + 0.5) * cell)
+        let pal: BlockPalette = palette(color)
+        let cells: Set<Cell> = Set(shape)
+        Canvas { context, size in
+            let inset: CGFloat = 2
+            // One connected union outline: each cell rect extends to the
+            // shared edge where a neighbour cell exists, so the piece
+            // reads as a single connected block, not separate squares.
+            var union = Path()
+            for c in shape {
+                let left: CGFloat = CGFloat(c.x) * cell + (cells.contains(Cell(x: c.x - 1, y: c.y)) ? 0 : inset)
+                let right: CGFloat = CGFloat(c.x + 1) * cell - (cells.contains(Cell(x: c.x + 1, y: c.y)) ? 0 : inset)
+                let top: CGFloat = CGFloat(c.y) * cell + (cells.contains(Cell(x: c.x, y: c.y - 1)) ? 0 : inset)
+                let bottom: CGFloat = CGFloat(c.y + 1) * cell - (cells.contains(Cell(x: c.x, y: c.y + 1)) ? 0 : inset)
+                union.addRect(CGRect(x: left, y: top, width: right - left, height: bottom - top))
             }
+            context.fill(union, with: .linearGradient(
+                Gradient(colors: [pal.light, pal.main, pal.dark]),
+                startPoint: CGPoint(x: size.width / 2, y: 0),
+                endPoint: CGPoint(x: size.width / 2, y: size.height)))
+            // Gloss over the top half, clipped to the piece.
+            var glossContext = context
+            glossContext.clip(to: union)
+            glossContext.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: size.height * 0.48)),
+                              with: .linearGradient(
+                                Gradient(colors: [Color.white.opacity(0.30), Color.white.opacity(0.0)]),
+                                startPoint: CGPoint(x: size.width / 2, y: 0),
+                                endPoint: CGPoint(x: size.width / 2, y: size.height * 0.48)))
+            // 2x2 small studs per cell, lego-style like the original.
+            let stud: CGFloat = cell * 0.27
+            let off: CGFloat = cell * 0.225
+            for c in shape {
+                let cx: CGFloat = (CGFloat(c.x) + 0.5) * cell
+                let cy: CGFloat = (CGFloat(c.y) + 0.5) * cell
+                for dx in [-off, off] {
+                    for dy in [-off, off] {
+                        let rect = CGRect(x: cx + dx - stud / 2, y: cy + dy - stud / 2,
+                                          width: stud, height: stud)
+                        context.fill(Path(ellipseIn: rect), with: .linearGradient(
+                            Gradient(colors: [pal.light, pal.main]),
+                            startPoint: CGPoint(x: rect.midX, y: rect.minY),
+                            endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
+                        context.stroke(Path(ellipseIn: rect),
+                                       with: .color(pal.dark.opacity(0.40)),
+                                       style: StrokeStyle(lineWidth: 1))
+                    }
+                }
+            }
+            // Outline only on exposed sides, round caps soften corners.
+            var outline = Path()
+            for c in shape {
+                let x0: CGFloat = CGFloat(c.x) * cell
+                let x1: CGFloat = CGFloat(c.x + 1) * cell
+                let y0: CGFloat = CGFloat(c.y) * cell
+                let y1: CGFloat = CGFloat(c.y + 1) * cell
+                if !cells.contains(Cell(x: c.x, y: c.y - 1)) {
+                    outline.move(to: CGPoint(x: x0 + inset, y: y0 + inset))
+                    outline.addLine(to: CGPoint(x: x1 - inset, y: y0 + inset))
+                }
+                if !cells.contains(Cell(x: c.x, y: c.y + 1)) {
+                    outline.move(to: CGPoint(x: x0 + inset, y: y1 - inset))
+                    outline.addLine(to: CGPoint(x: x1 - inset, y: y1 - inset))
+                }
+                if !cells.contains(Cell(x: c.x - 1, y: c.y)) {
+                    outline.move(to: CGPoint(x: x0 + inset, y: y0 + inset))
+                    outline.addLine(to: CGPoint(x: x0 + inset, y: y1 - inset))
+                }
+                if !cells.contains(Cell(x: c.x + 1, y: c.y)) {
+                    outline.move(to: CGPoint(x: x1 - inset, y: y0 + inset))
+                    outline.addLine(to: CGPoint(x: x1 - inset, y: y1 - inset))
+                }
+            }
+            context.stroke(outline, with: .color(pal.dark.opacity(0.85)),
+                           style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
         .frame(width: CGFloat(w) * cell, height: CGFloat(h) * cell)
         .opacity(dimmed ? 0.55 : 1)
@@ -1436,11 +1485,13 @@ struct BoardBackingView: View {
 
     var body: some View {
         let radius: CGFloat = cell * 0.45
-        let gradient = LinearGradient(colors: [Color(red: 0.30, green: 0.25, blue: 0.62),
-                                               Color(red: 0.20, green: 0.16, blue: 0.48)],
+        let gradient = LinearGradient(colors: [Color(red: 0.26, green: 0.21, blue: 0.56),
+                                               Color(red: 0.16, green: 0.12, blue: 0.42)],
                                       startPoint: .top, endPoint: .bottom)
-        let frameW: CGFloat = boardW + thick * 1.15
-        let frameH: CGFloat = boardH + thick * 1.15
+        // Frame band fully contains the doors so they read as part of
+        // the board frame instead of floating bars over the edge.
+        let frameW: CGFloat = boardW + (thick + 7) * 2
+        let frameH: CGFloat = boardH + (thick + 7) * 2
         let cx: CGFloat = ox + boardW / 2
         let cy: CGFloat = oy + boardH / 2
         RoundedRectangle(cornerRadius: radius)
@@ -1462,8 +1513,8 @@ struct GridCellView: View {
     var cy: CGFloat
 
     var body: some View {
-        let radius: CGFloat = cell * 0.16
-        let side: CGFloat = cell - 3
+        let radius: CGFloat = cell * 0.12
+        let side: CGFloat = cell - 7
         ZStack {
             if isVoid {
                 RoundedRectangle(cornerRadius: radius)
@@ -1472,7 +1523,7 @@ struct GridCellView: View {
                     .position(x: cx, y: cy)
             } else {
                 RoundedRectangle(cornerRadius: radius)
-                    .fill(Color.white.opacity(isLight ? 0.055 : 0.028))
+                    .fill(Color.white.opacity(isLight ? 0.035 : 0.016))
                     .frame(width: side, height: side)
                     .position(x: cx, y: cy)
                 if let ow = oneWay {
@@ -1542,17 +1593,20 @@ struct DoorView: View {
 
     // (width, height, centerX, centerY)
     private var geometry: (CGFloat, CGFloat, CGFloat, CGFloat) {
-        let length: CGFloat = CGFloat(door.length) * cell - 4
+        // Flush with the board edge: inner side exactly on the cell
+        // boundary, body sitting inside the frame band, span aligned
+        // to the door's cells.
+        let length: CGFloat = CGFloat(door.length) * cell - 6
         let mid: CGFloat = (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
         switch door.edge {
         case .left:
-            return (thick, length, ox - thick / 2 + 2, oy + mid)
+            return (thick, length, ox - thick / 2, oy + mid)
         case .right:
-            return (thick, length, ox + CGFloat(levelWidth) * cell + thick / 2 - 2, oy + mid)
+            return (thick, length, ox + CGFloat(levelWidth) * cell + thick / 2, oy + mid)
         case .top:
-            return (length, thick, ox + mid, oy - thick / 2 + 2)
+            return (length, thick, ox + mid, oy - thick / 2)
         case .bottom:
-            return (length, thick, ox + mid, oy + CGFloat(levelHeight) * cell + thick / 2 - 2)
+            return (length, thick, ox + mid, oy + CGFloat(levelHeight) * cell + thick / 2)
         }
     }
 
@@ -1578,7 +1632,7 @@ struct DoorView: View {
 
     var body: some View {
         let g: (CGFloat, CGFloat, CGFloat, CGFloat) = geometry
-        let radius: CGFloat = thick * 0.34
+        let radius: CGFloat = thick * 0.26
         let strokeColor: Color = isHintDoor ? Color.yellow : Color.white.opacity(0.35)
         let strokeWidth: CGFloat = isHintDoor ? 3.5 : 1.2
         let shadowColor: Color = isHintDoor ? Color.yellow.opacity(0.8) : Color.black.opacity(0.3)
@@ -2143,7 +2197,7 @@ struct BoardView: View {
         GeometryReader { geo in
             let cell: CGFloat = min(geo.size.width / (CGFloat(level.width) + 1.15),
                                     geo.size.height / (CGFloat(level.height) + 1.15))
-            let thick: CGFloat = cell * 0.55
+            let thick: CGFloat = cell * 0.46
             let boardW: CGFloat = CGFloat(level.width) * cell
             let boardH: CGFloat = CGFloat(level.height) * cell
             let ox: CGFloat = (geo.size.width - boardW) / 2
