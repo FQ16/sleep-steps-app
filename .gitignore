@@ -1,5 +1,3 @@
+*.xcodeproj/
 build/
-Payload/
-*.ipa
-SleepSteps.xcodeproj/
-.DS_Store
+DerivedData/
