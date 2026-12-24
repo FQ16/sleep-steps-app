@@ -70,8 +70,8 @@ final class GameEngineTests: XCTestCase {
         for n in 1...GameConstants.totalLevels {
             let level = LevelGenerator.generate(n)
             if level.doors.contains(where: { $0.ice > 0 }) { sawIce = true }
-            if level.panel != nil { sawPanel = true }
-            if level.generator != nil { sawGenerator = true }
+            if !level.panels.isEmpty { sawPanel = true }
+            if !level.generators.isEmpty { sawGenerator = true }
             if level.blocks.contains(where: { $0.kind == .dynamite }) { sawDynamite = true }
             if level.blocks.contains(where: { $0.kind == .locked }) { sawLock = true }
             if !level.oneWays.isEmpty { sawOneWay = true }
@@ -84,9 +84,16 @@ final class GameEngineTests: XCTestCase {
     private func makeLevel(blocks: [BlockSpec], doors: [DoorSpec],
                            panel: PanelSpec? = nil, generator: GeneratorSpec? = nil,
                            oneWays: [String: String] = [:]) -> LevelSpec {
-        LevelSpec(number: 1, width: 5, height: 6, blocks: blocks, doors: doors,
-                  panel: panel, generator: generator, voidCells: [], oneWays: oneWays,
-                  timerSeconds: 120, label: .normal)
+        var adjusted = blocks
+        for i in adjusted.indices {
+            if adjusted[i].kind == .panel { adjusted[i].panelIndex = 0 }
+            if adjusted[i].kind == .generator { adjusted[i].generatorIndex = 0 }
+        }
+        return LevelSpec(number: 1, width: 5, height: 6, blocks: adjusted, doors: doors,
+                         panels: panel.map { [$0] } ?? [],
+                         generators: generator.map { [$0] } ?? [],
+                         voidCells: [], oneWays: oneWays,
+                         timerSeconds: 120, label: .normal)
     }
 
     private var square: [Cell] { GameConstants.shapes[6] } // 2x2
@@ -311,6 +318,75 @@ final class GameEngineTests: XCTestCase {
         let state = PlayState(level: level)
         XCTAssertTrue(HintSolver.isProvablyUnsolvable(level: level, state: state))
         XCTAssertEqual(HintSolver.hint(level: level, state: state), .unsolvable)
+    }
+
+    // MARK: Magnetic exit & release stays in place
+
+    func testMagneticExitTriggersNearMatchingDoorOnly() {
+        let purple = BlockSpec(id: 0, kind: .normal, shape: dominoH, color: 1, x: 0, y: 1)
+        let level = makeLevel(blocks: [purple], doors: [
+            DoorSpec(color: 1, edge: .top, start: 0, length: 3, ice: 0),
+            DoorSpec(color: 0, edge: .left, start: 0, length: 3, ice: 0),
+        ])
+        // Within ~1 cell of the top exit origin, pulled toward the door.
+        XCTAssertEqual(Rules.magneticExitDoor(block: purple, floatX: 0.2, floatY: 0.55,
+                                              level: level, exits: 0)?.edge, .top)
+        XCTAssertEqual(Rules.magneticExitDoor(block: purple, floatX: 0, floatY: -0.4,
+                                              level: level, exits: 0)?.edge, .top)
+        // Far inside the board: no attraction.
+        XCTAssertNil(Rules.magneticExitDoor(block: purple, floatX: 0, floatY: 3,
+                                             level: level, exits: 0))
+        // Near the wrong-color (orange) left door: never sucked out there.
+        let orangeDoorOnly = makeLevel(blocks: [purple], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 3, ice: 0),
+        ])
+        XCTAssertNil(Rules.magneticExitDoor(block: purple, floatX: -0.4, floatY: 0,
+                                             level: orangeDoorOnly, exits: 0))
+        // Frozen matching door does not attract until the ice melts.
+        let frozen = makeLevel(blocks: [purple], doors: [
+            DoorSpec(color: 1, edge: .top, start: 0, length: 3, ice: 3),
+        ])
+        XCTAssertNil(Rules.magneticExitDoor(block: purple, floatX: 0, floatY: -0.4,
+                                             level: frozen, exits: 0))
+        XCTAssertNotNil(Rules.magneticExitDoor(block: purple, floatX: 0, floatY: -0.4,
+                                                level: frozen, exits: 3))
+    }
+
+    func testReleasedBlockStaysWhereDropped() {
+        let a = BlockSpec(id: 0, kind: .normal, shape: dominoH, color: 0, x: 0, y: 0)
+        let level = makeLevel(blocks: [a], doors: [
+            DoorSpec(color: 0, edge: .left, start: 0, length: 2, ice: 0),
+        ])
+        var state = PlayState(level: level)
+        let origin = state.positions[0]
+        // Drag path: right two cells, then down three, release there.
+        XCTAssertTrue(state.moveBlock(id: 0, to: Cell(x: 2, y: 0), level: level))
+        XCTAssertTrue(state.moveBlock(id: 0, to: Cell(x: 2, y: 3), level: level))
+        XCTAssertEqual(state.positions[0], Cell(x: 2, y: 3),
+                       "block stays where dropped, never springs back")
+        XCTAssertNotEqual(state.positions[0], origin)
+    }
+
+    func testBoardsAreDenseAndShapedLikeOriginal() {
+        func occupancy(_ level: LevelSpec) -> Double {
+            let cells = level.blocks.filter { $0.kind != .panel }
+                .reduce(0) { $0 + $1.shape.count }
+            let panelCells = level.panels.reduce(0) { $0 + $1.w * $1.h }
+            let boardCells = level.width * level.height - level.voidCells.count
+            return Double(cells + panelCells) / Double(max(1, boardCells))
+        }
+        var early = 0.0, late = 0.0
+        for n in 1...20 { early += occupancy(LevelGenerator.generate(n)) }
+        for n in 201...240 { late += occupancy(LevelGenerator.generate(n)) }
+        XCTAssertGreaterThan(late / 40, early / 20,
+                             "later boards must be denser than early boards")
+        XCTAssertGreaterThan(late / 40, 0.45,
+                             "late boards should look filled like the original")
+        let level119 = LevelGenerator.generate(119)
+        XCTAssertGreaterThanOrEqual(level119.panels.count, 2,
+                                    "level 119 should have multiple covered panels")
+        XCTAssertFalse(level119.voidCells.isEmpty,
+                       "level 119 board should be shaped, not a plain rectangle")
     }
 
     // MARK: Save / load

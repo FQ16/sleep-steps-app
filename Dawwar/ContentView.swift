@@ -26,13 +26,13 @@ func palette(_ color: Int) -> BlockPalette {
 struct GameBackground: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.16, green: 0.13, blue: 0.38),
-                                    Color(red: 0.08, green: 0.06, blue: 0.24),
-                                    Color(red: 0.05, green: 0.04, blue: 0.16)],
+            LinearGradient(colors: [Color(red: 0.13, green: 0.10, blue: 0.34),
+                                    Color(red: 0.07, green: 0.05, blue: 0.22),
+                                    Color(red: 0.04, green: 0.03, blue: 0.14)],
                            startPoint: .top, endPoint: .bottom)
             Canvas { context, size in
                 var rng = SplitMix64(state: 12345)
-                for _ in 0..<90 {
+                for _ in 0..<45 {
                     let x = rng.double() * size.width
                     let y = rng.double() * size.height
                     let r = 1.0 + rng.double() * 2.0
@@ -411,8 +411,8 @@ struct SettingsView: View {
                 Button(store.L("إلغاء", "Cancel"), role: .cancel) {}
             }
             Spacer()
-            Text(store.L("طلّع المكعبات • إصدار 1.0.0 • بدون إعلانات وبدون شراء",
-                         "Cube Out • Version 1.0.0 • No ads, no purchases"))
+            Text(store.L("طلّع المكعبات • إصدار 2.0.0 • بدون إعلانات وبدون شراء",
+                         "Cube Out • Version 2.0.0 • No ads, no purchases"))
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundColor(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
@@ -510,7 +510,8 @@ enum TargetMode { case none, rocket, ufo }
 struct Ghost: Identifiable {
     var id = UUID()
     var block: BlockSpec
-    var origin: Cell
+    var fx: Double
+    var fy: Double
     var dx: Double
     var dy: Double
     var progress: Double = 0
@@ -610,9 +611,14 @@ struct GameView: View {
             if phase == .lost { loseOverlay }
         }
         .onReceive(timer) { _ in tick() }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
-                hintPulse = true
+        .onChange(of: hint) { _, newHint in
+            if newHint != nil {
+                hintPulse = false
+                withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+                    hintPulse = true
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.15)) { hintPulse = false }
             }
         }
     }
@@ -677,61 +683,46 @@ struct GameView: View {
 
     private var boosterBar: AnyView {
         AnyView(
-        HStack(spacing: 12) {
-            Button { requestHint() } label: {
-                VStack(spacing: 1) {
-                    if hintLoading {
-                        ProgressView().tint(.white).frame(height: 30)
-                    } else {
-                        Image(systemName: "lightbulb.fill").font(.system(size: 27, weight: .bold))
-                    }
-                    Text(store.L("تلميح مجاني", "Free hint"))
-                        .font(.system(size: 12, weight: .black, design: .rounded))
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 19)
-                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.78, blue: 0.15),
-                                                  Color(red: 0.95, green: 0.55, blue: 0.05)],
-                                         startPoint: .top, endPoint: .bottom)))
-                .overlay(RoundedRectangle(cornerRadius: 19).stroke(Color.white.opacity(0.4), lineWidth: 2))
-                .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
-            }
-            .buttonStyle(.plain)
-            boosterButton(emoji: "❄️", count: store.freezeStock, active: frozenSeconds > 0) { useFreeze() }
-            boosterButton(emoji: "🚀", count: store.rocketStock, active: targetMode == .rocket) {
+        HStack(spacing: 14) {
+            boosterButton(icon: AnyView(HintIcon(loading: hintLoading)),
+                          badge: "∞", active: hint != nil) { requestHint() }
+            boosterButton(icon: AnyView(FreezeGunIcon()),
+                          badge: "\(store.freezeStock)", active: frozenSeconds > 0) { useFreeze() }
+            boosterButton(icon: AnyView(RocketIcon()),
+                          badge: "\(store.rocketStock)", active: targetMode == .rocket) {
                 targetMode = targetMode == .rocket ? .none : .rocket
                 banner = targetMode == .rocket ? store.L("اضغط المكعب اللي تبي الصاروخ يشيله", "Tap the block the rocket should remove") : nil
             }
-            boosterButton(emoji: "🛸", count: store.ufoStock, active: targetMode == .ufo) {
+            boosterButton(icon: AnyView(UFOIcon()),
+                          badge: "\(store.ufoStock)", active: targetMode == .ufo) {
                 targetMode = targetMode == .ufo ? .none : .ufo
                 banner = targetMode == .ufo ? store.L("اضغط أي مكعب، والصحن يشيل كل لونه", "Tap a block and the UFO takes its whole color") : nil
             }
         }
+        .frame(maxWidth: .infinity)
         .environment(\.layoutDirection, .leftToRight)
         )
     }
 
-    private func boosterButton(emoji: String, count: Int, active: Bool, action: @escaping () -> Void) -> AnyView {
+    private func boosterButton(icon: AnyView, badge: String, active: Bool,
+                               action: @escaping () -> Void) -> AnyView {
         AnyView(
         Button(action: action) {
             ZStack(alignment: .bottomTrailing) {
-                Text(emoji).font(.system(size: 34))
-                    .frame(width: 66, height: 62)
-                    .background(RoundedRectangle(cornerRadius: 19)
+                icon
+                    .frame(width: 72, height: 68)
+                    .background(RoundedRectangle(cornerRadius: 20)
                         .fill(LinearGradient(colors: [Color(red: 0.42, green: 0.92, blue: 0.35),
                                                       Color(red: 0.10, green: 0.72, blue: 0.20)],
                                              startPoint: .top, endPoint: .bottom)))
-                    .overlay(RoundedRectangle(cornerRadius: 19)
+                    .overlay(RoundedRectangle(cornerRadius: 20)
                         .stroke(active ? Color.yellow : Color.white.opacity(0.35), lineWidth: active ? 3.5 : 1.5))
-                    .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
-                Text("\(count)")
-                    .font(.system(size: 14, weight: .black, design: .rounded))
+                Text(badge)
+                    .font(.system(size: 15, weight: .black, design: .rounded))
                     .foregroundColor(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.red))
-                    .offset(x: 5, y: 5)
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.red))
+                    .offset(x: 6, y: 6)
             }
         }
         .buttonStyle(.plain)
@@ -1083,12 +1074,12 @@ struct GameView: View {
         let cx = Double(origin.x) + Double(block.width) / 2
         let cy = Double(origin.y) + Double(block.height) / 2
         var rng = SplitMix64(state: UInt64(block.id &* 977 &+ state.exits &* 131 &+ 7))
-        for _ in 0..<12 {
+        for _ in 0..<8 {
             let angle = rng.double() * 2 * Double.pi
             let dist = 0.7 + rng.double() * 1.1
             particles.append(Particle(x: cx, y: cy, dx: cos(angle) * dist, dy: sin(angle) * dist, color: block.color))
         }
-        let ids = particles.suffix(12).map { $0.id }
+        let ids = particles.suffix(8).map { $0.id }
         withAnimation(.easeOut(duration: 0.55)) {
             for i in particles.indices where ids.contains(particles[i].id) {
                 particles[i].progress = 1
@@ -1100,7 +1091,11 @@ struct GameView: View {
     }
 
     private func addGhost(block: BlockSpec, origin: Cell, dx: Double, dy: Double) {
-        let ghost = Ghost(block: block, origin: origin, dx: dx, dy: dy)
+        addGhost(block: block, fx: Double(origin.x), fy: Double(origin.y), dx: dx, dy: dy)
+    }
+
+    private func addGhost(block: BlockSpec, fx: Double, fy: Double, dx: Double, dy: Double) {
+        let ghost = Ghost(block: block, fx: fx, fy: fy, dx: dx, dy: dy)
         ghosts.append(ghost)
         withAnimation(.easeOut(duration: 0.32)) {
             if let i = ghosts.firstIndex(where: { $0.id == ghost.id }) {
@@ -1115,9 +1110,14 @@ struct GameView: View {
     private func doExit(block: BlockSpec) {
         guard phase == .playing, let pos = state.positions[block.id],
               let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) else { return }
+        doExit(block: block, door: door, fx: Double(pos.x), fy: Double(pos.y))
+    }
+
+    private func doExit(block: BlockSpec, door: DoorSpec, fx: Double, fy: Double) {
+        guard phase == .playing, let pos = state.positions[block.id] else { return }
         pushUndo()
         let d = HintSolver.direction(for: door.edge)
-        addGhost(block: block, origin: pos, dx: Double(d.x), dy: Double(d.y))
+        addGhost(block: block, fx: fx, fy: fy, dx: Double(d.x) * 1.6, dy: Double(d.y) * 1.6)
         spawnParticles(at: pos, block: block)
         let events = state.removeBlock(id: block.id, level: level)
         SoundPlayer.shared.play("exit", enabled: store.soundOn)
@@ -1134,9 +1134,19 @@ struct GameView: View {
             ufoColor = block.color
         case .none:
             if Rules.isMovable(block: block, level: level, state: state),
-               let pos = state.positions[block.id],
-               Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) != nil {
-                doExit(block: block)
+               let pos = state.positions[block.id] {
+                if Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) != nil {
+                    doExit(block: block)
+                } else if let path = Rules.pathToExit(block: block, from: pos, level: level, state: state),
+                          path.count <= 3, let exitOrigin = path.last {
+                    // Tapped near its door: slide in and get sucked out.
+                    let snapshot = state
+                    state.positions[block.id] = exitOrigin
+                    doExit(block: block)
+                    if !undoStack.isEmpty { undoStack[undoStack.count - 1] = snapshot }
+                } else {
+                    store.haptic(.light)
+                }
             } else {
                 store.haptic(.light)
             }
@@ -1247,59 +1257,74 @@ struct GameView: View {
             dragFloat = CGPoint(x: Double(pos.x), y: Double(pos.y))
             dragSnapshot = state
         }
-        guard let pos = state.positions[block.id] else { return }
-        // Exit trigger: aligned with its door and dragged outward.
-        if let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) {
-            let d = HintSolver.direction(for: door.edge)
-            let outward = Double(translationCells.width) * Double(d.x) + Double(translationCells.height) * Double(d.y)
-            if outward > 0.26 {
-                dragId = nil
-                dragSnapshot = nil
-                doExit(block: block)
-                return
-            }
-        }
+        guard state.positions[block.id] != nil else { return }
         let proposed = CGPoint(x: Double(dragStartOrigin.x) + Double(translationCells.width),
                                y: Double(dragStartOrigin.y) + Double(translationCells.height))
         dragFloat = clampedFloat(block: block, from: dragFloat, proposed: proposed)
+
+        // Magnetic exit: brought near its matching door, the block is
+        // sucked out immediately. Generous radius, no precise placement.
+        if let door = Rules.magneticExitDoor(block: block,
+                                             floatX: Double(dragFloat.x),
+                                             floatY: Double(dragFloat.y),
+                                             level: level, exits: state.exits) {
+            let d = HintSolver.direction(for: door.edge)
+            let outward = Double(translationCells.width) * Double(d.x)
+                + Double(translationCells.height) * Double(d.y)
+            let atDoor = state.positions[block.id].map {
+                Rules.exitDoor(block: block, at: $0, level: level, exits: state.exits) != nil
+            } ?? false
+            if outward > 0.10 || atDoor {
+                let fx = Double(dragFloat.x)
+                let fy = Double(dragFloat.y)
+                dragId = nil
+                dragSnapshot = nil
+                doExit(block: block, door: door, fx: fx, fy: fy)
+                return
+            }
+        }
+
+        // Live cell updates: the block's real position follows the drag,
+        // so wherever it is released, it stays there. It never springs
+        // back to where the drag started.
+        if let pos = state.positions[block.id] {
+            let target = Cell(x: Int(Double(dragFloat.x).rounded()),
+                              y: Int(Double(dragFloat.y).rounded()))
+            if target != pos {
+                if target.x != pos.x {
+                    _ = state.moveBlock(id: block.id, to: Cell(x: target.x, y: pos.y), level: level)
+                }
+                if let now = state.positions[block.id], target.y != now.y {
+                    _ = state.moveBlock(id: block.id, to: Cell(x: now.x, y: target.y), level: level)
+                }
+            }
+        }
     }
 
     private func dragEnded(block: BlockSpec) {
         if dragId != block.id { return }
         dragId = nil
-        // Released while pulled toward its door: exit even if the
-        // drag-out threshold was not crossed during the drag.
-        if let pos = state.positions[block.id],
-           let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) {
-            let d = HintSolver.direction(for: door.edge)
-            let pulled = (Double(dragFloat.x) - Double(pos.x)) * Double(d.x)
-                + (Double(dragFloat.y) - Double(pos.y)) * Double(d.y)
-            if pulled > 0.16 {
-                dragSnapshot = nil
-                doExit(block: block)
-                return
-            }
+        // Released near its door: sucked out even on a slow release.
+        if let door = Rules.magneticExitDoor(block: block,
+                                             floatX: Double(dragFloat.x),
+                                             floatY: Double(dragFloat.y),
+                                             level: level, exits: state.exits) {
+            let fx = Double(dragFloat.x)
+            let fy = Double(dragFloat.y)
+            dragSnapshot = nil
+            doExit(block: block, door: door, fx: fx, fy: fy)
+            return
         }
-        let target = Cell(x: Int(dragFloat.x.rounded()), y: Int(dragFloat.y.rounded()))
-        guard let pos = state.positions[block.id] else { return }
-        if target != pos {
-            var moved = false
-            if target.x != pos.x {
-                moved = state.moveBlock(id: block.id, to: Cell(x: target.x, y: pos.y), level: level) || moved
+        // Stays exactly where dropped (live position already updated).
+        if let pos = state.positions[block.id], pos != dragStartOrigin {
+            if let snapshot = dragSnapshot {
+                undoStack.append(snapshot)
+                if undoStack.count > 60 { undoStack.removeFirst() }
             }
-            if let now = state.positions[block.id], target.y != now.y {
-                moved = state.moveBlock(id: block.id, to: Cell(x: now.x, y: target.y), level: level) || moved
-            }
-            if moved {
-                if let snapshot = dragSnapshot {
-                    undoStack.append(snapshot)
-                    if undoStack.count > 60 { undoStack.removeFirst() }
-                }
-                hint = nil
-                saveResume()
-                SoundPlayer.shared.play("slide", enabled: store.soundOn)
-                store.haptic(.light)
-            }
+            hint = nil
+            saveResume()
+            SoundPlayer.shared.play("slide", enabled: store.soundOn)
+            store.haptic(.light)
         }
         dragSnapshot = nil
     }
@@ -1307,7 +1332,7 @@ struct GameView: View {
     private func floatCollides(block: BlockSpec, atFloat origin: CGPoint) -> Bool {
         let eps = 0.03
         var obstacles: [Cell] = level.voidCells
-        if let panel = level.panel, state.exits < panel.counter {
+        for panel in level.panels where state.exits < panel.counter {
             obstacles += panel.cells
         }
         for other in level.blocks where other.id != block.id {
@@ -1332,8 +1357,9 @@ struct GameView: View {
         var minX = 0.0, minY = 0.0
         var maxX = Double(level.width - block.width)
         var maxY = Double(level.height - block.height)
-        if let pos = state.positions[block.id],
-           let door = Rules.exitDoor(block: block, at: pos, level: level, exits: state.exits) {
+        // Allow overshoot only toward this block's own open doors, so
+        // the magnetic pull can take it out; other edges stay walled.
+        for door in level.doors where door.color == block.color && state.exits >= door.ice {
             switch door.edge {
             case .left: minX = -0.95
             case .right: maxX += 0.95
@@ -1375,6 +1401,170 @@ struct GameView: View {
             if isX { /* cur updated by caller via return */ }
         }
         return value
+    }
+}
+
+
+// MARK: - Drawn booster icons (original-style, no emoji)
+
+struct HintIcon: View {
+    var loading: Bool
+    var body: some View {
+        ZStack {
+            if loading {
+                ProgressView().tint(.white)
+            } else {
+                Image(systemName: "lightbulb.fill")
+                    .font(.system(size: 36, weight: .black))
+                    .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.92, blue: 0.45),
+                                                             Color(red: 1, green: 0.68, blue: 0.10)],
+                                                    startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black.opacity(0.30), radius: 2, y: 2)
+            }
+        }
+    }
+}
+
+struct FreezeGunIcon: View {
+    var body: some View {
+        ZStack {
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                // Tank on top
+                context.fill(Path(roundedRect: CGRect(x: w * 0.38, y: h * 0.08, width: w * 0.42, height: h * 0.24),
+                                  cornerRadius: h * 0.12),
+                             with: .linearGradient(Gradient(colors: [Color(red: 0.55, green: 0.92, blue: 1),
+                                                                    Color(red: 0.10, green: 0.62, blue: 0.95)]),
+                                                   startPoint: CGPoint(x: w / 2, y: 0),
+                                                   endPoint: CGPoint(x: w / 2, y: h * 0.35)))
+                // Body
+                context.fill(Path(roundedRect: CGRect(x: w * 0.30, y: h * 0.34, width: w * 0.46, height: h * 0.34),
+                                  cornerRadius: h * 0.12),
+                             with: .linearGradient(Gradient(colors: [Color(red: 1, green: 0.45, blue: 0.55),
+                                                                    Color(red: 0.88, green: 0.16, blue: 0.30)]),
+                                                   startPoint: CGPoint(x: w / 2, y: h * 0.3),
+                                                   endPoint: CGPoint(x: w / 2, y: h * 0.7)))
+                // Barrel
+                var barrel = Path()
+                barrel.move(to: CGPoint(x: w * 0.30, y: h * 0.40))
+                barrel.addLine(to: CGPoint(x: w * 0.10, y: h * 0.46))
+                barrel.addLine(to: CGPoint(x: w * 0.10, y: h * 0.62))
+                barrel.addLine(to: CGPoint(x: w * 0.30, y: h * 0.64))
+                barrel.closeSubpath()
+                context.fill(barrel, with: .color(Color(red: 0.98, green: 0.62, blue: 0.10)))
+                context.fill(Path(ellipseIn: CGRect(x: w * 0.04, y: h * 0.43, width: w * 0.13, height: h * 0.22)),
+                             with: .color(Color(red: 0.72, green: 0.38, blue: 0.04)))
+                // Grip
+                context.fill(Path(roundedRect: CGRect(x: w * 0.52, y: h * 0.64, width: w * 0.18, height: h * 0.28),
+                                  cornerRadius: h * 0.07),
+                             with: .color(Color(red: 0.88, green: 0.16, blue: 0.30)))
+                // Hose
+                var hose = Path()
+                hose.move(to: CGPoint(x: w * 0.78, y: h * 0.22))
+                hose.addQuadCurve(to: CGPoint(x: w * 0.74, y: h * 0.52),
+                                  control: CGPoint(x: w * 0.98, y: h * 0.38))
+                context.stroke(hose, with: .color(Color(red: 0.25, green: 0.45, blue: 0.95)),
+                               style: StrokeStyle(lineWidth: w * 0.09, lineCap: .round))
+            }
+            Image(systemName: "snowflake")
+                .font(.system(size: 17, weight: .black))
+                .foregroundColor(.white)
+                .offset(x: -3, y: 2)
+        }
+        .frame(width: 54, height: 54)
+    }
+}
+
+struct RocketIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            context.translateBy(x: w / 2, y: h / 2)
+            context.rotate(by: .degrees(38))
+            // Flame
+            var flame = Path()
+            flame.move(to: CGPoint(x: -w * 0.10, y: h * 0.34))
+            flame.addQuadCurve(to: CGPoint(x: 0, y: h * 0.52), control: CGPoint(x: -w * 0.04, y: h * 0.44))
+            flame.addQuadCurve(to: CGPoint(x: w * 0.10, y: h * 0.34), control: CGPoint(x: w * 0.04, y: h * 0.44))
+            flame.closeSubpath()
+            context.fill(flame, with: .linearGradient(Gradient(colors: [.yellow, .orange, .red]),
+                                                      startPoint: CGPoint(x: 0, y: h * 0.3),
+                                                      endPoint: CGPoint(x: 0, y: h * 0.52)))
+            // Fins
+            for side in [-1.0, 1.0] {
+                var fin = Path()
+                fin.move(to: CGPoint(x: side * w * 0.14, y: h * 0.08))
+                fin.addQuadCurve(to: CGPoint(x: side * w * 0.34, y: h * 0.38),
+                                 control: CGPoint(x: side * w * 0.30, y: h * 0.16))
+                fin.addLine(to: CGPoint(x: side * w * 0.13, y: h * 0.36))
+                fin.closeSubpath()
+                context.fill(fin, with: .color(Color(red: 0.92, green: 0.20, blue: 0.18)))
+            }
+            // Body
+            var body = Path()
+            body.move(to: CGPoint(x: 0, y: -h * 0.48))
+            body.addQuadCurve(to: CGPoint(x: w * 0.17, y: h * 0.10), control: CGPoint(x: w * 0.18, y: -h * 0.22))
+            body.addLine(to: CGPoint(x: w * 0.15, y: h * 0.36))
+            body.addLine(to: CGPoint(x: -w * 0.15, y: h * 0.36))
+            body.addLine(to: CGPoint(x: -w * 0.17, y: h * 0.10))
+            body.addQuadCurve(to: CGPoint(x: 0, y: -h * 0.48), control: CGPoint(x: -w * 0.18, y: -h * 0.22))
+            context.fill(body, with: .linearGradient(Gradient(colors: [Color(red: 1, green: 0.85, blue: 0.35),
+                                                                        Color(red: 0.98, green: 0.58, blue: 0.10)]),
+                                                     startPoint: CGPoint(x: -w * 0.2, y: 0),
+                                                     endPoint: CGPoint(x: w * 0.2, y: 0)))
+            // Nose + window + stripe
+            context.fill(Path(ellipseIn: CGRect(x: -w * 0.10, y: -h * 0.30, width: w * 0.20, height: h * 0.20)),
+                         with: .color(Color(red: 0.92, green: 0.20, blue: 0.18)))
+            context.fill(Path(ellipseIn: CGRect(x: -w * 0.095, y: -h * 0.10, width: w * 0.19, height: h * 0.19)),
+                         with: .color(Color(red: 0.10, green: 0.45, blue: 0.95)))
+            context.stroke(Path(ellipseIn: CGRect(x: -w * 0.095, y: -h * 0.10, width: w * 0.19, height: h * 0.19)),
+                           with: .color(.white), lineWidth: 2.5)
+            context.fill(Path(CGRect(x: -w * 0.15, y: h * 0.24, width: w * 0.30, height: h * 0.09)),
+                         with: .color(Color(red: 0.10, green: 0.45, blue: 0.95)))
+        }
+        .frame(width: 54, height: 54)
+    }
+}
+
+struct UFOIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            // Beam glow
+            var beam = Path()
+            beam.move(to: CGPoint(x: w * 0.36, y: h * 0.66))
+            beam.addLine(to: CGPoint(x: w * 0.64, y: h * 0.66))
+            beam.addLine(to: CGPoint(x: w * 0.78, y: h * 0.94))
+            beam.addLine(to: CGPoint(x: w * 0.22, y: h * 0.94))
+            beam.closeSubpath()
+            context.fill(beam, with: .color(Color.cyan.opacity(0.28)))
+            // Dome
+            var dome = Path()
+            dome.move(to: CGPoint(x: w * 0.28, y: h * 0.52))
+            dome.addQuadCurve(to: CGPoint(x: w * 0.72, y: h * 0.52),
+                              control: CGPoint(x: w * 0.50, y: h * 0.02))
+            dome.closeSubpath()
+            context.fill(dome, with: .linearGradient(Gradient(colors: [Color(red: 0.55, green: 0.92, blue: 1),
+                                                                       Color(red: 0.08, green: 0.45, blue: 0.95)]),
+                                                     startPoint: CGPoint(x: w * 0.35, y: h * 0.1),
+                                                     endPoint: CGPoint(x: w * 0.65, y: h * 0.52)))
+            context.fill(Path(ellipseIn: CGRect(x: w * 0.40, y: h * 0.20, width: w * 0.16, height: h * 0.10)),
+                         with: .color(.white.opacity(0.75)))
+            // Disc
+            context.fill(Path(ellipseIn: CGRect(x: w * 0.06, y: h * 0.46, width: w * 0.88, height: h * 0.30)),
+                         with: .linearGradient(Gradient(colors: [Color(red: 0.85, green: 0.45, blue: 0.98),
+                                                                 Color(red: 0.55, green: 0.22, blue: 0.85)]),
+                                               startPoint: CGPoint(x: w / 2, y: h * 0.46),
+                                               endPoint: CGPoint(x: w / 2, y: h * 0.76)))
+            context.stroke(Path(ellipseIn: CGRect(x: w * 0.06, y: h * 0.46, width: w * 0.88, height: h * 0.30)),
+                           with: .color(Color(red: 1, green: 0.72, blue: 0.20)), lineWidth: 2.5)
+            // Lights
+            for fx in [0.24, 0.50, 0.76] {
+                context.fill(Path(ellipseIn: CGRect(x: w * fx - 4, y: h * 0.60, width: 8, height: 8)),
+                             with: .color(.yellow))
+            }
+        }
+        .frame(width: 56, height: 54)
     }
 }
 
@@ -1471,11 +1661,11 @@ struct BlockShapeView: View {
         }
         .frame(width: CGFloat(w) * cell, height: CGFloat(h) * cell)
         .opacity(dimmed ? 0.55 : 1)
-        .shadow(color: .black.opacity(0.30), radius: 3, y: 3)
     }
 }
 
-struct BoardBackingView: View {
+struct BoardBackingView: View, Equatable {
+    var level: LevelSpec
     var cell: CGFloat
     var thick: CGFloat
     var ox: CGFloat
@@ -1484,23 +1674,81 @@ struct BoardBackingView: View {
     var boardH: CGFloat
 
     var body: some View {
-        let radius: CGFloat = cell * 0.45
-        let gradient = LinearGradient(colors: [Color(red: 0.26, green: 0.21, blue: 0.56),
-                                               Color(red: 0.16, green: 0.12, blue: 0.42)],
-                                      startPoint: .top, endPoint: .bottom)
-        // Frame band fully contains the doors so they read as part of
-        // the board frame instead of floating bars over the edge.
-        let frameW: CGFloat = boardW + (thick + 7) * 2
-        let frameH: CGFloat = boardH + (thick + 7) * 2
-        let cx: CGFloat = ox + boardW / 2
-        let cy: CGFloat = oy + boardH / 2
-        RoundedRectangle(cornerRadius: radius)
-            .fill(gradient)
-            .overlay(RoundedRectangle(cornerRadius: radius)
-                .stroke(Color.white.opacity(0.16), lineWidth: 2))
-            .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
-            .frame(width: frameW, height: frameH)
-            .position(x: cx, y: cy)
+        Canvas { context, _ in
+            let voidSet = Set(level.voidCells)
+            // Shaped frame: union of expanded cell rects, void cells cut
+            // out, so notched boards look like the original U/staircase.
+            var frame = Path()
+            var interior = Path()
+            for y in 0..<level.height {
+                for x in 0..<level.width where !voidSet.contains(Cell(x: x, y: y)) {
+                    frame.addRect(CGRect(x: ox + CGFloat(x) * cell - thick,
+                                         y: oy + CGFloat(y) * cell - thick,
+                                         width: cell + thick * 2,
+                                         height: cell + thick * 2))
+                    interior.addRect(CGRect(x: ox + CGFloat(x) * cell,
+                                            y: oy + CGFloat(y) * cell,
+                                            width: cell, height: cell))
+                }
+            }
+            context.fill(frame, with: .linearGradient(
+                Gradient(colors: [Color(red: 0.30, green: 0.24, blue: 0.62),
+                                  Color(red: 0.19, green: 0.14, blue: 0.46)]),
+                startPoint: CGPoint(x: ox, y: oy - thick),
+                endPoint: CGPoint(x: ox, y: oy + boardH + thick)))
+            context.fill(interior, with: .linearGradient(
+                Gradient(colors: [Color(red: 0.24, green: 0.17, blue: 0.58),
+                                  Color(red: 0.17, green: 0.11, blue: 0.45)]),
+                startPoint: CGPoint(x: ox, y: oy),
+                endPoint: CGPoint(x: ox, y: oy + boardH)))
+            // Faint moon pattern + horizontal lines inside, like the
+            // covered panels in the original.
+            var inner = context
+            inner.clip(to: interior)
+            var rng = SplitMix64(state: 4242)
+            for _ in 0..<70 {
+                let x = ox + rng.double() * boardW
+                let y = oy + rng.double() * boardH
+                let r = 4.0 + rng.double() * 7.0
+                inner.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
+                           with: .color(.white.opacity(0.10)))
+                inner.fill(Path(ellipseIn: CGRect(x: x + r * 0.38, y: y - r * 0.18, width: r, height: r)),
+                           with: .color(Color(red: 0.20, green: 0.14, blue: 0.52).opacity(0.9)))
+            }
+            var lines = Path()
+            var ly = oy + cell * 0.5
+            while ly < oy + boardH {
+                lines.move(to: CGPoint(x: ox, y: ly))
+                lines.addLine(to: CGPoint(x: ox + boardW, y: ly))
+                ly += cell * 0.5
+            }
+            inner.stroke(lines, with: .color(.black.opacity(0.10)), lineWidth: 1)
+            // Frame edge highlight on exposed sides.
+            var edge = Path()
+            for y in 0..<level.height {
+                for x in 0..<level.width where !voidSet.contains(Cell(x: x, y: y)) {
+                    let x0 = ox + CGFloat(x) * cell - thick
+                    let x1 = ox + CGFloat(x + 1) * cell + thick
+                    let y0 = oy + CGFloat(y) * cell - thick
+                    let y1 = oy + CGFloat(y + 1) * cell + thick
+                    if voidSet.contains(Cell(x: x, y: y - 1)) || y == 0 {
+                        edge.move(to: CGPoint(x: x0, y: y0)); edge.addLine(to: CGPoint(x: x1, y: y0))
+                    }
+                    if voidSet.contains(Cell(x: x, y: y + 1)) || y == level.height - 1 {
+                        edge.move(to: CGPoint(x: x0, y: y1)); edge.addLine(to: CGPoint(x: x1, y: y1))
+                    }
+                    if voidSet.contains(Cell(x: x - 1, y: y)) || x == 0 {
+                        edge.move(to: CGPoint(x: x0, y: y0)); edge.addLine(to: CGPoint(x: x0, y: y1))
+                    }
+                    if voidSet.contains(Cell(x: x + 1, y: y)) || x == level.width - 1 {
+                        edge.move(to: CGPoint(x: x1, y: y0)); edge.addLine(to: CGPoint(x: x1, y: y1))
+                    }
+                }
+            }
+            context.stroke(edge, with: .color(.white.opacity(0.14)),
+                           style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1513,24 +1761,18 @@ struct GridCellView: View {
     var cy: CGFloat
 
     var body: some View {
-        let radius: CGFloat = cell * 0.12
-        let side: CGFloat = cell - 7
         ZStack {
-            if isVoid {
-                RoundedRectangle(cornerRadius: radius)
-                    .fill(Color(red: 0.07, green: 0.05, blue: 0.20))
-                    .frame(width: side, height: side)
-                    .position(x: cx, y: cy)
-            } else {
-                RoundedRectangle(cornerRadius: radius)
-                    .fill(Color.white.opacity(isLight ? 0.035 : 0.016))
-                    .frame(width: side, height: side)
+            if !isVoid {
+                Rectangle()
+                    .fill(Color.white.opacity(isLight ? 0.030 : 0.0))
+                    .frame(width: cell, height: cell)
                     .position(x: cx, y: cy)
                 if let ow = oneWay {
                     OneWayArrowView(direction: ow, cell: cell, cx: cx, cy: cy)
                 }
             }
         }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1556,7 +1798,7 @@ struct OneWayArrowView: View {
     }
 }
 
-struct GridLayerView: View {
+struct GridLayerView: View, Equatable {
     var level: LevelSpec
     var cell: CGFloat
     var ox: CGFloat
@@ -1590,35 +1832,17 @@ struct DoorView: View {
     var oy: CGFloat
 
     private var frozen: Bool { exits < door.ice }
+    private var horizontal: Bool { door.edge == .top || door.edge == .bottom }
 
-    // (width, height, centerX, centerY)
     private var geometry: (CGFloat, CGFloat, CGFloat, CGFloat) {
-        // Flush with the board edge: inner side exactly on the cell
-        // boundary, body sitting inside the frame band, span aligned
-        // to the door's cells.
-        let length: CGFloat = CGFloat(door.length) * cell - 6
+        let length: CGFloat = CGFloat(door.length) * cell
         let mid: CGFloat = (CGFloat(door.start) + CGFloat(door.length) / 2) * cell
         switch door.edge {
-        case .left:
-            return (thick, length, ox - thick / 2, oy + mid)
-        case .right:
-            return (thick, length, ox + CGFloat(levelWidth) * cell + thick / 2, oy + mid)
-        case .top:
-            return (length, thick, ox + mid, oy - thick / 2)
-        case .bottom:
-            return (length, thick, ox + mid, oy + CGFloat(levelHeight) * cell + thick / 2)
+        case .left: return (thick, length, ox - thick / 2, oy + mid)
+        case .right: return (thick, length, ox + CGFloat(levelWidth) * cell + thick / 2, oy + mid)
+        case .top: return (length, thick, ox + mid, oy - thick / 2)
+        case .bottom: return (length, thick, ox + mid, oy + CGFloat(levelHeight) * cell + thick / 2)
         }
-    }
-
-    private var fillGradient: LinearGradient {
-        if frozen {
-            return LinearGradient(colors: [Color(red: 0.85, green: 0.96, blue: 1),
-                                           Color(red: 0.55, green: 0.85, blue: 0.98)],
-                                  startPoint: .top, endPoint: .bottom)
-        }
-        let pal: BlockPalette = palette(door.color)
-        return LinearGradient(colors: [pal.light, pal.main],
-                              startPoint: .top, endPoint: .bottom)
     }
 
     private var chevronDegrees: Double {
@@ -1632,34 +1856,59 @@ struct DoorView: View {
 
     var body: some View {
         let g: (CGFloat, CGFloat, CGFloat, CGFloat) = geometry
-        let radius: CGFloat = thick * 0.26
-        let strokeColor: Color = isHintDoor ? Color.yellow : Color.white.opacity(0.35)
-        let strokeWidth: CGFloat = isHintDoor ? 3.5 : 1.2
-        let shadowColor: Color = isHintDoor ? Color.yellow.opacity(0.8) : Color.black.opacity(0.3)
-        let shadowRadius: CGFloat = isHintDoor ? 8 : 3
         ZStack {
-            RoundedRectangle(cornerRadius: radius)
-                .fill(fillGradient)
-                .overlay(RoundedRectangle(cornerRadius: radius)
-                    .stroke(strokeColor, lineWidth: strokeWidth))
-                .shadow(color: shadowColor, radius: shadowRadius, y: 2)
+            Canvas { context, size in
+                // Segmented strip, one segment per cell, like the
+                // original ice doors around the frame.
+                let seg: CGFloat = (horizontal ? size.width : size.height) / CGFloat(door.length)
+                for i in 0..<door.length {
+                    let rect: CGRect = horizontal
+                        ? CGRect(x: CGFloat(i) * seg + 1, y: 1, width: seg - 2, height: size.height - 2)
+                        : CGRect(x: 1, y: CGFloat(i) * seg + 1, width: size.width - 2, height: seg - 2)
+                    let path = Path(roundedRect: rect, cornerRadius: thick * 0.22)
+                    if frozen {
+                        context.fill(path, with: .linearGradient(
+                            Gradient(colors: [Color(red: 0.90, green: 0.98, blue: 1),
+                                              Color(red: 0.62, green: 0.88, blue: 0.99),
+                                              Color(red: 0.42, green: 0.74, blue: 0.96)]),
+                            startPoint: CGPoint(x: rect.midX, y: rect.minY),
+                            endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
+                        // Ice cracks.
+                        var crack = Path()
+                        crack.move(to: CGPoint(x: rect.minX + rect.width * 0.25, y: rect.maxY - 3))
+                        crack.addLine(to: CGPoint(x: rect.midX, y: rect.midY))
+                        crack.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.2, y: rect.minY + 4))
+                        context.stroke(crack, with: .color(.white.opacity(0.65)), lineWidth: 1.2)
+                    } else {
+                        let pal: BlockPalette = palette(door.color)
+                        context.fill(path, with: .linearGradient(
+                            Gradient(colors: [pal.light, pal.main, pal.dark]),
+                            startPoint: CGPoint(x: rect.midX, y: rect.minY),
+                            endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
+                    }
+                    context.stroke(path, with: .color(isHintDoor ? Color.yellow : Color.white.opacity(0.35)),
+                                   lineWidth: isHintDoor ? 3 : 1)
+                }
+            }
             if frozen {
                 Text("\(door.ice - exits)")
-                    .font(.system(size: thick * 0.52, weight: .black, design: .rounded))
-                    .foregroundColor(Color(red: 0.55, green: 0.35, blue: 0.05))
+                    .font(.system(size: thick * 0.58, weight: .black, design: .rounded))
+                    .foregroundColor(Color(red: 0.98, green: 0.80, blue: 0.35))
+                    .shadow(color: Color(red: 0.45, green: 0.28, blue: 0.02), radius: 0, x: 1, y: 1.5)
             } else {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: thick * 0.44, weight: .black))
+                    .font(.system(size: thick * 0.46, weight: .black))
                     .foregroundColor(.white.opacity(0.95))
                     .rotationEffect(.degrees(chevronDegrees))
             }
         }
         .frame(width: g.0, height: g.1)
         .position(x: g.2, y: g.3)
+        .allowsHitTesting(false)
     }
 }
 
-struct DoorsLayerView: View {
+struct DoorsLayerView: View, Equatable {
     var level: LevelSpec
     var exits: Int
     var hint: HintMove?
@@ -1697,22 +1946,27 @@ struct PanelCoverView: View {
         let h: CGFloat = CGFloat(panel.h) * cell
         let cx: CGFloat = ox + (CGFloat(panel.x) + CGFloat(panel.w) / 2) * cell
         let cy: CGFloat = oy + (CGFloat(panel.y) + CGFloat(panel.h) / 2) * cell
-        let radius: CGFloat = cell * 0.28
-        let gradient = LinearGradient(colors: [Color(red: 0.38, green: 0.28, blue: 0.92),
-                                               Color(red: 0.26, green: 0.18, blue: 0.72)],
-                                      startPoint: .top, endPoint: .bottom)
-        let frameGradient = LinearGradient(colors: [.yellow, .orange],
-                                           startPoint: .top, endPoint: .bottom)
+        let radius: CGFloat = cell * 0.16
         ZStack {
             RoundedRectangle(cornerRadius: radius)
-                .fill(gradient)
+                .fill(LinearGradient(colors: [Color(red: 0.36, green: 0.26, blue: 0.90),
+                                              Color(red: 0.25, green: 0.16, blue: 0.70)],
+                                     startPoint: .top, endPoint: .bottom))
             PanelMoonCanvas(radius: radius)
+            // Double gold frame like the original covered sections.
             RoundedRectangle(cornerRadius: radius)
-                .stroke(frameGradient, lineWidth: 3.5)
+                .stroke(LinearGradient(colors: [Color(red: 1, green: 0.82, blue: 0.15),
+                                               Color(red: 0.95, green: 0.55, blue: 0.05)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: cell * 0.14)
+            RoundedRectangle(cornerRadius: radius)
+                .stroke(Color(red: 0.85, green: 0.25, blue: 0.10), lineWidth: 1.5)
+                .padding(cell * 0.09)
             PanelCounterBadge(remaining: panel.counter - exits, cell: cell)
         }
-        .frame(width: w - 4, height: h - 4)
+        .frame(width: w - 3, height: h - 3)
         .position(x: cx, y: cy)
+        .allowsHitTesting(false)
     }
 }
 
@@ -1722,14 +1976,23 @@ struct PanelMoonCanvas: View {
     var body: some View {
         Canvas { context, size in
             var rng = SplitMix64(state: 777)
-            for _ in 0..<26 {
+            // Horizontal shutter lines.
+            var lines = Path()
+            var ly: CGFloat = 6
+            while ly < size.height {
+                lines.move(to: CGPoint(x: 0, y: ly))
+                lines.addLine(to: CGPoint(x: size.width, y: ly))
+                ly += 9
+            }
+            context.stroke(lines, with: .color(.black.opacity(0.13)), lineWidth: 1)
+            for _ in 0..<42 {
                 let x = rng.double() * size.width
                 let y = rng.double() * size.height
                 let r = 4.0 + rng.double() * 7.0
                 context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
-                             with: .color(.white.opacity(0.16)))
+                             with: .color(.white.opacity(0.18)))
                 context.fill(Path(ellipseIn: CGRect(x: x + r * 0.38, y: y - r * 0.18, width: r, height: r)),
-                             with: .color(Color(red: 0.32, green: 0.23, blue: 0.82).opacity(0.9)))
+                             with: .color(Color(red: 0.30, green: 0.21, blue: 0.80).opacity(0.92)))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: radius))
@@ -1741,27 +2004,31 @@ struct PanelCounterBadge: View {
     var cell: CGFloat
 
     var body: some View {
-        let radius: CGFloat = cell * 0.22
+        let radius: CGFloat = cell * 0.20
         Text("\(remaining)")
-            .font(.system(size: cell * 0.52, weight: .black, design: .rounded))
+            .font(.system(size: cell * 0.50, weight: .black, design: .rounded))
             .foregroundColor(.white)
-            .padding(.horizontal, cell * 0.22)
-            .padding(.vertical, cell * 0.06)
-            .background(RoundedRectangle(cornerRadius: radius).fill(Color.red))
-            .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.orange, lineWidth: 2))
+            .padding(.horizontal, cell * 0.20)
+            .padding(.vertical, cell * 0.05)
+            .background(RoundedRectangle(cornerRadius: radius)
+                .fill(LinearGradient(colors: [Color(red: 0.85, green: 0.16, blue: 0.12),
+                                              Color(red: 0.62, green: 0.06, blue: 0.08)],
+                                     startPoint: .top, endPoint: .bottom)))
+            .overlay(RoundedRectangle(cornerRadius: radius)
+                .stroke(Color(red: 1, green: 0.72, blue: 0.20), lineWidth: 2.5))
     }
 }
 
-struct PanelLayerView: View {
-    var panel: PanelSpec?
+struct PanelLayerView: View, Equatable {
+    var panels: [PanelSpec]
     var exits: Int
     var cell: CGFloat
     var ox: CGFloat
     var oy: CGFloat
 
     var body: some View {
-        Group {
-            if let panel = panel {
+        ZStack {
+            ForEach(Array(panels.enumerated()), id: \.offset) { _, panel in
                 if exits < panel.counter {
                     PanelCoverView(panel: panel, exits: exits, cell: cell, ox: ox, oy: oy)
                 } else {
@@ -1783,43 +2050,68 @@ struct PanelOpenOutlineView: View {
         let h: CGFloat = CGFloat(panel.h) * cell
         let cx: CGFloat = ox + (CGFloat(panel.x) + CGFloat(panel.w) / 2) * cell
         let cy: CGFloat = oy + (CGFloat(panel.y) + CGFloat(panel.h) / 2) * cell
-        RoundedRectangle(cornerRadius: cell * 0.28)
+        RoundedRectangle(cornerRadius: cell * 0.16)
             .stroke(Color.yellow.opacity(0.35), lineWidth: 2)
-            .frame(width: w - 4, height: h - 4)
+            .frame(width: w - 3, height: h - 3)
             .position(x: cx, y: cy)
+            .allowsHitTesting(false)
     }
 }
 
-struct GeneratorBadgeView: View {
+struct GeneratorMachineView: View {
     var remaining: Int
     var nextBlock: BlockSpec?
     var cell: CGFloat
+    var horizontal: Bool
     var mx: CGFloat
     var my: CGFloat
 
     var body: some View {
-        let gradient = LinearGradient(colors: [Color(red: 0.45, green: 0.55, blue: 0.95),
-                                               Color(red: 0.25, green: 0.30, blue: 0.75)],
-                                      startPoint: .top, endPoint: .bottom)
-        VStack(spacing: 2) {
-            Text("\(remaining)")
-                .font(.system(size: cell * 0.42, weight: .black, design: .rounded))
-                .foregroundColor(.white)
-                .padding(.horizontal, 6)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.45)))
-            if let next = nextBlock {
-                BlockShapeView(shape: next.shape, color: next.color, cell: cell * 0.30)
+        let w: CGFloat = horizontal ? cell * 1.90 : cell * 1.00
+        let h: CGFloat = horizontal ? cell * 1.00 : cell * 1.90
+        ZStack {
+            RoundedRectangle(cornerRadius: cell * 0.28)
+                .fill(LinearGradient(colors: [Color(red: 0.55, green: 0.62, blue: 0.98),
+                                              Color(red: 0.30, green: 0.36, blue: 0.82),
+                                              Color(red: 0.18, green: 0.22, blue: 0.62)],
+                                     startPoint: .top, endPoint: .bottom))
+            RoundedRectangle(cornerRadius: cell * 0.28)
+                .stroke(Color.white.opacity(0.45), lineWidth: 1.5)
+            // Dark screen with grid, counter and next shape preview.
+            RoundedRectangle(cornerRadius: cell * 0.18)
+                .fill(Color(red: 0.10, green: 0.08, blue: 0.34))
+                .padding(cell * 0.16)
+            VStack(spacing: 2) {
+                Text("\(remaining)")
+                    .font(.system(size: cell * 0.44, weight: .black, design: .rounded))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 7)
+                    .background(RoundedRectangle(cornerRadius: 7)
+                        .stroke(Color.cyan.opacity(0.8), lineWidth: 1.5))
+                if let next = nextBlock {
+                    BlockShapeView(shape: next.shape, color: next.color, cell: cell * 0.26)
+                }
             }
+            // Red side lights like the original machine.
+            VStack {
+                HStack {
+                    Circle().fill(Color.red).frame(width: cell * 0.16, height: cell * 0.16)
+                    Spacer()
+                    Circle().fill(Color.red).frame(width: cell * 0.16, height: cell * 0.16)
+                }
+                Spacer()
+                RoundedRectangle(cornerRadius: 4).fill(Color.red)
+                    .frame(width: cell * 0.5, height: cell * 0.16)
+            }
+            .padding(cell * 0.14)
         }
-        .padding(5)
-        .background(RoundedRectangle(cornerRadius: 13).fill(gradient))
-        .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.white.opacity(0.4), lineWidth: 1.5))
-        .shadow(color: .black.opacity(0.4), radius: 5, y: 3)
+        .frame(width: w, height: h)
         .position(x: mx, y: my)
+        .allowsHitTesting(false)
     }
 }
 
-struct GeneratorLayerView: View {
+struct GeneratorLayerView: View, Equatable {
     var level: LevelSpec
     var state: PlayState
     var cell: CGFloat
@@ -1830,23 +2122,25 @@ struct GeneratorLayerView: View {
     var boardH: CGFloat
 
     var body: some View {
-        Group {
-            if let gen = level.generator {
+        ZStack {
+            ForEach(Array(level.generators.enumerated()), id: \.offset) { index, gen in
                 let remaining: Int = gen.queue.filter { !state.exited.contains($0) }.count
                 if remaining > 0 {
-                    GeneratorBadgeView(remaining: remaining,
-                                       nextBlock: nextBlock(gen: gen),
-                                       cell: cell,
-                                       mx: badgeX(gen: gen),
-                                       my: badgeY(gen: gen))
+                    GeneratorMachineView(remaining: remaining,
+                                         nextBlock: nextBlock(gen: gen, index: index),
+                                         cell: cell,
+                                         horizontal: !isHorizontal(gen: gen),
+                                         mx: badgeX(gen: gen),
+                                         my: badgeY(gen: gen))
                 }
             }
         }
     }
 
-    private func nextBlock(gen: GeneratorSpec) -> BlockSpec? {
-        if state.genSpawned < gen.queue.count {
-            return level.block(gen.queue[state.genSpawned])
+    private func nextBlock(gen: GeneratorSpec, index: Int) -> BlockSpec? {
+        let spawned = index < state.genSpawned.count ? state.genSpawned[index] : 1
+        if spawned < gen.queue.count {
+            return level.block(gen.queue[spawned])
         }
         return nil
     }
@@ -1859,35 +2153,37 @@ struct GeneratorLayerView: View {
         oy + (CGFloat(gen.entryY) + 1) * cell
     }
 
+    private func nearestEdge(gen: GeneratorSpec) -> Edge {
+        let dl = entryCenterX(gen: gen) - ox
+        let dr = ox + boardW - entryCenterX(gen: gen)
+        let dt = entryCenterY(gen: gen) - oy
+        let db = oy + boardH - entryCenterY(gen: gen)
+        let m = min(dl, dr, dt, db)
+        if m == dl { return .left }
+        if m == dr { return .right }
+        if m == dt { return .top }
+        return .bottom
+    }
+
     private func isHorizontal(gen: GeneratorSpec) -> Bool {
-        let distLeft: CGFloat = entryCenterX(gen: gen) - ox
-        let distRight: CGFloat = ox + boardW - entryCenterX(gen: gen)
-        let distTop: CGFloat = entryCenterY(gen: gen) - oy
-        let distBottom: CGFloat = oy + boardH - entryCenterY(gen: gen)
-        let minDist: CGFloat = min(distLeft, distRight, distTop, distBottom)
-        return minDist == distLeft || minDist == distRight
+        let e = nearestEdge(gen: gen)
+        return e == .left || e == .right
     }
 
     private func badgeX(gen: GeneratorSpec) -> CGFloat {
-        if !isHorizontal(gen: gen) { return entryCenterX(gen: gen) }
-        let distLeft: CGFloat = entryCenterX(gen: gen) - ox
-        let distRight: CGFloat = ox + boardW - entryCenterX(gen: gen)
-        let distTop: CGFloat = entryCenterY(gen: gen) - oy
-        let distBottom: CGFloat = oy + boardH - entryCenterY(gen: gen)
-        let minDist: CGFloat = min(distLeft, distRight, distTop, distBottom)
-        if minDist == distLeft { return ox - thick * 0.42 }
-        return ox + boardW + thick * 0.42
+        switch nearestEdge(gen: gen) {
+        case .left: return ox - thick * 0.75
+        case .right: return ox + boardW + thick * 0.75
+        case .top, .bottom: return entryCenterX(gen: gen)
+        }
     }
 
     private func badgeY(gen: GeneratorSpec) -> CGFloat {
-        if isHorizontal(gen: gen) { return entryCenterY(gen: gen) }
-        let distLeft: CGFloat = entryCenterX(gen: gen) - ox
-        let distRight: CGFloat = ox + boardW - entryCenterX(gen: gen)
-        let distTop: CGFloat = entryCenterY(gen: gen) - oy
-        let distBottom: CGFloat = oy + boardH - entryCenterY(gen: gen)
-        let minDist: CGFloat = min(distLeft, distRight, distTop, distBottom)
-        if minDist == distTop { return oy - thick * 0.42 }
-        return oy + boardH + thick * 0.42
+        switch nearestEdge(gen: gen) {
+        case .top: return oy - thick * 0.75
+        case .bottom: return oy + boardH + thick * 0.75
+        case .left, .right: return entryCenterY(gen: gen)
+        }
     }
 }
 
@@ -1900,24 +2196,48 @@ struct BlockBadgeView: View {
     var body: some View {
         Group {
             if block.kind == .dynamite {
-                VStack(spacing: 0) {
-                    Text("🧨").font(.system(size: cell * 0.52))
+                VStack(spacing: 1) {
+                    ZStack {
+                        HStack(spacing: cell * 0.05) {
+                            ForEach(0..<3, id: \.self) { _ in
+                                RoundedRectangle(cornerRadius: cell * 0.07)
+                                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.45, blue: 0.35),
+                                                                  Color(red: 0.85, green: 0.12, blue: 0.10)],
+                                                         startPoint: .top, endPoint: .bottom))
+                                    .frame(width: cell * 0.20, height: cell * 0.52)
+                            }
+                        }
+                        Rectangle().fill(Color.yellow)
+                            .frame(width: cell * 0.72, height: cell * 0.13)
+                    }
                     Text("\(max(0, block.dynamiteCounter - exits))")
-                        .font(.system(size: cell * 0.40, weight: .black, design: .rounded))
+                        .font(.system(size: cell * 0.38, weight: .black, design: .rounded))
                         .foregroundColor(.white)
                         .padding(.horizontal, 6)
                         .background(Capsule().fill(Color.red))
+                        .overlay(Capsule().stroke(Color.orange, lineWidth: 1.5))
                 }
             }
             if block.kind == .key {
-                Text("🔑").font(.system(size: cell * 0.58))
-                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+                Image(systemName: "key.fill")
+                    .font(.system(size: cell * 0.55, weight: .black))
+                    .foregroundColor(.yellow)
+                    .shadow(color: .black.opacity(0.45), radius: 2, y: 2)
             }
             if block.kind == .locked && !keyExited {
-                Text("🔒").font(.system(size: cell * 0.58))
-                    .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+                ZStack {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: cell * 0.58, weight: .black))
+                        .foregroundColor(Color(red: 0.85, green: 0.88, blue: 0.95))
+                    Image(systemName: "link")
+                        .font(.system(size: cell * 0.34, weight: .black))
+                        .foregroundColor(.white.opacity(0.85))
+                        .offset(y: -cell * 0.42)
+                }
+                .shadow(color: .black.opacity(0.45), radius: 2, y: 2)
             }
         }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1990,8 +2310,8 @@ struct BlocksLayerView: View {
 
     private func isHidden(_ block: BlockSpec) -> Bool {
         if block.kind != .panel { return false }
-        guard let panel = level.panel else { return false }
-        return state.exits < panel.counter
+        guard block.panelIndex >= 0, block.panelIndex < level.panels.count else { return false }
+        return state.exits < level.panels[block.panelIndex].counter
     }
 
     var body: some View {
@@ -2021,14 +2341,14 @@ struct GhostView: View {
     var oy: CGFloat
 
     private var cx: CGFloat {
-        let cellsX: CGFloat = CGFloat(ghost.origin.x) + CGFloat(ghost.block.width) / 2
-            + CGFloat(ghost.dx * ghost.progress * 1.25)
+        let cellsX: CGFloat = CGFloat(ghost.fx) + CGFloat(ghost.block.width) / 2
+            + CGFloat(ghost.dx * ghost.progress)
         return ox + cellsX * cell
     }
 
     private var cy: CGFloat {
-        let cellsY: CGFloat = CGFloat(ghost.origin.y) + CGFloat(ghost.block.height) / 2
-            + CGFloat(ghost.dy * ghost.progress * 1.25)
+        let cellsY: CGFloat = CGFloat(ghost.fy) + CGFloat(ghost.block.height) / 2
+            + CGFloat(ghost.dy * ghost.progress)
         return oy + cellsY * cell
     }
 
@@ -2197,21 +2517,21 @@ struct BoardView: View {
         GeometryReader { geo in
             let cell: CGFloat = min(geo.size.width / (CGFloat(level.width) + 1.15),
                                     geo.size.height / (CGFloat(level.height) + 1.15))
-            let thick: CGFloat = cell * 0.46
+            let thick: CGFloat = cell * 0.52
             let boardW: CGFloat = CGFloat(level.width) * cell
             let boardH: CGFloat = CGFloat(level.height) * cell
             let ox: CGFloat = (geo.size.width - boardW) / 2
             let oy: CGFloat = (geo.size.height - boardH) / 2
             ZStack {
-                BoardBackingView(cell: cell, thick: thick, ox: ox, oy: oy,
-                                 boardW: boardW, boardH: boardH)
+                BoardBackingView(level: level, cell: cell, thick: thick, ox: ox, oy: oy,
+                                 boardW: boardW, boardH: boardH).equatable()
                 DoorsLayerView(level: level, exits: state.exits, hint: hint,
-                               cell: cell, thick: thick, ox: ox, oy: oy)
-                GridLayerView(level: level, cell: cell, ox: ox, oy: oy)
-                PanelLayerView(panel: level.panel, exits: state.exits,
-                               cell: cell, ox: ox, oy: oy)
+                               cell: cell, thick: thick, ox: ox, oy: oy).equatable()
+                GridLayerView(level: level, cell: cell, ox: ox, oy: oy).equatable()
+                PanelLayerView(panels: level.panels, exits: state.exits,
+                               cell: cell, ox: ox, oy: oy).equatable()
                 GeneratorLayerView(level: level, state: state, cell: cell, thick: thick,
-                                   ox: ox, oy: oy, boardW: boardW, boardH: boardH)
+                                   ox: ox, oy: oy, boardW: boardW, boardH: boardH).equatable()
                 BlocksLayerView(level: level, state: state, dragId: dragId,
                                 dragFloat: dragFloat, targetMode: targetMode,
                                 cell: cell, ox: ox, oy: oy,
