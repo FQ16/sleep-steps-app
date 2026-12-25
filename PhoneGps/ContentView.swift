@@ -2,7 +2,7 @@ import CoreLocation
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var sender = LocationSender()
+    @ObservedObject private var sender = LocationSender.shared
     @AppStorage("host") private var host = ""
     @AppStorage("pin") private var pin = ""
     @State private var scanning = false
@@ -58,6 +58,29 @@ struct ContentView: View {
                         .foregroundColor(.secondary)
                 }
 
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("تشغيل تلقائي بالسيارة",
+                           isOn: Binding(
+                            get: { sender.autoEnabled },
+                            set: { sender.setAuto($0) }))
+                        .font(.headline)
+                    Text("الوضع الحالي: " + AutoMode.label(sender.mode))
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                    Text("برا السيارة يراقب الحركة بخفة بس، ما يرسل"
+                         + " ولا يستهلك بطاريتك. إذا تحركت ووصلت"
+                         + " لشبكة الشاشة يبدأ الإرسال من نفسه،"
+                         + " وإذا وقفت أو بعدت عن الشاشة يوقف"
+                         + " ويخفف الدقة.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .background(Color(.secondarySystemBackground))
+                .cornerRadius(18)
+
                 VStack(alignment: .leading, spacing: 10) {
                     Text("عنوان شاشة السيارة").font(.headline)
                     TextField("192.168.43.1", text: $host)
@@ -110,7 +133,7 @@ struct ContentView: View {
                 }
 
                 Button {
-                    if sender.running {
+                    if sender.running || sender.autoEnabled {
                         sender.stop()
                     } else if let pairing = pairing {
                         message = ""
@@ -120,13 +143,13 @@ struct ContentView: View {
                             + " والرقم السري أول"
                     }
                 } label: {
-                    Text(sender.running ? "أوقف الإرسال" : "ابدأ الإرسال")
+                    Text(sender.running || sender.autoEnabled ? "إيقاف كامل" : "ابدأ الإرسال")
                         .font(.title3.bold())
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(sender.running ? .red : .green)
+                .tint(sender.running || sender.autoEnabled ? .red : .green)
 
                 if !message.isEmpty {
                     Text(message).foregroundColor(.red)
@@ -140,7 +163,15 @@ struct ContentView: View {
                      + "٣) هنا امسح الباركود واضغط «ابدأ الإرسال»"
                      + " واسمح بالموقع دائمًا وبالشبكة المحلية.\n"
                      + "٤) طفّ شاشة جوالك — عداد الشاشة يكمل من جوالك.\n"
-                     + "موقعك يروح لشاشة سيارتك بس، ما يطلع برا شبكتك.")
+                     + "موقعك يروح لشاشة سيارتك بس، ما يطلع برا شبكتك.\n"
+                     + "بصراحة: الآيفون ما يفتح التطبيق من نفسه إذا"
+                     + " ركبت السيارة؛ التلقائي يعتمد على إذن الموقع"
+                     + " «دائمًا» ومراقبة الحركة، فيبدأ مع مشيك.\n"
+                     + "تبي ضمانًا إضافيًا؟ سوِّ أتمتة اختصارات:\n"
+                     + "١) افتح تطبيق الاختصارات ← الأتمتة ← +\n"
+                     + "٢) اختر «بلوتوث» واختر بلوتوث سيارتك و«متصل»\n"
+                     + "٣) أضف إجراء «فتح التطبيق» واختر «سرعة من"
+                     + " الجوال» وأطفِ «السؤال قبل التشغيل».")
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
