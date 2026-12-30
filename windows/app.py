@@ -2002,78 +2002,124 @@ class MainWindow(QMainWindow):
         dialog.show()
         return dialog
 
+def _force_utf8_stdio():
+    """وحدة تحكم ويندوز قد تكون cp1252 فتنهار طباعة العربية وتعلّق العملية.
+
+    نعيد ضبط الإخراج إلى UTF-8 مع الاستبدال، ونتجاهل غياب وحدة
+    التحكم أصلًا في تطبيق النافذة المجمّع.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def self_test(out_json, shot_png):
-    """فحص ذاتي للملف التنفيذي نفسه: واجهة وعدد وبحث وتنفيذ ولقطة."""
+    """فحص ذاتي للملف التنفيذي نفسه: واجهة وعدد وبحث وتنفيذ ولقطة.
+
+    النتيجة تكتب دائمًا في ملف JSON بترميز UTF-8 صريح، ولا يطبع على
+    وحدة التحكم إلا نص ASCII، وتخرج العملية فورًا برمز واضح حتى لو
+    وقع استثناء، فلا تبقى الواجهة حية أبدًا.
+    """
+    _force_utf8_stdio()
     import json as _json
     import tempfile as _tempfile
-    from core.common import ffmpeg_available
-    from core.registry import search_tools as _search
-    checks = {"version": VERSION, "frozen": updater.is_frozen()}
-    if updater.is_frozen():
-        updater.cleanup_after_update()
-    app = QApplication(sys.argv)
-    app.setApplicationName(APP_NAME)
-    tmp = _tempfile.mkdtemp(prefix="energy-selftest-")
-    store = Store(tmp)
-    store.data["first_run_done"] = True
-    store.data["auto_update"] = False
-    store.save()
-    window = MainWindow(store)
-    window.show()
-    app.processEvents()
-    checks["window_title"] = window.windowTitle()
-    assert window.windowTitle() == APP_NAME
-    checks["ene_first_screen"] = window.stack.currentWidget() is window.ai_page
-    assert checks["ene_first_screen"]
-    assert window.ene_title.text() == ASSISTANT_NAME
-    tools = all_tools()
-    checks["tool_count"] = len(tools)
-    assert len(tools) >= 10046, len(tools)
-    checks["ffmpeg_bundled"] = ffmpeg_available()
-    assert checks["ffmpeg_bundled"], "media engine missing"
-    checks["arabic_search"] = len(_search("دمج مستندات"))
-    assert checks["arabic_search"] > 0
-    checks["english_search"] = len(_search("merge pdf"))
-    assert checks["english_search"] > 0
+    checks = {"version": VERSION, "ok": False}
+    app = None
+    window = None
+    try:
+        from core.common import ffmpeg_available
+        from core.registry import search_tools as _search
+        checks["frozen"] = updater.is_frozen()
+        if updater.is_frozen():
+            updater.cleanup_after_update()
+        app = QApplication(sys.argv)
+        app.setApplicationName(APP_NAME)
+        tmp = _tempfile.mkdtemp(prefix="energy-selftest-")
+        store = Store(tmp)
+        store.data["first_run_done"] = True
+        store.data["auto_update"] = False
+        store.save()
+        window = MainWindow(store)
+        window.show()
+        app.processEvents()
+        checks["window_title"] = window.windowTitle()
+        assert window.windowTitle() == APP_NAME
+        checks["ene_first_screen"] = window.stack.currentWidget() is window.ai_page
+        assert checks["ene_first_screen"]
+        assert window.ene_title.text() == ASSISTANT_NAME
+        tools = all_tools()
+        checks["tool_count"] = len(tools)
+        assert len(tools) >= 10046, len(tools)
+        checks["ffmpeg_bundled"] = ffmpeg_available()
+        assert checks["ffmpeg_bundled"], "media engine missing"
+        checks["arabic_search"] = len(_search("دمج مستندات"))
+        assert checks["arabic_search"] > 0
+        checks["english_search"] = len(_search("merge pdf"))
+        assert checks["english_search"] > 0
 
-    def run(tool_id, **overrides):
-        tool = tool_by_id(tool_id)
-        assert tool is not None, tool_id
-        kwargs = {p["name"]: overrides.get(p["name"], p["default"])
-                  for p in tool.params}
-        if "out_dir" in inspect.signature(tool.func).parameters:
-            kwargs["out_dir"] = tmp
-        outcome = tool.func(**kwargs)
-        assert isinstance(outcome, dict) and outcome.get("outputs"), tool_id
-        for output in outcome["outputs"]:
-            assert Path(output).exists() and Path(output).stat().st_size > 0
-        return outcome
+        def run(tool_id, **overrides):
+            tool = tool_by_id(tool_id)
+            assert tool is not None, tool_id
+            kwargs = {p["name"]: overrides.get(p["name"], p["default"])
+                      for p in tool.params}
+            if "out_dir" in inspect.signature(tool.func).parameters:
+                kwargs["out_dir"] = tmp
+            outcome = tool.func(**kwargs)
+            assert isinstance(outcome, dict) and outcome.get("outputs"), tool_id
+            for output in outcome["outputs"]:
+                assert Path(output).exists() and Path(output).stat().st_size > 0
+            return outcome
 
-    checks["tool_executed"] = run("password_gen")["outputs"][0].split("/")[-1]
-    text = ("الطاقة المتجددة مصدر نظيف للكهرباء. "
-            "تقلل الانبعاثات وتحفظ البيئة للأجيال القادمة. "
-            "تتطور تقنياتها كل عام وتصبح أرخص وأكفأ.")
-    checks["ai_tool_executed"] = run(
-        "ai-summarize-text-ratio50", text=text)["outputs"][0].split("/")[-1]
-    outcome = window.assistant.handle(
-        "ولد كلمة مرور قوية", files=[], out_dir=tmp, lang="ar")
-    assert outcome
-    checks["ene_request_ok"] = True
-    window.stack.setCurrentWidget(window.ai_page)
-    app.processEvents()
-    pixmap = window.grab()
-    assert not pixmap.isNull() and pixmap.save(str(shot_png))
-    checks["screenshot_bytes"] = Path(shot_png).stat().st_size
-    assert checks["screenshot_bytes"] > 10000
-    Path(out_json).write_text(
-        _json.dumps(checks, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(_json.dumps(checks, ensure_ascii=False))
-    print("ENERGY SELF TEST OK")
-    window.close()
-    return 0
+        checks["tool_executed"] = run("password_gen")["outputs"][0].split("/")[-1]
+        text = ("الطاقة المتجددة مصدر نظيف للكهرباء. "
+                "تقلل الانبعاثات وتحفظ البيئة للأجيال القادمة. "
+                "تتطور تقنياتها كل عام وتصبح أرخص وأكفأ.")
+        checks["ai_tool_executed"] = run(
+            "ai-summarize-text-ratio50", text=text)["outputs"][0].split("/")[-1]
+        outcome = window.assistant.handle(
+            "ولد كلمة مرور قوية", files=[], out_dir=tmp, lang="ar")
+        assert outcome
+        checks["ene_request_ok"] = True
+        window.stack.setCurrentWidget(window.ai_page)
+        app.processEvents()
+        pixmap = window.grab()
+        assert not pixmap.isNull() and pixmap.save(str(shot_png))
+        checks["screenshot_bytes"] = Path(shot_png).stat().st_size
+        assert checks["screenshot_bytes"] > 10000
+        checks["ok"] = True
+    except BaseException as exc:  # لا نترك العملية حية مهما حدث
+        checks["ok"] = False
+        checks["error"] = ascii(exc)
+        checks["traceback"] = ascii(traceback.format_exc())
+    finally:
+        try:
+            Path(out_json).write_text(
+                _json.dumps(checks, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        except Exception:
+            pass
+        try:
+            print("ENERGY SELF TEST OK" if checks.get("ok")
+                  else "ENERGY SELF TEST FAILED", flush=True)
+        except Exception:
+            pass
+        try:
+            if window is not None:
+                window.close()
+                window.deleteLater()
+            if app is not None:
+                app.processEvents()
+                app.quit()
+        except Exception:
+            pass
+    return 0 if checks.get("ok") else 1
 
 
 def main():
+    _force_utf8_stdio()
     if "--version" in sys.argv:
         print(VERSION)
         return 0
@@ -2081,7 +2127,14 @@ def main():
         idx = sys.argv.index("--self-test")
         out_json = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "self-test.json"
         shot = sys.argv[idx + 2] if len(sys.argv) > idx + 2 else "self-test.png"
-        return self_test(out_json, shot)
+        code = self_test(out_json, shot)
+        # خروج قسري فوري: خيوط Qt أو المحدّث لا تبقي العملية حية أبدًا.
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        os._exit(code)
     if updater.is_frozen():
         updater.cleanup_after_update()
     app = QApplication(sys.argv)

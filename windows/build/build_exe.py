@@ -1,4 +1,13 @@
 # -*- coding: utf-8 -*-
+
+# وحدة تحكم ويندوز قد تكون cp1252؛ إعادة ضبط الإخراج قبل أي طباعة.
+import sys as _sys
+for _stream in (_sys.stdout, _sys.stderr):
+    try:
+        if _stream is not None:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 """بناء ENERGY.exe واحد على ويندوز حقيقي.
 
 الخطوات: جلب محرك الوسائط الرسمي إن غاب، تجميع الملف الواحد،

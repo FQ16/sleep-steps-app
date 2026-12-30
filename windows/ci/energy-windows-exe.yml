@@ -53,6 +53,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item windows/dist/ENERGY.exe | Select-Object Name, Length
       - name: Self-test the built EXE on real Windows
+        timeout-minutes: 10
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
@@ -62,7 +63,7 @@ jobs:
             -ArgumentList "--self-test","energy-self-test.json","energy-self-test.png" `
             -Wait -PassThru -NoNewWindow
           if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
-          Get-Content energy-self-test.json
+          Get-Content energy-self-test.json -Encoding utf8
       - name: Upload EXE and evidence
         if: always()
         uses: actions/upload-artifact@v4

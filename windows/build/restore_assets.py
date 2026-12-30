@@ -1,4 +1,13 @@
 # -*- coding: utf-8 -*-
+
+# وحدة تحكم ويندوز قد تكون cp1252؛ إعادة ضبط الإخراج قبل أي طباعة.
+import sys as _sys
+for _stream in (_sys.stdout, _sys.stderr):
+    try:
+        if _stream is not None:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 """استعادة أصول ENERGY الثنائية من نسخها النصية المشفرة.
 
 الدفع النصي عبر موصل GitHub لا يقبل الصور والخطوط الثنائية،

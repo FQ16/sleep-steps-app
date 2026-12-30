@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -23,6 +24,13 @@ from core.settings import Store  # noqa: E402
 
 
 def main():
+    # وحدة تحكم ويندوز قد تكون cp1252؛ لا طباعة عربية عليها أبدًا.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     store = Store(tempfile.mkdtemp())
     store.data["first_run_done"] = True
@@ -79,11 +87,21 @@ def main():
     checks["screenshot_bytes"] = shot.stat().st_size
     assert checks["screenshot_bytes"] > 10000
 
-    print(json.dumps(checks, ensure_ascii=False, indent=2))
+    print(json.dumps(checks, ensure_ascii=True, indent=2))
     print("WINDOWS SMOKE OK")
     window.close()
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        code = main()
+    except BaseException:
+        traceback.print_exc()
+        code = 1
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(code)
