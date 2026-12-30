@@ -226,7 +226,49 @@ enum PDFTools {
         guard missingSearch.isEmpty else {
             return "البحث لم يجد: \(missingSearch.joined(separator: "، "))"
         }
+        // محاكاة الدمج فعليًا: نسخ الصفحات إلى مستند جديد وحفظه
+        // وإعادة فتحه، فأسلوب ينجح في الذاكرة ويضيع نصه عند نسخ
+        // الصفحات أو الحفظ مرفوض هنا ويُجرَّب الأسلوب التالي،
+        // لأن الدمج والبحث على الناتج المدمج استعمال حقيقي للمستخدم.
+        let copied = PDFDocument()
+        for index in 0..<doc.pageCount {
+            if let page = doc.page(at: index) {
+                copied.insert(copiedPage(page), at: copied.pageCount)
+            }
+        }
+        guard let roundTripData = copied.dataRepresentation(),
+              let roundTrip = PDFDocument(data: roundTripData),
+              roundTrip.pageCount == expectedPages else {
+            return "ضاع عند نسخ الصفحات وحفظها"
+        }
+        let roundTripText = (0..<roundTrip.pageCount).map { index in
+            roundTrip.page(at: index).map { pageExtractedText($0) } ?? ""
+        }.joined(separator: "\n")
+        let lostExtraction = probes.filter {
+            !canonicalArabicContains(roundTripText, term: $0)
+        }
+        guard lostExtraction.isEmpty else {
+            return "الاستخراج بعد الدمج لم يجد: \(lostExtraction.joined(separator: "، "))"
+        }
+        let lostSearch = probes.filter { findSelections(roundTrip, term: $0).isEmpty }
+        guard lostSearch.isEmpty else {
+            return "البحث بعد الدمج لم يجد: \(lostSearch.joined(separator: "، "))"
+        }
         return nil
+    }
+
+    /// نسخ صفحة مع تعليقاتها صراحة، فنسخ الصفحة وحده قد يترك
+    /// التعليقات النصية التي تحمل طبقة النص خلفه في بعض الأساليب.
+    private static func copiedPage(_ page: PDFPage) -> PDFPage {
+        let copy = (page.copy() as? PDFPage) ?? page
+        if copy.annotations.count < page.annotations.count {
+            for annotation in page.annotations {
+                if let annotationCopy = annotation.copy() as? PDFAnnotation {
+                    copy.addAnnotation(annotationCopy)
+                }
+            }
+        }
+        return copy
     }
 
     private enum SystemRenderStyle {
@@ -785,7 +827,7 @@ enum PDFTools {
         for url in urls {
             let doc = try open(url)
             for i in 0..<doc.pageCount {
-                if let page = doc.page(at: i)?.copy() as? PDFPage {
+                if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage);
                     out.insert(page, at: out.pageCount)
                 }
             }
@@ -797,7 +839,7 @@ enum PDFTools {
         let doc = try open(url)
         let out = PDFDocument()
         for i in pages {
-            if let page = doc.page(at: i)?.copy() as? PDFPage {
+            if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage);
                 out.insert(page, at: out.pageCount)
             }
         }
@@ -810,7 +852,7 @@ enum PDFTools {
         var results: [URL] = []
         for i in 0..<doc.pageCount {
             let out = PDFDocument()
-            if let page = doc.page(at: i)?.copy() as? PDFPage { out.insert(page, at: 0) }
+            if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage); out.insert(page, at: 0) }
             let dest = Files.outputURL(base: url.lastPathComponent, suffix: "صفحة-\(i + 1)", ext: "pdf")
             if !out.write(to: dest) { throw FWError.msg("فشل حفظ صفحة") }
             results.append(dest)
@@ -830,11 +872,11 @@ enum PDFTools {
         let order = try parsePages(orderText, total: doc.pageCount)
         let out = PDFDocument()
         for i in order {
-            if let page = doc.page(at: i)?.copy() as? PDFPage { out.insert(page, at: out.pageCount) }
+            if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage); out.insert(page, at: out.pageCount) }
         }
         // الصفحات غير المذكورة تضاف في النهاية حتى لا تضيع
         for i in 0..<doc.pageCount where !order.contains(i) {
-            if let page = doc.page(at: i)?.copy() as? PDFPage { out.insert(page, at: out.pageCount) }
+            if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage); out.insert(page, at: out.pageCount) }
         }
         return try save(out, base: url.lastPathComponent, suffix: "مرتب")
     }
@@ -1504,6 +1546,19 @@ enum PDFTools {
                 let count = canonicalArabicOccurrences(pageText, term: term)
                 if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
             }
+            if hits.isEmpty {
+                // آخر احتياط: قراءة الصفحات صورًا، فمستند نصه مرئي
+                // بلا طبقة نص قابلة للقراءة يُبحث فيه كالممسوح ضوئيًا
+                for index in 0..<doc.pageCount {
+                    guard let page = doc.page(at: index) else { continue }
+                    let lines = (try? ImageTools.ocr(
+                        image: renderPageImage(page, scale: 2.5))) ?? []
+                    let count = lines.reduce(0) {
+                        $0 + canonicalArabicOccurrences($1.text, term: term)
+                    }
+                    if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
+                }
+            }
             if hits.isEmpty { return "لم نجد «\(term)» في المستند." }
             return (["وجدنا مواضع في النص:"] + hits).joined(separator: "\n")
         }
@@ -1563,23 +1618,61 @@ enum PDFTools {
         }
         let doc = try open(url)
         let selections = findSelections(doc, term: term)
-        if selections.isEmpty { throw FWError.msg("لم نجد «\(term)» في المستند") }
+        var spots: [(page: PDFPage, rect: CGRect)] = []
         for sel in selections {
             for page in sel.pages {
-                let rect = sel.bounds(for: page)
-                let annotation = PDFAnnotation(bounds: rect, forType: .highlight, withProperties: nil)
-                annotation.color = UIColor.systemYellow.withAlphaComponent(0.55)
-                annotation.quadrilateralPoints = [
-                    NSValue(cgPoint: CGPoint(x: 0, y: rect.height)),
-                    NSValue(cgPoint: CGPoint(x: rect.width, y: rect.height)),
-                    NSValue(cgPoint: CGPoint(x: 0, y: 0)),
-                    NSValue(cgPoint: CGPoint(x: rect.width, y: 0)),
-                ]
-                page.addAnnotation(annotation)
+                spots.append((page, sel.bounds(for: page)))
             }
         }
+        if spots.isEmpty {
+            // احتياط قراءة الصور: مواضع الكلمة من صناديق التعرف
+            for index in 0..<doc.pageCount {
+                guard let page = doc.page(at: index) else { continue }
+                let bounds = page.bounds(for: .mediaBox)
+                let lines = (try? ImageTools.ocr(
+                    image: renderPageImage(page, scale: 2.5))) ?? []
+                for line in lines
+                where canonicalArabicContains(line.text, term: term) {
+                    let rect = CGRect(
+                        x: line.box.origin.x * bounds.width,
+                        y: line.box.origin.y * bounds.height,
+                        width: line.box.width * bounds.width,
+                        height: line.box.height * bounds.height)
+                    spots.append((page, rect))
+                }
+            }
+        }
+        if spots.isEmpty { throw FWError.msg("لم نجد «\(term)» في المستند") }
+        for spot in spots {
+            let rect = spot.rect
+            let annotation = PDFAnnotation(bounds: rect, forType: .highlight, withProperties: nil)
+            annotation.color = UIColor.systemYellow.withAlphaComponent(0.55)
+            annotation.contents = term
+            annotation.quadrilateralPoints = [
+                NSValue(cgPoint: CGPoint(x: 0, y: rect.height)),
+                NSValue(cgPoint: CGPoint(x: rect.width, y: rect.height)),
+                NSValue(cgPoint: CGPoint(x: 0, y: 0)),
+                NSValue(cgPoint: CGPoint(x: rect.width, y: 0)),
+            ]
+            spot.page.addAnnotation(annotation)
+        }
         let dest = try save(doc, base: url.lastPathComponent, suffix: "مميز")
-        return (dest, "ميّزنا \(selections.count) موضعًا.")
+        // تحقق ذاتي على الناتج المحفوظ نفسه: ملف موجود، وتظليل
+        // ثابت فيه، ونصه ما زال يُستخرج وفيه الكلمة
+        let saved = try open(dest)
+        let highlightCount = (0..<saved.pageCount).reduce(0) { total, index in
+            total + (saved.page(at: index)?.annotations.filter {
+                $0.type == PDFAnnotationSubtype.highlight.rawValue
+            }.count ?? 0)
+        }
+        let savedText = (0..<saved.pageCount).map { index in
+            saved.page(at: index).map { pageExtractedText($0) } ?? ""
+        }.joined(separator: "\n")
+        if highlightCount == 0
+            || !canonicalArabicContains(savedText, term: term) {
+            throw FWError.msg("تعذر تثبيت التظليل في الناتج، فلم نخرج ملفًا ناقصًا")
+        }
+        return (dest, "ميّزنا \(spots.count) موضعًا.")
     }
 
     static func addShape(_ url: URL, shape: String, pageNumber: Int, colorName: String) throws -> URL {
@@ -1806,7 +1899,7 @@ enum PDFTools {
         // مستند جديد غير مشفر حتى يفتح الناتج دون كلمة مرور.
         let out = PDFDocument()
         for i in 0..<doc.pageCount {
-            if let page = doc.page(at: i)?.copy() as? PDFPage {
+            if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage);
                 out.insert(page, at: out.pageCount)
             }
         }
