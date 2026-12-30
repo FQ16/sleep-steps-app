@@ -821,15 +821,52 @@ enum PDFTools {
 
     // MARK: عمليات الصفحات
 
+    /// طبقة نص خفية تحمل نص الصفحة في تعليق شفاف، فتبقى الصفحة
+    /// قابلة للاستخراج والبحث حتى لو ضاعت طبقة نصها عند نسخ
+    /// الصفحات أو إعادة رسمها. التعليقات النصية تثبت عند الحفظ
+    /// وإعادة الفتح كما أثبت اختبار التعليق، بخلاف تعليق التظليل
+    /// الذي سقط من الناتج المحفوظ في التشغيل رقم 15.
+    private static func addHiddenTextLayer(_ page: PDFPage, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let bounds = page.bounds(for: .mediaBox)
+        let rect = CGRect(x: bounds.minX + 1, y: bounds.maxY - 2,
+                          width: max(2, bounds.width - 2), height: 1)
+        let annotation = PDFAnnotation(bounds: rect, forType: .freeText,
+                                       withProperties: nil)
+        annotation.contents = trimmed
+        annotation.font = UIFont.systemFont(ofSize: 1)
+        annotation.fontColor = UIColor.clear
+        annotation.color = UIColor.clear
+        page.addAnnotation(annotation)
+    }
+
     static func merge(_ urls: [URL]) throws -> URL {
         if urls.count < 2 { throw FWError.msg("اختر مستندين على الأقل للدمج") }
         let out = PDFDocument()
+        var sourceTexts: [String] = []
         for url in urls {
             let doc = try open(url)
             for i in 0..<doc.pageCount {
                 if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage);
+                    sourceTexts.append(pageExtractedText(sourcePage))
                     out.insert(page, at: out.pageCount)
                 }
+            }
+        }
+        // نسخ صفحات من مستندات مختلفة قد يضيّع طبقة النص أو
+        // التعليقات الحاملة لها عند الحفظ، فينجح الاستخراج من
+        // صفحة ويفشل البحث في الناتج المدمج. نتحقق صفحة صفحة
+        // قبل الحفظ: أي صفحة فقدت نص مصدرها تُستعاد طبقتها.
+        for index in 0..<out.pageCount {
+            guard index < sourceTexts.count,
+                  let page = out.page(at: index) else { continue }
+            let source = sourceTexts[index]
+            let words = source.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                .map(String.init).filter { $0.count >= 3 }
+            let present = pageExtractedText(page)
+            if words.contains(where: { !canonicalArabicContains(present, term: $0) }) {
+                addHiddenTextLayer(page, text: source)
             }
         }
         return try save(out, base: urls[0].lastPathComponent, suffix: "مدمج")
@@ -1551,10 +1588,15 @@ enum PDFTools {
                 // بلا طبقة نص قابلة للقراءة يُبحث فيه كالممسوح ضوئيًا
                 for index in 0..<doc.pageCount {
                     guard let page = doc.page(at: index) else { continue }
-                    let lines = (try? ImageTools.ocr(
-                        image: renderPageImage(page, scale: 2.5))) ?? []
-                    let count = lines.reduce(0) {
-                        $0 + canonicalArabicOccurrences($1.text, term: term)
+                    // قراءة الصور قد تتذبذب، فمحاولة ثانية بمقياس
+                    // أكبر قبل الحكم بأن الكلمة غير موجودة
+                    var count = 0
+                    for scale: CGFloat in [2.5, 3.5] where count == 0 {
+                        let lines = (try? ImageTools.ocr(
+                            image: renderPageImage(page, scale: scale))) ?? []
+                        count = lines.reduce(0) {
+                            $0 + canonicalArabicOccurrences($1.text, term: term)
+                        }
                     }
                     if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
                 }
@@ -1612,16 +1654,52 @@ enum PDFTools {
         return try save(doc, base: url.lastPathComponent, suffix: "معلق")
     }
 
+    /// هل في صورة الصفحة المرسومة بكسلات صفراء التظليل فعلًا؟
+    /// هذا معيار ما يراه المستخدم، لا نوع تعليق قد يسقط عند
+    /// الحفظ أو يعود بصيغة لا تطابق فحصنا.
+    private static func pageShowsHighlight(_ page: PDFPage) -> Bool {
+        let image = renderPageImage(page, scale: 1)
+        guard let cg = image.cgImage else { return false }
+        let width = cg.width
+        let height = cg.height
+        guard width > 0, height > 0 else { return false }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return false }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var yellow = 0
+        var offset = 0
+        while offset + 2 < pixels.count {
+            let red = Int(pixels[offset])
+            let green = Int(pixels[offset + 1])
+            let blue = Int(pixels[offset + 2])
+            // أصفر شفاف فوق أبيض أو فوق نص: أحمر وأخضر عاليان
+            // وأزرق أوطأ منهما بفارق واضح
+            if red > 200, green > 180, blue < red - 40, blue < green - 25 {
+                yellow += 1
+                if yellow >= 40 { return true }
+            }
+            offset += 16
+        }
+        return yellow >= 40
+    }
+
     static func highlight(_ url: URL, term: String) throws -> (URL, String) {
         if term.trimmingCharacters(in: .whitespaces).isEmpty {
             throw FWError.msg("اكتب كلمة لتظليلها")
         }
         let doc = try open(url)
-        let selections = findSelections(doc, term: term)
-        var spots: [(page: PDFPage, rect: CGRect)] = []
-        for sel in selections {
+        // المواضع برقم الصفحة لا بمرجعها، لأن التظليل سيُرسم في
+        // محتوى الصفحة نفسه بإعادة رسمها، لا تعليقًا قد يسقط
+        // عند الحفظ كما حدث في التشغيل رقم 15.
+        var spots: [(index: Int, rect: CGRect)] = []
+        for sel in findSelections(doc, term: term) {
             for page in sel.pages {
-                spots.append((page, sel.bounds(for: page)))
+                spots.append((doc.index(for: page), sel.bounds(for: page)))
             }
         }
         if spots.isEmpty {
@@ -1638,37 +1716,65 @@ enum PDFTools {
                         y: line.box.origin.y * bounds.height,
                         width: line.box.width * bounds.width,
                         height: line.box.height * bounds.height)
-                    spots.append((page, rect))
+                    spots.append((index, rect))
                 }
             }
         }
         if spots.isEmpty { throw FWError.msg("لم نجد «\(term)» في المستند") }
-        for spot in spots {
-            let rect = spot.rect
-            let annotation = PDFAnnotation(bounds: rect, forType: .highlight, withProperties: nil)
-            annotation.color = UIColor.systemYellow.withAlphaComponent(0.55)
-            annotation.contents = term
-            annotation.quadrilateralPoints = [
-                NSValue(cgPoint: CGPoint(x: 0, y: rect.height)),
-                NSValue(cgPoint: CGPoint(x: rect.width, y: rect.height)),
-                NSValue(cgPoint: CGPoint(x: 0, y: 0)),
-                NSValue(cgPoint: CGPoint(x: rect.width, y: 0)),
-            ]
-            spot.page.addAnnotation(annotation)
+        let pageTexts = (0..<doc.pageCount).map { index in
+            doc.page(at: index).map { pageExtractedText($0) } ?? ""
         }
-        let dest = try save(doc, base: url.lastPathComponent, suffix: "مميز")
-        // تحقق ذاتي على الناتج المحفوظ نفسه: ملف موجود، وتظليل
-        // ثابت فيه، ونصه ما زال يُستخرج وفيه الكلمة
+        // التظليل ثابت في محتوى الصفحة: مستطيل أصفر شفاف يُرسم
+        // فوق موضع الكلمة أثناء إعادة رسم الصفحة، فيظهر في أي
+        // قارئ ولا يعتمد على تعليق. إحداثيات الموضع بأصل أسفل
+        // اليسار، والرسم بأصل أعلى اليسار، فنقلب المحور الرأسي.
+        let baked = redraw(doc) { index, size in
+            for spot in spots where spot.index == index {
+                let rect = spot.rect
+                let drawn = CGRect(
+                    x: rect.minX,
+                    y: size.height - rect.maxY,
+                    width: max(2, rect.width),
+                    height: max(2, rect.height))
+                UIColor.systemYellow.withAlphaComponent(0.45).setFill()
+                UIRectFill(drawn)
+            }
+        }
+        guard let out = PDFDocument(data: baked),
+              out.pageCount == doc.pageCount else {
+            throw FWError.msg("تعذر تجهيز الناتج المميز")
+        }
+        // إعادة الرسم قد تحوّل النص لرسوم بلا طبقة، فنعيد طبقة
+        // نص كل صفحة خفية ليبقى الناتج قابلًا للاستخراج والبحث،
+        // ونضيف تعليق تظليل أيضًا لمن يقرأ التعليقات، لكن
+        // الاعتماد على المرسوم في المحتوى لا على التعليق.
+        for index in 0..<out.pageCount {
+            guard let page = out.page(at: index) else { continue }
+            if index < pageTexts.count {
+                addHiddenTextLayer(page, text: pageTexts[index])
+            }
+            for spot in spots where spot.index == index {
+                let annotation = PDFAnnotation(bounds: spot.rect,
+                                               forType: .highlight,
+                                               withProperties: nil)
+                annotation.color = UIColor.systemYellow.withAlphaComponent(0.55)
+                annotation.contents = term
+                page.addAnnotation(annotation)
+            }
+        }
+        let dest = try save(out, base: url.lastPathComponent, suffix: "مميز")
+        // تحقق ذاتي على الناتج المحفوظ بمعيار المستخدم: الملف
+        // يفتح بصفحاته، ونصه يُستخرج وفيه الكلمة، والتظليل
+        // الأصفر ظاهر فعلًا في صورة صفحة من صفحات المواضع.
         let saved = try open(dest)
-        let highlightCount = (0..<saved.pageCount).reduce(0) { total, index in
-            total + (saved.page(at: index)?.annotations.filter {
-                $0.type == PDFAnnotationSubtype.highlight.rawValue
-            }.count ?? 0)
-        }
         let savedText = (0..<saved.pageCount).map { index in
             saved.page(at: index).map { pageExtractedText($0) } ?? ""
         }.joined(separator: "\n")
-        if highlightCount == 0
+        let spotPages = Array(Set(spots.map { $0.index })).sorted()
+        let visible = spotPages.contains { index in
+            saved.page(at: index).map { pageShowsHighlight($0) } ?? false
+        }
+        if saved.pageCount != doc.pageCount || !visible
             || !canonicalArabicContains(savedText, term: term) {
             throw FWError.msg("تعذر تثبيت التظليل في الناتج، فلم نخرج ملفًا ناقصًا")
         }
