@@ -1,0 +1,44 @@
+name: ENERGY Windows UI smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt
+      - name: Run UI smoke on real Windows
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ENERGY_SMOKE_SHOT: energy-windows-smoke.png
+        run: |
+          python windows/ci/windows-smoke.py 2>&1 | Tee-Object -FilePath windows-smoke.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run full test suite
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m unittest discover -s windows/tests -v 2>&1 | Tee-Object -FilePath windows-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: energy-windows-smoke
+          path: |
+            energy-windows-smoke.png
+            windows-smoke.log
+            windows-tests.log
+          if-no-files-found: warn

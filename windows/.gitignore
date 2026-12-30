@@ -1,0 +1,6 @@
+dist/
+build/work/
+bin/*.exe
+bin/*.zip
+__pycache__/
+*.pyc
