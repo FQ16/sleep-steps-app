@@ -105,8 +105,8 @@ final class MegaWorkshopTests: XCTestCase {
                 XCTAssertTrue((2...36).contains(from) && (2...36).contains(to), tool.id)
                 XCTAssertNotEqual(from, to, tool.id)
             case "timezone":
-                XCTAssertTrue(MegaCatalog.timezones.indices.contains(MegaEngine.presetInt(preset, "from", -1)), tool.id)
-                XCTAssertTrue(MegaCatalog.timezones.indices.contains(MegaEngine.presetInt(preset, "to", -1)), tool.id)
+                XCTAssertTrue(MegaCatalog.timeZones.indices.contains(MegaEngine.presetInt(preset, "from", -1)), tool.id)
+                XCTAssertTrue(MegaCatalog.timeZones.indices.contains(MegaEngine.presetInt(preset, "to", -1)), tool.id)
             case "calendar":
                 XCTAssertTrue(MegaCatalog.calendars.indices.contains(MegaEngine.presetInt(preset, "from", -1)), tool.id)
                 XCTAssertTrue(MegaCatalog.calendars.indices.contains(MegaEngine.presetInt(preset, "to", -1)), tool.id)

@@ -610,7 +610,8 @@ enum AIEngine {
         guard let result = request.results?.first else {
             throw FWError.msg("لم نجد عنصرًا أماميًا واضحًا لإزالة خلفيته")
         }
-        let buffer = try result.generateMaskedImage(ofInstances: result.allInstances, from: handler)
+        let buffer = try result.generateMaskedImage(ofInstances: result.allInstances, from: handler,
+                                               croppedToInstancesExtent: false)
         let ci = CIImage(cvPixelBuffer: buffer)
         let context = CIContext()
         guard let out = context.createCGImage(ci, from: ci.extent) else {
@@ -632,7 +633,7 @@ enum AIEngine {
 
     static func faceCount(_ image: UIImage) throws -> Int {
         guard let cg = image.cgImage else { throw FWError.msg("تعذر قراءة الصورة") }
-        let request = VNFaceRectanglesRequest()
+        let request = VNDetectFaceRectanglesRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         try handler.perform([request])
         return request.results?.count ?? 0

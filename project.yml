@@ -76,6 +76,7 @@ targets:
       - path: FileWorkshop/ENERouter.swift
       - path: FileWorkshop/MegaFileEngine.swift
       - path: FileWorkshop/Store.swift
+      - path: FileWorkshop/LocalizationStrings.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.fileworkshop.tests
