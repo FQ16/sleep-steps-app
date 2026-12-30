@@ -3,7 +3,16 @@
 import inspect, json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+def _energy_root():
+    # جذر المشروع هو أول مجلد أب يحوي حزمة core، على ويندوز ولينكس
+    # سواء شُغّلت الاختبارات من الجذر أو من مجلد tests أو عبر اكتشاف.
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "core" / "__init__.py").is_file():
+            return parent
+    return Path(__file__).resolve().parent.parent
+
+
+sys.path.insert(0, str(_energy_root()))
 
 from core.registry import all_tools, tool_by_id, search_tools, count_breakdown
 from core.common import ffmpeg_available

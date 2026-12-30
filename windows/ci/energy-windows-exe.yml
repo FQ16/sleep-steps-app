@@ -34,6 +34,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: windows
         run: |
           python -m unittest discover -s windows/tests -v 2>&1 | Tee-Object -FilePath windows-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -47,6 +48,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: windows
         run: |
           $proc = Start-Process -FilePath windows/dist/ENERGY.exe `
             -ArgumentList "--self-test","energy-self-test.json","energy-self-test.png" `

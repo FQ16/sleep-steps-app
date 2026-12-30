@@ -15,7 +15,17 @@
 import os, sys, traceback, inspect, re
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+def _energy_root():
+    # مجمعًا في ملف واحد يكون __file__ داخل أرشيف التجميع، ومصدرًا
+    # يكون بجانب حزمة core؛ نبحث عن الجذر الحاوي لها في الحالتين.
+    here = Path(__file__).resolve().parent
+    for parent in (here, *here.parents):
+        if (parent / "core" / "__init__.py").is_file():
+            return parent
+    return here
+
+
+sys.path.insert(0, str(_energy_root()))
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal, QRectF, QPointF, QSize
 from PySide6.QtGui import (QShortcut, QKeySequence, QColor, QIcon, QPixmap, QTextCursor,
@@ -1999,6 +2009,8 @@ def self_test(out_json, shot_png):
     from core.common import ffmpeg_available
     from core.registry import search_tools as _search
     checks = {"version": VERSION, "frozen": updater.is_frozen()}
+    if updater.is_frozen():
+        updater.cleanup_after_update()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     tmp = _tempfile.mkdtemp(prefix="energy-selftest-")
@@ -2070,6 +2082,8 @@ def main():
         out_json = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "self-test.json"
         shot = sys.argv[idx + 2] if len(sys.argv) > idx + 2 else "self-test.png"
         return self_test(out_json, shot)
+    if updater.is_frozen():
+        updater.cleanup_after_update()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     window = MainWindow()

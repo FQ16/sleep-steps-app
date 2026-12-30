@@ -10,14 +10,14 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 IS_WINDOWS = sys.platform.startswith("win")
 
 datas = [(str(ROOT / "assets"), "assets")]
 binaries = []
-hiddenimports = [
+hiddenimports = collect_submodules("core") + [
     "yt_dlp", "pymupdf", "fitz", "docx", "openpyxl", "pptx",
     "cryptography", "pyzipper", "qrcode", "barcode",
     "arabic_reshaper", "bidi", "bidi.algorithm", "psutil",

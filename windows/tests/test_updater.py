@@ -8,7 +8,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+def _energy_root():
+    # جذر المشروع هو أول مجلد أب يحوي حزمة core، على ويندوز ولينكس
+    # سواء شُغّلت الاختبارات من الجذر أو من مجلد tests أو عبر اكتشاف.
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "core" / "__init__.py").is_file():
+            return parent
+    return Path(__file__).resolve().parent.parent
+
+
+sys.path.insert(0, str(_energy_root()))
 from core import updater  # noqa: E402
 
 
@@ -121,13 +130,90 @@ class TestApplyScript(unittest.TestCase):
             r"C:\Users\a\AppData\Roaming\ENERGY\update\ENERGY.exe",
             r"C:\Users\a\Downloads\ENERGY.exe", 4242)
         self.assertIn("4242", script)
-        self.assertIn(".bak", script)
+        self.assertIn(".backup", script)
+        self.assertIn('move /y "%TARGET%" "%BACKUP%"', script)
+        self.assertNotIn('copy /y "%NEW%" "%TARGET%"', script)
         self.assertIn(":rollback", script)
         self.assertIn('start "" "%TARGET%"', script)
 
     def test_apply_refuses_when_not_frozen_windows(self):
         # بيئة الاختبار ليست نسخة ويندوز مجمعة، فيجب الرفض بصدق
         self.assertFalse(updater.apply_update("whatever.exe"))
+
+
+class FakeProc:
+    def __init__(self, returncode=None):
+        self.returncode = returncode
+
+    def poll(self):
+        return self.returncode
+
+
+class TestInstallOnWindowsLock(unittest.TestCase):
+    """محاكاة قفل ويندوز: الملف العامل لا يُكتب فوقه ولا يُحذف،
+    وإعادة تسميته قد تصطدم بقفل مؤقت WinError 32 ثم تنجح."""
+
+    def make(self, tmp):
+        target = Path(tmp) / "ENERGY.exe"
+        target.write_bytes(b"OLD-EXE")
+        new = Path(tmp) / "download" / "ENERGY.exe"
+        new.parent.mkdir()
+        new.write_bytes(b"NEW-EXE")
+        return new, target
+
+    def test_installs_atomically_and_relaunches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            new, target = self.make(tmp)
+            launched = []
+            lock = {"tries": 0}
+
+            def windows_rename(src, dst):
+                # ويندوز: إعادة التسمية فوق موجود ممنوعة، وقفل
+                # العملية العاملة يرفع WinError 32 أول محاولات.
+                if Path(dst).exists():
+                    err = PermissionError(32, "used by another process")
+                    err.winerror = 32
+                    raise err
+                if Path(src) == target and lock["tries"] < 3:
+                    lock["tries"] += 1
+                    err = PermissionError(32, "used by another process")
+                    err.winerror = 32
+                    raise err
+                Path(src).rename(dst)
+
+            ok = updater.install_update(
+                new, target,
+                launcher=lambda exe: launched.append(Path(exe)) or FakeProc(),
+                rename=windows_rename, sleep=lambda _s: None,
+                health_wait=0.01)
+            self.assertTrue(ok)
+            self.assertEqual(target.read_bytes(), b"NEW-EXE")
+            backup = Path(str(target) + ".backup")
+            self.assertEqual(backup.read_bytes(), b"OLD-EXE")
+            self.assertEqual(launched, [target])
+            # التنظيف عند البدء التالي يحذف الاحتياطي بعد خروج القديم
+            updater.cleanup_after_update(target)
+            self.assertFalse(backup.exists())
+
+    def test_restores_backup_when_new_exe_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            new, target = self.make(tmp)
+            launched = []
+
+            def launcher(exe):
+                launched.append(Path(exe))
+                # الجديد يموت فورًا، والقديم المستعاد يعمل
+                return FakeProc(1 if len(launched) == 1 else None)
+
+            ok = updater.install_update(
+                new, target, launcher=launcher,
+                sleep=lambda _s: None, health_wait=0.01)
+            self.assertFalse(ok)
+            self.assertEqual(target.read_bytes(), b"OLD-EXE")
+            self.assertEqual(
+                Path(str(target) + ".failed").read_bytes(), b"NEW-EXE")
+            self.assertFalse(Path(str(target) + ".backup").exists())
+            self.assertEqual(launched, [target, target])
 
 
 if __name__ == "__main__":

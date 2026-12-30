@@ -14,8 +14,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -154,34 +156,199 @@ def update_dir(store_home=None):
     return folder
 
 
+BACKUP_SUFFIX = ".backup"
+STAGED_SUFFIX = ".new"
+FAILED_SUFFIX = ".failed"
+
+
+def _is_lock_error(exc):
+    """خطأ قفل ويندوز: الملف مستخدم من عملية أخرى (WinError 32/33/5)."""
+    return getattr(exc, "winerror", None) in (5, 32, 33) or isinstance(
+        exc, PermissionError)
+
+
+def rename_with_retry(src, dst, rename=os.rename, attempts=50,
+                      delay=0.2, sleep=time.sleep):
+    """إعادة تسمية مع إعادة محاولة عند قفل ويندوز المؤقت.
+
+    ويندوز يسمح بإعادة تسمية ملف تنفيذي يعمل، لكنه يمنع الكتابة
+    فوقه أو حذفه (WinError 32). لذلك الاستبدال كله بإعادة التسمية
+    إلى أسماء غير موجودة، لا بالنسخ فوق الملف العامل.
+    """
+    last = None
+    for attempt in range(max(1, attempts)):
+        try:
+            rename(src, dst)
+            return
+        except OSError as exc:
+            last = exc
+            if not _is_lock_error(exc) or attempt == attempts - 1:
+                raise
+            sleep(delay)
+    raise last  # pragma: no cover
+
+
+def _clear_path(path, rename=os.rename, attempts=10, delay=0.2,
+                sleep=time.sleep):
+    """يخلي مسارًا قبل إعادة التسمية إليه دون حذف ملف مقفل.
+
+    إن كان الملف مقفلًا (نسخة قديمة ما تزال تعمل) يُعاد تسميته
+    جانبًا، وهو مسموح على ويندوز، ويُحذف في بدء لاحق.
+    """
+    path = Path(path)
+    if not path.exists():
+        return
+    for attempt in range(max(1, attempts)):
+        try:
+            path.unlink()
+            return
+        except OSError as exc:
+            if not _is_lock_error(exc):
+                raise
+            if attempt < attempts - 1:
+                sleep(delay)
+    aside = path.with_name(
+        f"{path.name}.old-{os.getpid()}-{int(time.time() * 1000)}")
+    rename_with_retry(path, aside, rename=rename, sleep=sleep)
+
+
+def _default_launcher(exe):
+    return subprocess.Popen([str(exe)], close_fds=True)
+
+
+def install_update(new_exe, target_exe, launcher=None, rename=os.rename,
+                   sleep=time.sleep, attempts=50, delay=0.2,
+                   health_wait=2.0):
+    """يثبّت الملف الجديد مكان الحالي بإعادة التسمية ثم يعيد التشغيل.
+
+    يعمل والنسخة الحالية ما تزال تعمل، كما على ويندوز الحقيقي:
+    الحالي يصبح ENERGY.exe.backup، والجديد يأخذ مكانه، ثم يُشغّل.
+    إن مات الجديد فورًا يُستعاد الاحتياطي ويُشغّل. النسخة الاحتياطية
+    لا تُحذف هنا لأنها قد تكون العملية العاملة نفسها؛ تُنظّف في
+    البدء التالي عبر cleanup_after_update.
+    يرجع True عند نجاح الجديد، وFalse بعد تراجع ناجح.
+    """
+    new_exe = Path(new_exe)
+    target = Path(target_exe)
+    backup = target.with_name(target.name + BACKUP_SUFFIX)
+    staged = target.with_name(target.name + STAGED_SUFFIX)
+    failed = target.with_name(target.name + FAILED_SUFFIX)
+    launcher = launcher or _default_launcher
+
+    # تجهيز الجديد بجانب الهدف نفسه حتى تكون إعادة التسمية ذرية
+    # على القرص نفسه، لا نسخًا عبر أقراص مختلفة وقت الاستبدال.
+    _clear_path(staged, rename=rename, sleep=sleep)
+    shutil.copyfile(new_exe, staged)
+    _clear_path(backup, rename=rename, sleep=sleep)
+    rename_with_retry(target, backup, rename=rename, attempts=attempts,
+                      delay=delay, sleep=sleep)
+    try:
+        rename_with_retry(staged, target, rename=rename,
+                          attempts=attempts, delay=delay, sleep=sleep)
+    except OSError:
+        rename_with_retry(backup, target, rename=rename,
+                          attempts=attempts, delay=delay, sleep=sleep)
+        raise
+
+    try:
+        proc = launcher(target)
+    except OSError:
+        proc = None
+        launch_failed = True
+    else:
+        launch_failed = False
+    if proc is not None and hasattr(proc, "poll"):
+        waited = 0.0
+        while waited < health_wait:
+            if proc.poll() is not None:
+                launch_failed = proc.returncode not in (0, None)
+                break
+            sleep(min(0.1, health_wait - waited))
+            waited += 0.1
+    if not launch_failed:
+        return True
+
+    # تراجع: الفاشل جانبًا (إعادة تسمية، لا حذف وهو ربما يعمل)،
+    # والاحتياطي يعود مكانه ويُشغّل.
+    _clear_path(failed, rename=rename, sleep=sleep)
+    if target.exists():
+        rename_with_retry(target, failed, rename=rename,
+                          attempts=attempts, delay=delay, sleep=sleep)
+    rename_with_retry(backup, target, rename=rename, attempts=attempts,
+                      delay=delay, sleep=sleep)
+    launcher(target)
+    return False
+
+
+def cleanup_after_update(target_exe=None):
+    """يحذف بقايا تحديث سابق بعد بدء النسخة الجديدة بنجاح.
+
+    ما يزال مقفلًا يُترك للبدء التالي دون خطأ.
+    """
+    target = Path(target_exe) if target_exe else current_exe()
+    for suffix in (BACKUP_SUFFIX, FAILED_SUFFIX, STAGED_SUFFIX):
+        leftover = target.with_name(target.name + suffix)
+        try:
+            leftover.unlink(missing_ok=True)
+        except OSError:
+            pass
+    for leftover in target.parent.glob(target.name + "*.old-*"):
+        try:
+            leftover.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def build_apply_script(new_exe, target_exe, pid):
-    """سكربت ويندوز يستبدل الملف بعد خروج التطبيق مع تراجع آمن."""
+    """سكربت ويندوز احتياطي يستبدل بإعادة التسمية مع إعادة محاولة.
+
+    لا نسخ فوق ملف يعمل أبدًا: move للهدف إلى .backup ثم move
+    للجديد مكانه، وتراجع بنفس الطريقة، مع حلقات انتظار عند القفل.
+    """
     new_exe = str(new_exe).replace('"', "")
     target_exe = str(target_exe).replace('"', "")
     return f"""@echo off
 setlocal
 set "NEW={new_exe}"
 set "TARGET={target_exe}"
-set "BACKUP=%TARGET%.bak"
+set "BACKUP=%TARGET%.backup"
+set "FAILED=%TARGET%.failed"
+set /a TRIES=0
 :wait
 tasklist /FI "PID eq {int(pid)}" 2>nul | find "{int(pid)}" >nul
 if not errorlevel 1 (
+  set /a TRIES+=1
+  if %TRIES% GEQ 120 goto done
   timeout /t 1 /nobreak >nul
   goto wait
 )
-if exist "%BACKUP%" del /f /q "%BACKUP%"
-copy /y "%TARGET%" "%BACKUP%" >nul
-copy /y "%NEW%" "%TARGET%" >nul
-if errorlevel 1 goto rollback
+if exist "%BACKUP%" del /f /q "%BACKUP%" 2>nul
+set /a TRIES=0
+:rename_old
+move /y "%TARGET%" "%BACKUP%" >nul 2>&1
+if errorlevel 1 (
+  set /a TRIES+=1
+  if %TRIES% GEQ 60 goto done
+  timeout /t 1 /nobreak >nul
+  goto rename_old
+)
+set /a TRIES=0
+:rename_new
+move /y "%NEW%" "%TARGET%" >nul 2>&1
+if errorlevel 1 (
+  set /a TRIES+=1
+  if %TRIES% GEQ 60 goto rollback
+  timeout /t 1 /nobreak >nul
+  goto rename_new
+)
 start "" "%TARGET%"
 timeout /t 3 /nobreak >nul
 tasklist /FI "IMAGENAME eq ENERGY.exe" 2>nul | find /I "ENERGY.exe" >nul
 if errorlevel 1 goto rollback
-del /f /q "%BACKUP%" 2>nul
-del /f /q "%NEW%" 2>nul
 goto done
 :rollback
-copy /y "%BACKUP%" "%TARGET%" >nul
+if exist "%TARGET%" move /y "%TARGET%" "%FAILED%" >nul 2>&1
+move /y "%BACKUP%" "%TARGET%" >nul 2>&1
 start "" "%TARGET%"
 :done
 del /f /q "%~f0"
@@ -189,21 +356,16 @@ del /f /q "%~f0"
 
 
 def apply_update(new_exe, store_home=None):
-    """يجهّز الاستبدال وإعادة التشغيل. يرجع True إن بدأ سكربت التحديث.
+    """يثبّت التحديث ويشغّل النسخة الجديدة. يرجع True عند النجاح.
 
     يعمل فقط للنسخة المجمعة على ويندوز؛ غيرها يرجع False بصدق.
-    على المتصل إغلاق التطبيق بعدها ليكتمل الاستبدال.
+    الاستبدال بإعادة تسمية الملف العامل نفسه، فلا يحتاج انتظار
+    خروج التطبيق ولا سكربت خارجي. على المتصل إغلاق النسخة
+    القديمة بعدها، والاحتياطي يُنظّف عند بدء الجديدة.
     """
     if not is_frozen() or os.name != "nt":
         return False
-    folder = update_dir(store_home)
-    script = folder / "apply-update.bat"
-    script.write_text(
-        build_apply_script(new_exe, current_exe(), os.getpid()),
-        encoding="utf-8")
-    subprocess.Popen(
-        ["cmd", "/c", str(script)],
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        | getattr(subprocess, "DETACHED_PROCESS", 0),
-        close_fds=True)
-    return True
+    try:
+        return install_update(new_exe, current_exe())
+    except OSError:
+        return False

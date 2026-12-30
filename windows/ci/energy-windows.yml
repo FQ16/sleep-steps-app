@@ -21,6 +21,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: windows
           ENERGY_SMOKE_SHOT: energy-windows-smoke.png
         run: |
           python windows/ci/windows-smoke.py 2>&1 | Tee-Object -FilePath windows-smoke.log
@@ -29,6 +30,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: windows
         run: |
           python -m unittest discover -s windows/tests -v 2>&1 | Tee-Object -FilePath windows-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
