@@ -8,11 +8,11 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-        - name: Remove inherited old app folders
-          run: |
-              rm -rf SleepSteps SleepStepsTests QamarWidget QamarWatch SleepSteps.xcodeproj Energy
-              echo "Remaining top-level files:"
-              ls -la
+      - name: Remove inherited old app folders
+        run: |
+          rm -rf SleepSteps SleepStepsTests QamarWidget QamarWatch SleepSteps.xcodeproj Energy
+          echo "Remaining top-level files:"
+          ls -la
       - name: Generate app icon
         run: python3 scripts/generate-icon.py
       - name: Install XcodeGen
@@ -22,11 +22,11 @@ jobs:
       - name: Run Release tests
         run: |
           xcrun simctl list devices available
-          UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}' | head -n 1)
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}' | head -n 1 || true)
           if [ -z "$UDID" ]; then
             xcrun simctl list runtimes
             RUNTIME=$(xcrun simctl list runtimes | grep -E '^iOS ' | tail -n 1 | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | head -n 1)
-            DEVICE_TYPE=$(xcrun simctl list devicetypes | grep -E 'iPhone' | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone[^ )]*' | tail -n 1)
+            DEVICE_TYPE=$(xcrun simctl list devicetypes | grep -E 'iPhone' | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone[^ ]+' | head -n 1)
             echo "No available iPhone simulator; creating one with runtime $RUNTIME and device type $DEVICE_TYPE"
             UDID=$(xcrun simctl create "CI iPhone" "$DEVICE_TYPE" "$RUNTIME")
             xcrun simctl boot "$UDID" || true
