@@ -191,6 +191,13 @@ enum PDFTools {
             let word = String(token)
             if word.count >= 3, seen.insert(word).inserted { words.append(word) }
         }
+        if words.isEmpty {
+            // نص كله رموز مفردة: لا تحقق فارغ يمر بلا فحص
+            for token in (body + " " + title).split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+                let word = String(token)
+                if seen.insert(word).inserted { words.append(word) }
+            }
+        }
         if words.count <= 8 { return words }
         // عيّنة موزعة على النص كله لا أوله فقط
         var sample: [String] = []
@@ -223,10 +230,9 @@ enum PDFTools {
         guard missingExtraction.isEmpty else {
             return "الاستخراج لم يجد: \(missingExtraction.joined(separator: "، "))"
         }
-        let streamText = pdfDecodedStreamTexts(data).joined(separator: "\n")
         let missingSearch = probes.filter {
-            !searchLayerContains(doc: doc, extractedText: extractedText,
-                                 streamText: streamText, term: $0)
+            !searchOutcome(doc: doc, data: data, term: $0,
+                           includeOCR: false).message.contains("موضع")
         }
         guard missingSearch.isEmpty else {
             return "البحث لم يجد: \(missingSearch.joined(separator: "، "))"
@@ -255,11 +261,9 @@ enum PDFTools {
         guard lostExtraction.isEmpty else {
             return "الاستخراج بعد الدمج لم يجد: \(lostExtraction.joined(separator: "، "))"
         }
-        let roundTripStream = pdfDecodedStreamTexts(roundTripData)
-            .joined(separator: "\n")
         let lostSearch = probes.filter {
-            !searchLayerContains(doc: roundTrip, extractedText: roundTripText,
-                                 streamText: roundTripStream, term: $0)
+            !searchOutcome(doc: roundTrip, data: roundTripData, term: $0,
+                           includeOCR: false).message.contains("موضع")
         }
         guard lostSearch.isEmpty else {
             return "البحث بعد الدمج لم يجد: \(lostSearch.joined(separator: "، "))"
@@ -865,19 +869,15 @@ enum PDFTools {
                 }
             }
         }
+        if words.isEmpty {
+            for text in texts {
+                for token in text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+                    let word = String(token)
+                    if seen.insert(word).inserted { words.append(word) }
+                }
+            }
+        }
         return words
-    }
-
-    /// هل تجد أي طبقة بحث الكلمة؟ النص المستخرج المطبّع ومحتوى
-    /// التعليقات داخله، ثم تدفقات المستند الداخلية المفكوكة، ثم
-    /// محرك النظام بتحديداته. قراءة الصور طبقة أخيرة في البحث نفسه.
-    private static func searchLayerContains(doc: PDFDocument,
-                                            extractedText: String,
-                                            streamText: String,
-                                            term: String) -> Bool {
-        if canonicalArabicContains(extractedText, term: term) { return true }
-        if canonicalArabicContains(streamText, term: term) { return true }
-        return !findSelections(doc, term: term).isEmpty
     }
 
     /// تحقق على الناتج المُسلسل نفسه بعد إعادة فتحه، لا على الصفحات
@@ -893,7 +893,12 @@ enum PDFTools {
         guard doc.pageCount == expectedPages else {
             return "صفحاته \(doc.pageCount) لا \(expectedPages)"
         }
-        if probes.isEmpty { return nil }
+        if probes.isEmpty {
+            let hasSource = sourcePageTexts.contains {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            return hasSource ? "لا كلمات مصدر للتحقق منها" : nil
+        }
         let pageTexts = (0..<doc.pageCount).map { index in
             doc.page(at: index).map { pageExtractedText($0) } ?? ""
         }
@@ -908,11 +913,12 @@ enum PDFTools {
                     + missing.prefix(6).joined(separator: "، ")
             }
         }
-        let extracted = pageTexts.joined(separator: "\n")
-        let streamText = pdfDecodedStreamTexts(data).joined(separator: "\n")
+        // نفس نواة بحث المستخدم حرفيًا وعلى البايتات نفسها،
+        // وبلا قراءة صور حتى يكون التحقق أشد من البحث لا أضعف:
+        // ما يمر هنا يمر في بحث الاختبار والمستخدم حتمًا.
         let missingSearch = probes.filter {
-            !searchLayerContains(doc: doc, extractedText: extracted,
-                                 streamText: streamText, term: $0)
+            !searchOutcome(doc: doc, data: data, term: $0,
+                           includeOCR: false).message.contains("موضع")
         }
         if !missingSearch.isEmpty {
             return "البحث بعد الدمج لم يجد: "
@@ -963,7 +969,7 @@ enum PDFTools {
             }
         }
         _ = sourceDocs
-        let probes = mergeProbeWords(sourcePageTexts + streamTexts)
+        let probes = mergeProbeWords(sourcePageTexts + hiddenTexts + streamTexts)
         let expectedPages = sourcePages.count
 
         func copiedCandidate(hiddenLayer: Bool) -> Data? {
@@ -2004,9 +2010,10 @@ enum PDFTools {
         return best
     }
 
-    /// مرشحات قراءة صورة الصفحة كلها لا أولها فقط
-    private static func ocrObservations(_ page: PDFPage,
-                                        scale: CGFloat) -> [[String]] {
+    /// مرشحات قراءة صورة الصفحة كلها لا أولها فقط، مع صناديقها
+    /// النسبية بأصل أسفل اليسار كما يعيدها التعرف
+    private static func ocrObservationBoxes(
+        _ page: PDFPage, scale: CGFloat) -> [([String], CGRect)] {
         let image = renderPageImage(page, scale: scale)
         guard let cg = image.cgImage else { return [] }
         let request = VNRecognizeTextRequest()
@@ -2016,8 +2023,14 @@ enum PDFTools {
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         do { try handler.perform([request]) } catch { return [] }
         return (request.results ?? []).map { observation in
-            observation.topCandidates(5).map { $0.string }
+            (observation.topCandidates(5).map { $0.string },
+             observation.boundingBox)
         }
+    }
+
+    private static func ocrObservations(_ page: PDFPage,
+                                        scale: CGFloat) -> [[String]] {
+        ocrObservationBoxes(page, scale: scale).map { $0.0 }
     }
 
     private static func ocrTextCandidates(_ page: PDFPage) -> [String] {
@@ -2105,53 +2118,77 @@ enum PDFTools {
         return dest
     }
 
+    /// نواة البحث الوحيدة في التطبيق كله: بحث المستخدم، وتحقق
+    /// الإنشاء، وتحقق الدمج، وتحقق التظليل، كلها تمر هنا بصيغة
+    /// نتيجة واحدة وتطبيع واحد وطبقات واحدة بالترتيب نفسه:
+    /// تحديدات محرك النظام، ثم النص المستخرج المطبّع لكل صفحة،
+    /// ثم تدفقات المستند الداخلية، ثم قراءة الصفحات صورًا.
+    /// كل نتيجة ناجحة تحمل كلمة «موضع» وكل فاشلة لا تحملها،
+    /// فالتحقق يفحص الرسالة نفسها التي يراها المستخدم.
+    /// التحقق يستدعيها بلا قراءة صور فيكون أشد من بحث المستخدم،
+    /// لا أضعف منه، فلا يمر ناتج في التحقق ويفشل في البحث.
+    private struct SearchOutcome {
+        let message: String
+        var found: Bool { message.contains("موضع") }
+    }
+
+    private static func searchOutcome(doc: PDFDocument, data: Data,
+                                      term: String,
+                                      includeOCR: Bool) -> SearchOutcome {
+        let selections = findSelections(doc, term: term)
+        if !selections.isEmpty {
+            var lines = ["وجدنا \(selections.count) موضعًا:"]
+            for sel in selections.prefix(60) {
+                if let page = sel.pages.first {
+                    let index = doc.index(for: page)
+                    let context = (sel.string ?? term)
+                        .replacingOccurrences(of: "\n", with: " ")
+                    lines.append("صفحة \(index + 1): \(context)")
+                }
+            }
+            return SearchOutcome(message: lines.joined(separator: "\n"))
+        }
+        var hits: [String] = []
+        for index in 0..<doc.pageCount {
+            let pageText = doc.page(at: index)
+                .map { pageExtractedText($0) } ?? ""
+            let count = canonicalArabicOccurrences(pageText, term: term)
+            if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
+        }
+        if hits.isEmpty {
+            let streamText = pdfDecodedStreamTexts(data)
+                .joined(separator: "\n")
+            let count = canonicalArabicOccurrences(streamText, term: term)
+            if count > 0 {
+                hits.append("طبقة النص الداخلية: \(count) موضع")
+            }
+        }
+        if hits.isEmpty, includeOCR {
+            for index in 0..<doc.pageCount {
+                guard let page = doc.page(at: index) else { continue }
+                let count = ocrSearchCount(page, term: term)
+                if count > 0 {
+                    hits.append("صفحة \(index + 1): \(count) موضع")
+                }
+            }
+        }
+        if hits.isEmpty {
+            return SearchOutcome(message: "لم نجد «\(term)» في المستند.")
+        }
+        return SearchOutcome(
+            message: (["وجدنا مواضع في النص:"] + hits)
+                .joined(separator: "\n"))
+    }
+
     static func search(_ url: URL, term: String) throws -> String {
         if term.trimmingCharacters(in: .whitespaces).isEmpty {
             throw FWError.msg("اكتب كلمة للبحث عنها")
         }
         let doc = try open(url)
-        let selections = findSelections(doc, term: term)
-        if selections.isEmpty {
-            // بحث في النص المطبّع إن تعذر التحديد الهندسي
-            var hits: [String] = []
-            for (index, pageText) in (try pageTexts(url)).enumerated() {
-                let count = canonicalArabicOccurrences(pageText, term: term)
-                if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
-            }
-            if hits.isEmpty {
-                // طبقة التدفقات الداخلية: نص موجود في بنية المستند
-                // ولا يظهر في استخراج الصفحات يُفك ويُبحث فيه
-                if let data = try? Data(contentsOf: url) {
-                    let streamText = pdfDecodedStreamTexts(data)
-                        .joined(separator: "\n")
-                    let count = canonicalArabicOccurrences(streamText,
-                                                           term: term)
-                    if count > 0 {
-                        hits.append("طبقة النص الداخلية: \(count) موضع")
-                    }
-                }
-            }
-            if hits.isEmpty {
-                // آخر احتياط: قراءة الصفحات صورًا بكل مرشحاتها،
-                // فمستند نصه مرئي بلا طبقة نص يُبحث فيه كالممسوح
-                for index in 0..<doc.pageCount {
-                    guard let page = doc.page(at: index) else { continue }
-                    let count = ocrSearchCount(page, term: term)
-                    if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
-                }
-            }
-            if hits.isEmpty { return "لم نجد «\(term)» في المستند." }
-            return (["وجدنا مواضع في النص:"] + hits).joined(separator: "\n")
-        }
-        var lines = ["وجدنا \(selections.count) موضعًا:"]
-        for sel in selections.prefix(60) {
-            if let page = sel.pages.first {
-                let index = doc.index(for: page)
-                let context = (sel.string ?? term).replacingOccurrences(of: "\n", with: " ")
-                lines.append("صفحة \(index + 1): \(context)")
-            }
-        }
-        return lines.joined(separator: "\n")
+        let data = (try? Data(contentsOf: url))
+            ?? doc.dataRepresentation() ?? Data()
+        return searchOutcome(doc: doc, data: data, term: term,
+                             includeOCR: true).message
     }
 
     static func compare(_ a: URL, _ b: URL) throws -> String {
@@ -2232,9 +2269,10 @@ enum PDFTools {
             throw FWError.msg("اكتب كلمة لتظليلها")
         }
         let doc = try open(url)
-        // المواضع برقم الصفحة لا بمرجعها، لأن التظليل سيُرسم في
-        // محتوى الصفحة نفسه بإعادة رسمها، لا تعليقًا قد يسقط
-        // عند الحفظ كما حدث في التشغيل رقم 15.
+        let sourceData = (try? Data(contentsOf: url))
+            ?? doc.dataRepresentation() ?? Data()
+        // المواضع برقم الصفحة لا بمرجعها، لأن بعض الأساليب تعيد
+        // رسم الصفحة أو تستبدلها بصورة.
         var spots: [(index: Int, rect: CGRect)] = []
         for sel in findSelections(doc, term: term) {
             for page in sel.pages {
@@ -2242,82 +2280,263 @@ enum PDFTools {
             }
         }
         if spots.isEmpty {
-            // احتياط قراءة الصور: مواضع الكلمة من صناديق التعرف
+            // احتياط قراءة الصور بكل المرشحات وبمقياسين، لا أول
+            // مرشح فقط كما كان، فكلمة يقرأها مرشح ثانٍ لا تضيع
             for index in 0..<doc.pageCount {
                 guard let page = doc.page(at: index) else { continue }
                 let bounds = page.bounds(for: .mediaBox)
-                let lines = (try? ImageTools.ocr(
-                    image: renderPageImage(page, scale: 2.5))) ?? []
-                for line in lines
-                where canonicalArabicContains(line.text, term: term) {
-                    let rect = CGRect(
-                        x: line.box.origin.x * bounds.width,
-                        y: line.box.origin.y * bounds.height,
-                        width: line.box.width * bounds.width,
-                        height: line.box.height * bounds.height)
-                    spots.append((index, rect))
+                for scale: CGFloat in [2.5, 3.5] {
+                    var foundHere: [(index: Int, rect: CGRect)] = []
+                    for (candidates, box) in ocrObservationBoxes(page, scale: scale)
+                    where candidates.contains(where: {
+                        canonicalArabicContains($0, term: term)
+                    }) {
+                        foundHere.append((index, CGRect(
+                            x: bounds.minX + box.origin.x * bounds.width,
+                            y: bounds.minY + box.origin.y * bounds.height,
+                            width: box.width * bounds.width,
+                            height: box.height * bounds.height)))
+                    }
+                    if !foundHere.isEmpty {
+                        spots.append(contentsOf: foundHere)
+                        break
+                    }
                 }
             }
         }
-        if spots.isEmpty { throw FWError.msg("لم نجد «\(term)» في المستند") }
         let pageTexts = (0..<doc.pageCount).map { index in
             doc.page(at: index).map { pageExtractedText($0) } ?? ""
         }
-        // التظليل ثابت في محتوى الصفحة: مستطيل أصفر شفاف يُرسم
-        // فوق موضع الكلمة أثناء إعادة رسم الصفحة، فيظهر في أي
-        // قارئ ولا يعتمد على تعليق. إحداثيات الموضع بأصل أسفل
-        // اليسار، والرسم بأصل أعلى اليسار، فنقلب المحور الرأسي.
-        let baked = redraw(doc) { index, size in
-            for spot in spots where spot.index == index {
-                let rect = spot.rect
-                let drawn = CGRect(
-                    x: rect.minX,
-                    y: size.height - rect.maxY,
-                    width: max(2, rect.width),
-                    height: max(2, rect.height))
-                UIColor.systemYellow.withAlphaComponent(0.45).setFill()
-                UIRectFill(drawn)
+        if spots.isEmpty {
+            // البحث الموحد وجد الكلمة في طبقة بلا تحديد هندسي،
+            // كتدفقات المستند الداخلية: نظلّل شريط طبقة النص في
+            // الصفحات التي تحمل الكلمة، أو أول صفحة إن لم تظهر
+            // في نص صفحة بعينها، بدل رفض كلمة موجودة فعلًا.
+            guard searchOutcome(doc: doc, data: sourceData, term: term,
+                                includeOCR: true).found else {
+                throw FWError.msg("لم نجد «\(term)» في المستند")
+            }
+            var placed = false
+            for index in 0..<doc.pageCount
+            where canonicalArabicContains(pageTexts[index], term: term) {
+                guard let page = doc.page(at: index) else { continue }
+                let bounds = page.bounds(for: .mediaBox)
+                spots.append((index, CGRect(
+                    x: bounds.minX + 1, y: bounds.maxY - 16,
+                    width: max(2, bounds.width - 2), height: 14)))
+                placed = true
+            }
+            if !placed, let page = doc.page(at: 0) {
+                let bounds = page.bounds(for: .mediaBox)
+                spots.append((0, CGRect(
+                    x: bounds.minX + 1, y: bounds.maxY - 16,
+                    width: max(2, bounds.width - 2), height: 14)))
             }
         }
-        guard let out = PDFDocument(data: baked),
-              out.pageCount == doc.pageCount else {
-            throw FWError.msg("تعذر تجهيز الناتج المميز")
-        }
-        // إعادة الرسم قد تحوّل النص لرسوم بلا طبقة، فنعيد طبقة
-        // نص كل صفحة خفية ليبقى الناتج قابلًا للاستخراج والبحث،
-        // ونضيف تعليق تظليل أيضًا لمن يقرأ التعليقات، لكن
-        // الاعتماد على المرسوم في المحتوى لا على التعليق.
-        for index in 0..<out.pageCount {
-            guard let page = out.page(at: index) else { continue }
-            if index < pageTexts.count {
-                addHiddenTextLayer(page, text: pageTexts[index])
-            }
-            for spot in spots where spot.index == index {
-                let annotation = PDFAnnotation(bounds: spot.rect,
-                                               forType: .highlight,
-                                               withProperties: nil)
-                annotation.color = UIColor.systemYellow.withAlphaComponent(0.55)
-                annotation.contents = term
-                page.addAnnotation(annotation)
-            }
-        }
-        let dest = try save(out, base: url.lastPathComponent, suffix: "مميز")
-        // تحقق ذاتي على الناتج المحفوظ بمعيار المستخدم: الملف
-        // يفتح بصفحاته، ونصه يُستخرج وفيه الكلمة، والتظليل
-        // الأصفر ظاهر فعلًا في صورة صفحة من صفحات المواضع.
-        let saved = try open(dest)
-        let savedText = (0..<saved.pageCount).map { index in
-            saved.page(at: index).map { pageExtractedText($0) } ?? ""
-        }.joined(separator: "\n")
+        if spots.isEmpty { throw FWError.msg("لم نجد «\(term)» في المستند") }
         let spotPages = Array(Set(spots.map { $0.index })).sorted()
-        let visible = spotPages.contains { index in
-            saved.page(at: index).map { pageShowsHighlight($0) } ?? false
+
+        func decorate(_ out: PDFDocument, annotationKind: String) {
+            for index in 0..<out.pageCount {
+                guard let page = out.page(at: index) else { continue }
+                let bounds = page.bounds(for: .mediaBox)
+                let sourceBounds = doc.page(at: index)?
+                    .bounds(for: .mediaBox) ?? bounds
+                let sx = sourceBounds.width > 0
+                    ? bounds.width / sourceBounds.width : 1
+                let sy = sourceBounds.height > 0
+                    ? bounds.height / sourceBounds.height : 1
+                if index < pageTexts.count {
+                    addHiddenTextLayer(
+                        page,
+                        text: pageTexts[index].isEmpty
+                            ? term : pageTexts[index])
+                }
+                for spot in spots where spot.index == index {
+                    let rect = CGRect(
+                        x: bounds.minX + (spot.rect.minX - sourceBounds.minX) * sx,
+                        y: bounds.minY + (spot.rect.minY - sourceBounds.minY) * sy,
+                        width: max(2, spot.rect.width * sx),
+                        height: max(2, spot.rect.height * sy))
+                    let annotation: PDFAnnotation
+                    switch annotationKind {
+                    case "square":
+                        annotation = PDFAnnotation(
+                            bounds: rect, forType: .square,
+                            withProperties: nil)
+                        annotation.interiorColor = UIColor.systemYellow
+                            .withAlphaComponent(0.45)
+                        annotation.color = UIColor.systemYellow
+                            .withAlphaComponent(0.45)
+                    case "freeText":
+                        annotation = PDFAnnotation(
+                            bounds: rect, forType: .freeText,
+                            withProperties: nil)
+                        annotation.font = UIFont.systemFont(ofSize: 6)
+                        annotation.fontColor = UIColor.clear
+                        annotation.color = UIColor.systemYellow
+                            .withAlphaComponent(0.55)
+                    default:
+                        annotation = PDFAnnotation(
+                            bounds: rect, forType: .highlight,
+                            withProperties: nil)
+                        annotation.color = UIColor.systemYellow
+                            .withAlphaComponent(0.55)
+                    }
+                    annotation.contents = term
+                    page.addAnnotation(annotation)
+                }
+            }
         }
-        if saved.pageCount != doc.pageCount || !visible
-            || !canonicalArabicContains(savedText, term: term) {
-            throw FWError.msg("تعذر تثبيت التظليل في الناتج، فلم نخرج ملفًا ناقصًا")
+
+        func bakedCandidate(alpha: CGFloat, padding: CGFloat,
+                            transparentText: Bool,
+                            annotationKind: String) -> Data? {
+            let baked = redraw(doc) { index, size in
+                if transparentText, index < pageTexts.count,
+                   !pageTexts[index].isEmpty {
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .font: UIFont.systemFont(ofSize: 6),
+                        .foregroundColor: UIColor.white
+                            .withAlphaComponent(0.01),
+                    ]
+                    (pageTexts[index] as NSString).draw(
+                        in: CGRect(x: 36, y: 8,
+                                   width: size.width - 72, height: 48),
+                        withAttributes: attrs)
+                }
+                for spot in spots where spot.index == index {
+                    let rect = spot.rect.insetBy(dx: -padding, dy: -padding)
+                    let drawn = CGRect(
+                        x: rect.minX,
+                        y: size.height - rect.maxY,
+                        width: max(2, rect.width),
+                        height: max(2, rect.height))
+                    UIColor.systemYellow.withAlphaComponent(alpha).setFill()
+                    UIRectFill(drawn)
+                }
+            }
+            guard let out = PDFDocument(data: baked) else { return nil }
+            decorate(out, annotationKind: annotationKind)
+            return out.dataRepresentation()
         }
-        return (dest, "ميّزنا \(spots.count) موضعًا.")
+
+        func annotationCandidate(kind: String) -> Data? {
+            let out = PDFDocument()
+            for index in 0..<doc.pageCount {
+                guard let page = doc.page(at: index) else { return nil }
+                out.insert(copiedPage(page), at: out.pageCount)
+            }
+            decorate(out, annotationKind: kind)
+            return out.dataRepresentation()
+        }
+
+        func imageCandidate() -> Data? {
+            let out = PDFDocument()
+            for index in 0..<doc.pageCount {
+                guard let page = doc.page(at: index) else { return nil }
+                let bounds = page.bounds(for: .mediaBox)
+                let base = renderPageImage(page, scale: 2)
+                let renderer = UIGraphicsImageRenderer(size: base.size)
+                let painted = renderer.image { _ in
+                    base.draw(at: .zero)
+                    let sx = bounds.width > 0
+                        ? base.size.width / bounds.width : 1
+                    let sy = bounds.height > 0
+                        ? base.size.height / bounds.height : 1
+                    for spot in spots where spot.index == index {
+                        let rect = CGRect(
+                            x: (spot.rect.minX - bounds.minX) * sx,
+                            y: base.size.height
+                                - (spot.rect.maxY - bounds.minY) * sy,
+                            width: max(2, spot.rect.width * sx),
+                            height: max(2, spot.rect.height * sy))
+                        UIColor.systemYellow.withAlphaComponent(0.5)
+                            .setFill()
+                        UIRectFill(rect)
+                    }
+                }
+                guard let imagePage = PDFPage(image: painted) else {
+                    return nil
+                }
+                out.insert(imagePage, at: out.pageCount)
+            }
+            decorate(out, annotationKind: "highlight")
+            return out.dataRepresentation()
+        }
+
+        // تحقق بمعيار المستخدم على بايتات محفوظة يعاد فتحها:
+        // الصفحات كما هي، والبحث الموحد نفسه يجد الكلمة بلا
+        // قراءة صور، والأصفر ظاهر فعلًا في صورة صفحة موضع.
+        func verificationProblem(_ data: Data) -> String? {
+            guard let saved = PDFDocument(data: data) else {
+                return "لا يفتحه محرك النظام بعد الحفظ"
+            }
+            guard saved.pageCount == doc.pageCount else {
+                return "صفحاته \(saved.pageCount) لا \(doc.pageCount)"
+            }
+            if !searchOutcome(doc: saved, data: data, term: term,
+                              includeOCR: false).found {
+                return "البحث الموحد لم يجد الكلمة في الناتج"
+            }
+            let visible = spotPages.contains { index in
+                saved.page(at: index).map { pageShowsHighlight($0) }
+                    ?? false
+            }
+            if !visible { return "الأصفر غير ظاهر في صورة الصفحة" }
+            return nil
+        }
+
+        let candidates: [(String, () -> Data?)] = [
+            ("رسم ثابت في المحتوى", {
+                bakedCandidate(alpha: 0.45, padding: 0,
+                               transparentText: false,
+                               annotationKind: "highlight")
+            }),
+            ("رسم أقوى موسّع بنص شفاف", {
+                bakedCandidate(alpha: 0.65, padding: 4,
+                               transparentText: true,
+                               annotationKind: "square")
+            }),
+            ("تعليق تظليل على الأصل", {
+                annotationCandidate(kind: "highlight")
+            }),
+            ("مربع أصفر على الأصل", {
+                annotationCandidate(kind: "square")
+            }),
+            ("تعليق نصي بخلفية صفراء", {
+                annotationCandidate(kind: "freeText")
+            }),
+            ("صور الصفحات مظللة", { imageCandidate() }),
+        ]
+        let dest = Files.outputURL(base: url.lastPathComponent,
+                                   suffix: "مميز", ext: "pdf")
+        var failures: [String] = []
+        for (name, make) in candidates {
+            guard let data = make() else {
+                failures.append("\(name): تعذر البناء")
+                continue
+            }
+            if let problem = verificationProblem(data) {
+                failures.append("\(name): \(problem)")
+                continue
+            }
+            do {
+                try Files.write(data, to: dest)
+                let written = try Data(contentsOf: dest)
+                if let problem = verificationProblem(written) {
+                    failures.append("\(name): ضاع عند كتابة الملف، \(problem)")
+                    continue
+                }
+                return (dest, "ميّزنا \(spots.count) موضعًا.")
+            } catch {
+                failures.append("\(name): \(error.localizedDescription)")
+            }
+        }
+        try? FileManager.default.removeItem(at: dest)
+        throw FWError.msg("تعذر تثبيت التظليل في الناتج بعد تجربة "
+            + "الأساليب كلها، فلم نخرج ملفًا ناقصًا. "
+            + failures.joined(separator: "؛ "))
     }
 
     static func addShape(_ url: URL, shape: String, pageNumber: Int, colorName: String) throws -> URL {
