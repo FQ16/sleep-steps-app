@@ -209,24 +209,22 @@ enum PDFTools {
             return "صفحاته \(doc.pageCount) لا \(expectedPages)"
         }
         if probes.isEmpty { return nil }
-        var raw = ""
-        var normalized = ""
-        for index in 0..<doc.pageCount {
-            let pageText = doc.page(at: index)?.string ?? ""
-            raw += pageText + "\n"
-            normalized += normalizedExtractedText(pageText) + "\n"
+        // التحقق بنفس مسار الاستخراج والبحث الذي يستخدمه المستخدم،
+        // وبنفس التطبيع العربي الموحد. لا عتبة نصف الكلمات بعد اليوم:
+        // كل كلمة مميزة من النص يجب أن تُستخرج وأن يجدها البحث فعلًا،
+        // وإلا رُفض الأسلوب وجُرّب التالي بدل خروج مستند ناقص النص.
+        let extractedText = (0..<doc.pageCount).map { index in
+            doc.page(at: index).map { pageExtractedText($0) } ?? ""
+        }.joined(separator: "\n")
+        let missingExtraction = probes.filter {
+            !canonicalArabicContains(extractedText, term: $0)
         }
-        let needed = max(1, (probes.count + 1) / 2)
-        let extracted = probes.filter { word in
-            normalized.contains(word)
-                || searchVariants(word).contains { raw.contains($0) }
-        }.count
-        guard extracted >= needed else {
-            return "الاستخراج وجد \(extracted) من \(probes.count) كلمة"
+        guard missingExtraction.isEmpty else {
+            return "الاستخراج لم يجد: \(missingExtraction.joined(separator: "، "))"
         }
-        let searchable = probes.filter { !findSelections(doc, term: $0).isEmpty }.count
-        guard searchable >= needed else {
-            return "البحث وجد \(searchable) من \(probes.count) كلمة"
+        let missingSearch = probes.filter { findSelections(doc, term: $0).isEmpty }
+        guard missingSearch.isEmpty else {
+            return "البحث لم يجد: \(missingSearch.joined(separator: "، "))"
         }
         return nil
     }
@@ -997,40 +995,284 @@ enum PDFTools {
         "ا", "أ", "إ", "آ", "د", "ذ", "ر", "ز", "و", "ؤ", "ة", "ى", "ٱ",
     ]
 
+    /// تنظيف محافظ لعرض النص المستخرج: أشكال العرض العربية تعود
+    /// لأصلها، وتزول علامات الاتجاه والتشكيل والتطويل ورموز الوصل
+    /// الصفرية، دون تغيير حروف مثل التاء المربوطة أو الألف المقصورة.
+    private static func cleanedArabicText(_ raw: String) -> String {
+        let folded = raw.applyingTransform(StringTransform(rawValue: "NFKC"),
+                                           reverse: false) ?? raw
+        var result = ""
+        for scalar in folded.unicodeScalars {
+            let value = scalar.value
+            if (0x202A...0x202E).contains(value)
+                || (0x2066...0x2069).contains(value)
+                || (0x064B...0x065F).contains(value)
+                || (0x06D6...0x06DC).contains(value)
+                || (0x06DF...0x06E4).contains(value)
+                || (0x06E7...0x06E8).contains(value)
+                || (0x06EA...0x06ED).contains(value)
+                || value == 0x0640 || value == 0x0670
+                || value == 0x200C || value == 0x200D
+                || value == 0x200E || value == 0x200F
+                || value == 0xFEFF {
+                continue
+            }
+            if let base = arabicPresentationBase[value] {
+                result.append(base)
+            } else if let expanded = arabicLigatureExpansion[value] {
+                result += expanded
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    /// خريطة عكسية من أشكال العرض إلى الحرف الأصلي، احتياطًا إن لم
+    /// يفكها تحويل التوافق في النظام.
+    private static let arabicPresentationBase: [UInt32: Character] = {
+        var map: [UInt32: Character] = [:]
+        for (base, forms) in arabicPresentationForms {
+            for form in forms where form != 0 {
+                map[form] = base
+            }
+        }
+        return map
+    }()
+
+    private static let arabicLigatureExpansion: [UInt32: String] = [
+        0xFEF5: "لآ", 0xFEF6: "لآ", 0xFEF7: "لأ", 0xFEF8: "لأ",
+        0xFEF9: "لإ", 0xFEFA: "لإ", 0xFEFB: "لا", 0xFEFC: "لا",
+        0xFDF2: "الله",
+    ]
+
+    /// تطبيع بحث موحد يستخدمه الاستخراج والبحث والتحقق الذاتي معًا:
+    /// حروف العرض لأصلها، بلا تشكيل ولا تطويل ولا علامات اتجاه،
+    /// وهمزات الألف موحدة، والتاء المربوطة هاء، والألف المقصورة ياء،
+    /// والأرقام العربية غربية، وبلا مسافات أو ترقيم حتى لا تفرّق
+    /// فواصل الحروف أو الأسطر كلمة واحدة.
+    private static func canonicalArabicCharacters(_ raw: String) -> [Character] {
+        let cleaned = cleanedArabicText(raw)
+        var result: [Character] = []
+        for scalar in cleaned.unicodeScalars {
+            let value = scalar.value
+            if (0x0660...0x0669).contains(value) {
+                result.append(Character(String(value - 0x0660)))
+                continue
+            }
+            if (0x06F0...0x06F9).contains(value) {
+                result.append(Character(String(value - 0x06F0)))
+                continue
+            }
+            let mapped: Character?
+            switch value {
+            case 0x0622, 0x0623, 0x0625, 0x0671, 0x0672, 0x0673, 0x0675:
+                mapped = "ا"
+            case 0x0624, 0x0676, 0x0677:
+                mapped = "و"
+            case 0x0626, 0x0678, 0x06CC, 0x06D2, 0x06D3:
+                mapped = "ي"
+            case 0x0629, 0x06C0, 0x06C1, 0x06C2, 0x06BE:
+                mapped = "ه"
+            case 0x0649:
+                mapped = "ي"
+            case 0x06A9, 0x06AA, 0x06AB, 0x06AC, 0x06AD, 0x06AE:
+                mapped = "ك"
+            case 0x06AF:
+                mapped = "ك"
+            case 0x067E:
+                mapped = "ب"
+            case 0x0686:
+                mapped = "ج"
+            case 0x0698:
+                mapped = "ز"
+            case 0x06A4:
+                mapped = "ف"
+            default:
+                mapped = nil
+            }
+            if let mapped {
+                result.append(mapped)
+            } else if CharacterSet.alphanumerics.contains(scalar) {
+                for lowered in String(scalar).lowercased() {
+                    result.append(lowered)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func canonicalArabicText(_ raw: String) -> String {
+        String(canonicalArabicCharacters(raw))
+    }
+
+    /// هل يظهر المصطلح في النص بالتطبيع الموحد، بترتيبه المنطقي أو
+    /// معكوسًا بصريًا كما قد يعيده محرك الاستخراج؟
+    static func canonicalArabicContains(_ text: String, term: String) -> Bool {
+        let haystack = canonicalArabicText(text)
+        let needle = canonicalArabicText(term)
+        guard !needle.isEmpty else { return false }
+        return haystack.contains(needle)
+            || haystack.contains(String(needle.reversed()))
+    }
+
+    private static func canonicalArabicOccurrences(_ text: String,
+                                                   term: String) -> Int {
+        let haystack = canonicalArabicText(text)
+        let needle = canonicalArabicText(term)
+        guard !needle.isEmpty else { return 0 }
+        func count(_ pattern: String) -> Int {
+            guard !pattern.isEmpty else { return 0 }
+            var total = 0
+            var range = haystack.startIndex..<haystack.endIndex
+            while let found = haystack.range(of: pattern, range: range) {
+                total += 1
+                range = found.upperBound..<haystack.endIndex
+            }
+            return total
+        }
+        let reversed = String(needle.reversed())
+        return count(needle) + (reversed == needle ? 0 : count(reversed))
+    }
+
+    private static let arabicCommonWords: Set<String> = [
+        "في", "من", "إلى", "على", "عن", "مع", "هذا", "هذه", "ذلك", "التي",
+        "الذي", "كان", "يكون", "بعد", "قبل", "بين", "عند", "لدى", "غير",
+        "كل", "أي", "ما", "لا", "لم", "لن", "أن", "إن", "هو", "هي",
+        "نحن", "أنت", "صفحة", "رقم", "نص", "كلمة", "هدف", "اختبار",
+        "للاختبار", "فيها", "فيه", "مميزة", "وكلمة", "المستند", "الملف",
+        "التطبيق", "المستخدم", "البيانات", "النظام", "العمل", "اليوم",
+        "الوقت", "الناس", "الحياة", "العالم", "اللغة", "العربية",
+        "الكتاب", "المدرسة", "الجامعة", "الطالب", "المعلم", "السؤال",
+        "الجواب", "المثال", "النتيجة", "الطريقة", "الأول", "الثاني",
+        "الجديد", "الكبير", "الصغير", "المهم", "الأفضل", "يمكن", "يجب",
+        "يتم", "تم", "قد", "لقد", "حتى", "إذا", "عندما", "لأن", "لكن",
+        "أو", "ثم", "كما", "أيضا", "جدا", "فقط", "دون", "نحو", "لدى",
+        "أمام", "خلف", "فوق", "تحت", "داخل", "خارج", "حول", "ضد",
+        "نفس", "ذات", "أخرى", "آخر", "بعض", "جميع", "أكثر", "أقل",
+        "أول", "آخر", "عام", "خاص", "رئيسي", "أساسي", "كامل", "واضح",
+        "صحيح", "خطأ", "سريع", "سهل", "صعب", "قوي", "ضعيف", "جميل",
+        "قريب", "بعيد", "طويل", "قصير", "عالي", "منخفض", "مفتوح",
+        "مغلق", "جاهز", "متاح", "مطلوب", "ممكن", "لازم", "ضروري",
+    ]
+
+    private static func arabicLineScore(_ line: String) -> Int {
+        var score = 0
+        for token in line.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+            let word = String(token)
+            if arabicCommonWords.contains(word) { score += 12 }
+            if word.hasPrefix("ال") && word.count > 3 { score += 4 }
+            if word.hasSuffix("ة") { score += 5 }
+            if word.hasPrefix("ة") || word.hasPrefix("ى") { score -= 8 }
+            if word.hasSuffix("ين") || word.hasSuffix("ون")
+                || word.hasSuffix("ات") || word.hasSuffix("ها")
+                || word.hasSuffix("هم") || word.hasSuffix("نا")
+                || word.hasSuffix("كم") { score += 3 }
+            if word.hasSuffix("لل") { score -= 4 }
+            if word.hasPrefix("للا") || word.hasPrefix("لال") { score -= 2 }
+        }
+        return score
+    }
+
+    private static func isArabicToken(_ token: String) -> Bool {
+        token.unicodeScalars.contains {
+            (0x0600...0x06FF).contains($0.value)
+                || (0x0750...0x077F).contains($0.value)
+                || (0x08A0...0x08FF).contains($0.value)
+        }
+    }
+
+    /// حروف عربية مفردة تفصلها مسافات تعود كلمة واحدة
+    private static func joinSpacedArabicLetters(_ line: String) -> String {
+        let tokens = line.split(separator: " ", omittingEmptySubsequences: false)
+            .map(String.init)
+        var result: [String] = []
+        var run: [String] = []
+        func flush() {
+            if run.count >= 2 {
+                result.append(run.joined())
+            } else {
+                result.append(contentsOf: run)
+            }
+            run = []
+        }
+        for token in tokens {
+            if token.count == 1, let ch = token.first, ch.isLetter,
+               isArabicToken(token) {
+                run.append(token)
+            } else {
+                flush()
+                result.append(token)
+            }
+        }
+        flush()
+        return result.joined(separator: " ")
+    }
+
     static func normalizedExtractedText(_ raw: String) -> String {
-        // رموز اتجاه قد يضيفها الاستخراج حول المقاطع العربية واللاتينية
-        let cleaned = String(raw.unicodeScalars.filter {
-            !(0x202A...0x202E).contains($0.value)
-                && !(0x2066...0x2069).contains($0.value)
-                && $0.value != 0x200E && $0.value != 0x200F
-        })
-        return cleaned.components(separatedBy: "\n").map { normalizeExtractedLine($0) }
-            .joined(separator: "\n")
+        let cleaned = cleanedArabicText(raw)
+        var lines: [String] = []
+        var singleLetters: [String] = []
+        func flushLetters() {
+            if singleLetters.count >= 2 {
+                lines.append(singleLetters.joined())
+            } else {
+                lines.append(contentsOf: singleLetters)
+            }
+            singleLetters = []
+        }
+        for rawLine in cleaned.components(separatedBy: "\n") {
+            let line = normalizeExtractedLine(rawLine)
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.count == 1, let ch = trimmed.first, ch.isLetter,
+               isArabicToken(trimmed) {
+                singleLetters.append(trimmed)
+            } else {
+                flushLetters()
+                lines.append(line)
+            }
+        }
+        flushLetters()
+        return lines.joined(separator: "\n")
     }
 
     private static func normalizeExtractedLine(_ line: String) -> String {
-        let hasPresentation = line.unicodeScalars.contains {
-            (0xFB50...0xFDFF).contains($0.value) || (0xFE70...0xFEFF).contains($0.value)
+        let joined = joinSpacedArabicLetters(line)
+        guard isArabicToken(joined) else { return joined }
+        let tokens = joined.split(separator: " ", omittingEmptySubsequences: false)
+            .map(String.init)
+        func reversingArabicTokens(_ values: [String]) -> [String] {
+            values.map { isArabicToken($0) ? String($0.reversed()) : $0 }
         }
-        var text = line
-        if hasPresentation,
-           let folded = text.applyingTransform(StringTransform(rawValue: "NFKC"), reverse: false) {
-            text = folded
+        let candidates = [
+            joined,
+            restoreLatinRuns(String(joined.reversed())),
+            reversingArabicTokens(tokens).joined(separator: " "),
+            tokens.reversed().joined(separator: " "),
+            reversingArabicTokens(Array(tokens.reversed())).joined(separator: " "),
+        ]
+        var best = joined
+        var bestScore = arabicLineScore(joined)
+        for candidate in candidates.dropFirst() {
+            let score = arabicLineScore(candidate)
+            if score > bestScore {
+                best = candidate
+                bestScore = score
+            }
         }
-        let hasArabic = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
-        guard hasArabic else { return text }
-        let reversed = String(text.reversed())
-        if hasPresentation { return restoreLatinRuns(reversed) }
-        // ترتيب بصري بأحرف قياسية: نكشفه بكلمات عربية شائعة تظهر
-        // في المعكوس ولا تظهر في الأصل، حتى لا نفسد مستندًا سليمًا.
-        let common = ["في", "من", "على", "إلى", "صفحة", "نص", "هذا", "التي",
-                      "مع", "عن", "بعد", "قبل", "بين", "عند", "لدى", "غير"]
-        func score(_ value: String) -> Int {
-            let words = value.split { !$0.isLetter }.map(String.init)
-            return words.filter { common.contains($0) }.count
-        }
-        if score(reversed) > score(text) { return restoreLatinRuns(reversed) }
-        return text
+        // كلمة واحدة معكوسة وسط سطر سليم: إن كان عكسها كلمة عربية
+        // معروفة وهي ليست كذلك، فهي بصيغة بصرية وتعود لترتيبها
+        return best.split(separator: " ", omittingEmptySubsequences: false)
+            .map { token in
+                let word = String(token)
+                let reversed = String(word.reversed())
+                if isArabicToken(word), !arabicCommonWords.contains(word),
+                   arabicCommonWords.contains(reversed) {
+                    return reversed
+                }
+                return word
+            }
+            .joined(separator: " ")
     }
 
     /// بعد عكس سطر بصري تعود الكلمات اللاتينية والأرقام لاتجاهها الصحيح
@@ -1053,10 +1295,12 @@ enum PDFTools {
         return result
     }
 
-    /// صيغ البحث: الأصلية، والمعكوسة بصريًا، والمشكّلة بأشكال العرض معكوسة
+    /// صيغ البحث لمحرك النظام: الأصلية، والمنظفة من التشكيل،
+    /// والمعكوسة بصريًا، والمشكّلة بأشكال العرض بترتيبيها
     static func searchVariants(_ term: String) -> [String] {
-        var variants = [term, String(term.reversed())]
-        let chars = Array(term)
+        let cleaned = cleanedArabicText(term)
+        var variants = [term, cleaned, String(cleaned.reversed())]
+        let chars = Array(cleaned)
         var shaped: [Character] = []
         for (index, ch) in chars.enumerated() {
             guard let forms = arabicPresentationForms[ch] else {
@@ -1089,33 +1333,97 @@ enum PDFTools {
         return variants.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
+    /// نص الصفحة كما يعرضه الاستخراج: نص المحرك مطبّعًا، زائد محتوى
+    /// التعليقات النصية إن لم يكن ظاهرًا في نص الصفحة أصلًا
+    private static func pageExtractedText(_ page: PDFPage) -> String {
+        var text = normalizedExtractedText(page.string ?? "")
+        for annotation in page.annotations {
+            guard let contents = annotation.contents?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                  !contents.isEmpty else { continue }
+            if !canonicalArabicContains(text, term: contents) {
+                let normalized = normalizedExtractedText(contents)
+                text = text.isEmpty ? normalized : text + "\n" + normalized
+            }
+        }
+        return text
+    }
+
+    /// بحث مطبّع في النص الخام لكل صفحة مع خريطة مواضع تعيد كل حرف
+    /// مطبّع إلى موضعه الأصلي، فيُحدَّد التظليل على الصفحة فعلًا
+    /// حتى لو اختلفت صيغة الحروف أو فصلتها مسافات أو تشكيل.
+    private static func normalizedSelections(_ doc: PDFDocument,
+                                             term: String) -> [PDFSelection] {
+        let needle = canonicalArabicCharacters(term)
+        guard !needle.isEmpty else { return [] }
+        let patterns = [needle, Array(needle.reversed())]
+        var selections: [PDFSelection] = []
+        for index in 0..<doc.pageCount {
+            guard let page = doc.page(at: index), let raw = page.string else {
+                continue
+            }
+            var canonical: [Character] = []
+            var ranges: [NSRange] = []
+            var offset = 0
+            for character in raw {
+                let length = String(character).utf16.count
+                let mapped = canonicalArabicCharacters(String(character))
+                for ch in mapped {
+                    canonical.append(ch)
+                    ranges.append(NSRange(location: offset, length: length))
+                }
+                offset += length
+            }
+            guard canonical.count >= needle.count else { continue }
+            var matched = Set<Int>()
+            for pattern in patterns {
+                var start = 0
+                while start + pattern.count <= canonical.count {
+                    if Array(canonical[start..<(start + pattern.count)]) == pattern,
+                       matched.insert(start).inserted {
+                        let first = ranges[start]
+                        let last = ranges[start + pattern.count - 1]
+                        let range = NSRange(
+                            location: first.location,
+                            length: last.location + last.length - first.location)
+                        if let selection = page.selection(for: range) {
+                            selections.append(selection)
+                        }
+                        start += max(1, pattern.count)
+                    } else {
+                        start += 1
+                    }
+                }
+            }
+        }
+        return selections
+    }
+
+    /// تعليقات نصية تحمل المصطلح بالتطبيع الموحد تُحدَّد بحدودها
+    private static func annotationSelections(_ doc: PDFDocument,
+                                             term: String) -> [PDFSelection] {
+        var selections: [PDFSelection] = []
+        for index in 0..<doc.pageCount {
+            guard let page = doc.page(at: index) else { continue }
+            for annotation in page.annotations {
+                guard let contents = annotation.contents,
+                      canonicalArabicContains(contents, term: term),
+                      let selection = page.selection(for: annotation.bounds)
+                else { continue }
+                selections.append(selection)
+            }
+        }
+        return selections
+    }
+
     static func findSelections(_ doc: PDFDocument, term: String) -> [PDFSelection] {
         for variant in searchVariants(term) {
             let selections = doc.findString(variant, withOptions: [.caseInsensitive])
             if !selections.isEmpty { return selections }
         }
-        // احتياط: تحديد من النص الخام لكل صفحة بصيغ البحث نفسها
-        var fallback: [PDFSelection] = []
-        for index in 0..<doc.pageCount {
-            guard let page = doc.page(at: index), let raw = page.string else { continue }
-            for variant in searchVariants(term) {
-                var searchRange = NSRange(location: 0, length: (raw as NSString).length)
-                while true {
-                    let found = (raw as NSString).range(
-                        of: variant, options: [.caseInsensitive], range: searchRange)
-                    if found.location == NSNotFound { break }
-                    if let selection = page.selection(for: found) {
-                        fallback.append(selection)
-                    }
-                    let next = found.location + max(1, found.length)
-                    if next >= (raw as NSString).length { break }
-                    searchRange = NSRange(location: next,
-                                          length: (raw as NSString).length - next)
-                }
-                if !fallback.isEmpty { break }
-            }
-        }
-        return fallback
+        let normalized = normalizedSelections(doc, term: term)
+        if !normalized.isEmpty { return normalized }
+        return annotationSelections(doc, term: term)
     }
 
 
@@ -1123,7 +1431,7 @@ enum PDFTools {
         let doc = try open(url)
         var parts: [String] = []
         for i in 0..<doc.pageCount {
-            let text = normalizedExtractedText(doc.page(at: i)?.string ?? "")
+            let text = doc.page(at: i).map { pageExtractedText($0) } ?? ""
             parts.append("--- صفحة \(i + 1) ---\n\(text)")
         }
         let joined = parts.joined(separator: "\n\n")
@@ -1135,7 +1443,9 @@ enum PDFTools {
 
     static func pageTexts(_ url: URL) throws -> [String] {
         let doc = try open(url)
-        return (0..<doc.pageCount).map { normalizedExtractedText(doc.page(at: $0)?.string ?? "") }
+        return (0..<doc.pageCount).map { index in
+            doc.page(at: index).map { pageExtractedText($0) } ?? ""
+        }
     }
 
     static func ocrText(_ url: URL) throws -> String {
@@ -1189,10 +1499,9 @@ enum PDFTools {
         let selections = findSelections(doc, term: term)
         if selections.isEmpty {
             // بحث في النص المطبّع إن تعذر التحديد الهندسي
-            let needle = normalizedExtractedText(term).lowercased()
             var hits: [String] = []
             for (index, pageText) in (try pageTexts(url)).enumerated() {
-                let count = pageText.lowercased().components(separatedBy: needle).count - 1
+                let count = canonicalArabicOccurrences(pageText, term: term)
                 if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
             }
             if hits.isEmpty { return "لم نجد «\(term)» في المستند." }
