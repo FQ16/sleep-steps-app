@@ -35,7 +35,14 @@ enum DownloadTools {
     }
 
     /// استخراج روابط الوسائط من نص صفحة
-    static func extractLinks(fromHTML html: String, base: URL) -> [MediaLink] {
+    static func extractLinks(fromHTML rawHTML: String, base: URL) -> [MediaLink] {
+        // صفحات المنصات تهرب الروابط داخل النصوص البرمجية، فنفك التهريب
+        // أولًا حتى تظهر الروابط المباشرة كاملة قبل البحث عنها.
+        let html = rawHTML
+            .replacingOccurrences(of: "\\/", with: "/")
+            .replacingOccurrences(of: "\\u002F", with: "/")
+            .replacingOccurrences(of: "\\u002f", with: "/")
+            .replacingOccurrences(of: "\\u0026", with: "&")
         var found: [String: MediaLink] = [:]
         func add(_ raw: String) {
             var cleaned = raw
@@ -62,7 +69,7 @@ enum DownloadTools {
             for match in regexGroups(pattern, in: html) { add(match) }
         }
         // أي رابط وسائط مباشر ظاهر في الصفحة
-        for match in regexMatches(#"https?:(?:\\?/){2}[^\s"'<>\\]+\.(?:mp4|mov|m4v|webm|mp3|m4a|aac|wav)(?:\?[^\s"'<>\\]*)?"#, in: html) {
+        for match in regexMatches(#"https?://[^\s"'<>]+?\.(?:mp4|mov|m4v|webm|mp3|m4a|aac|wav|ogg|jpg|jpeg|png|webp|gif)(?:\?[^\s"'<>]*)?"#, in: html) {
             add(match)
         }
         // ترتيب: المقاطع أولًا ثم الصوت ثم الصور

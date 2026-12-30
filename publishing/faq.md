@@ -6,7 +6,7 @@
 ج: لا. مساعدك الشخصي كله مدمج ويعمل فورًا بقدرات جهازك: رؤية وكلام ولغة واستخلاص.
 
 س: هل العدد حقيقي؟
-ج: نعم، 8296 أداة مسجلة فعليًا، والكتالوج داخل التطبيق يعدّها مع تفصيل العائلات وكيف حُسب.
+ج: نعم، 8204 أداة مسجلة فعليًا، والكتالوج داخل التطبيق يعدّها مع تفصيل العائلات وكيف حُسب.
 
 # Frequently asked questions
 Q: Are my files uploaded to a cloud?
@@ -16,4 +16,4 @@ Q: Do I need to connect a computer, download a model, or set anything up?
 A: No. Your personal assistant is fully built in and works instantly with your device capabilities: vision, speech, language, and extraction.
 
 Q: Is the tool count real?
-A: Yes, 8,296 actually registered tools, counted in the in-app catalog with a family breakdown and how it is made.
+A: Yes, 8,204 actually registered tools, counted in the in-app catalog with a family breakdown and how it is made.

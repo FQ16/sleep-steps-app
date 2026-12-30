@@ -13,7 +13,7 @@ enum PDFTools {
             throw FWError.msg("تعذر فتح المستند، قد يكون تالفًا: \(url.lastPathComponent)")
         }
         if doc.isLocked {
-            if password.isEmpty || !doc.unlock(withPassword: password) {
+            if password.isEmpty || !doc.unlock(withPassword: pdfPassword(password)) {
                 throw FWError.msg("المستند محمي بكلمة مرور، افتحه أولًا بأداة فتح مستند محمي")
             }
         }
@@ -312,11 +312,175 @@ enum PDFTools {
 
     // MARK: النص والبحث والتعرف
 
+    // MARK: تطبيع النص العربي المستخرج
+    // مستندات تُرسم بنظام آيفون قد تُستخرج بترتيب بصري معكوس أو بأشكال
+    // عرض عربية، فنعيدها لترتيبها المنطقي قبل عرضها أو البحث فيها.
+
+    private static let arabicPresentationForms: [Character: [UInt32]] = [
+            "ء": [0xfe80, 0x0, 0x0, 0x0],
+            "آ": [0xfe81, 0xfe82, 0x0, 0x0],
+            "أ": [0xfe83, 0xfe84, 0x0, 0x0],
+            "ؤ": [0xfe85, 0xfe86, 0x0, 0x0],
+            "إ": [0xfe87, 0xfe88, 0x0, 0x0],
+            "ئ": [0xfe89, 0xfe8a, 0xfe8b, 0xfe8c],
+            "ا": [0xfe8d, 0xfe8e, 0x0, 0x0],
+            "ب": [0xfe8f, 0xfe90, 0xfe91, 0xfe92],
+            "ة": [0xfe93, 0xfe94, 0x0, 0x0],
+            "ت": [0xfe95, 0xfe96, 0xfe97, 0xfe98],
+            "ث": [0xfe99, 0xfe9a, 0xfe9b, 0xfe9c],
+            "ج": [0xfe9d, 0xfe9e, 0xfe9f, 0xfea0],
+            "ح": [0xfea1, 0xfea2, 0xfea3, 0xfea4],
+            "خ": [0xfea5, 0xfea6, 0xfea7, 0xfea8],
+            "د": [0xfea9, 0xfeaa, 0x0, 0x0],
+            "ذ": [0xfeab, 0xfeac, 0x0, 0x0],
+            "ر": [0xfead, 0xfeae, 0x0, 0x0],
+            "ز": [0xfeaf, 0xfeb0, 0x0, 0x0],
+            "س": [0xfeb1, 0xfeb2, 0xfeb3, 0xfeb4],
+            "ش": [0xfeb5, 0xfeb6, 0xfeb7, 0xfeb8],
+            "ص": [0xfeb9, 0xfeba, 0xfebb, 0xfebc],
+            "ض": [0xfebd, 0xfebe, 0xfebf, 0xfec0],
+            "ط": [0xfec1, 0xfec2, 0xfec3, 0xfec4],
+            "ظ": [0xfec5, 0xfec6, 0xfec7, 0xfec8],
+            "ع": [0xfec9, 0xfeca, 0xfecb, 0xfecc],
+            "غ": [0xfecd, 0xfece, 0xfecf, 0xfed0],
+            "ف": [0xfed1, 0xfed2, 0xfed3, 0xfed4],
+            "ق": [0xfed5, 0xfed6, 0xfed7, 0xfed8],
+            "ك": [0xfed9, 0xfeda, 0xfedb, 0xfedc],
+            "ل": [0xfedd, 0xfede, 0xfedf, 0xfee0],
+            "م": [0xfee1, 0xfee2, 0xfee3, 0xfee4],
+            "ن": [0xfee5, 0xfee6, 0xfee7, 0xfee8],
+            "ه": [0xfee9, 0xfeea, 0xfeeb, 0xfeec],
+            "و": [0xfeed, 0xfeee, 0x0, 0x0],
+            "ى": [0xfeef, 0xfef0, 0xfbe8, 0xfbe9],
+            "ي": [0xfef1, 0xfef2, 0xfef3, 0xfef4],
+            "ٱ": [0xfb50, 0xfb51, 0x0, 0x0]
+        ]
+
+    private static let arabicRightJoining: Set<Character> = [
+        "ا", "أ", "إ", "آ", "د", "ذ", "ر", "ز", "و", "ؤ", "ة", "ى", "ٱ",
+    ]
+
+    static func normalizedExtractedText(_ raw: String) -> String {
+        raw.components(separatedBy: "\n").map { normalizeExtractedLine($0) }
+            .joined(separator: "\n")
+    }
+
+    private static func normalizeExtractedLine(_ line: String) -> String {
+        let hasPresentation = line.unicodeScalars.contains {
+            (0xFB50...0xFDFF).contains($0.value) || (0xFE70...0xFEFF).contains($0.value)
+        }
+        var text = line
+        if hasPresentation,
+           let folded = text.applyingTransform(StringTransform(rawValue: "NFKC"), reverse: false) {
+            text = folded
+        }
+        let hasArabic = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+        guard hasArabic else { return text }
+        let reversed = String(text.reversed())
+        if hasPresentation { return restoreLatinRuns(reversed) }
+        // ترتيب بصري بأحرف قياسية: نكشفه بكلمات عربية شائعة تظهر
+        // في المعكوس ولا تظهر في الأصل، حتى لا نفسد مستندًا سليمًا.
+        let common = ["في", "من", "على", "إلى", "صفحة", "نص", "هذا", "التي",
+                      "مع", "عن", "بعد", "قبل", "بين", "عند", "لدى", "غير"]
+        func score(_ value: String) -> Int {
+            let words = value.split { !$0.isLetter }.map(String.init)
+            return words.filter { common.contains($0) }.count
+        }
+        if score(reversed) > score(text) { return restoreLatinRuns(reversed) }
+        return text
+    }
+
+    /// بعد عكس سطر بصري تعود الكلمات اللاتينية والأرقام لاتجاهها الصحيح
+    private static func restoreLatinRuns(_ text: String) -> String {
+        var result = ""
+        var run = ""
+        func flush() {
+            result += String(run.reversed())
+            run = ""
+        }
+        for ch in text {
+            if ch.isASCII && (ch.isLetter || ch.isNumber) {
+                run.append(ch)
+            } else {
+                flush()
+                result.append(ch)
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// صيغ البحث: الأصلية، والمعكوسة بصريًا، والمشكّلة بأشكال العرض معكوسة
+    static func searchVariants(_ term: String) -> [String] {
+        var variants = [term, String(term.reversed())]
+        let chars = Array(term)
+        var shaped: [Character] = []
+        for (index, ch) in chars.enumerated() {
+            guard let forms = arabicPresentationForms[ch] else {
+                shaped.append(ch)
+                continue
+            }
+            let prevJoins = index > 0
+                && arabicPresentationForms[chars[index - 1]] != nil
+                && !arabicRightJoining.contains(chars[index - 1])
+            let nextJoins = index + 1 < chars.count
+                && arabicPresentationForms[chars[index + 1]] != nil
+                && !arabicRightJoining.contains(ch)
+            let formIndex: Int
+            switch (prevJoins, nextJoins) {
+            case (true, true): formIndex = 3
+            case (true, false): formIndex = 1
+            case (false, true): formIndex = 2
+            case (false, false): formIndex = 0
+            }
+            let code = forms[formIndex] != 0 ? forms[formIndex] : forms[0]
+            if code != 0, let scalar = Unicode.Scalar(code) {
+                shaped.append(Character(scalar))
+            } else {
+                shaped.append(ch)
+            }
+        }
+        variants.append(String(shaped.reversed()))
+        variants.append(String(shaped))
+        var seen = Set<String>()
+        return variants.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    static func findSelections(_ doc: PDFDocument, term: String) -> [PDFSelection] {
+        for variant in searchVariants(term) {
+            let selections = doc.findString(variant, withOptions: [.caseInsensitive])
+            if !selections.isEmpty { return selections }
+        }
+        // احتياط: تحديد من النص الخام لكل صفحة بصيغ البحث نفسها
+        var fallback: [PDFSelection] = []
+        for index in 0..<doc.pageCount {
+            guard let page = doc.page(at: index), let raw = page.string else { continue }
+            for variant in searchVariants(term) {
+                var searchRange = NSRange(location: 0, length: (raw as NSString).length)
+                while true {
+                    let found = (raw as NSString).range(
+                        of: variant, options: [.caseInsensitive], range: searchRange)
+                    if found.location == NSNotFound { break }
+                    if let selection = page.selection(for: found) {
+                        fallback.append(selection)
+                    }
+                    let next = found.location + max(1, found.length)
+                    if next >= (raw as NSString).length { break }
+                    searchRange = NSRange(location: next,
+                                          length: (raw as NSString).length - next)
+                }
+                if !fallback.isEmpty { break }
+            }
+        }
+        return fallback
+    }
+
+
     static func extractText(_ url: URL) throws -> String {
         let doc = try open(url)
         var parts: [String] = []
         for i in 0..<doc.pageCount {
-            let text = doc.page(at: i)?.string ?? ""
+            let text = normalizedExtractedText(doc.page(at: i)?.string ?? "")
             parts.append("--- صفحة \(i + 1) ---\n\(text)")
         }
         let joined = parts.joined(separator: "\n\n")
@@ -328,7 +492,7 @@ enum PDFTools {
 
     static func pageTexts(_ url: URL) throws -> [String] {
         let doc = try open(url)
-        return (0..<doc.pageCount).map { doc.page(at: $0)?.string ?? "" }
+        return (0..<doc.pageCount).map { normalizedExtractedText(doc.page(at: $0)?.string ?? "") }
     }
 
     static func ocrText(_ url: URL) throws -> String {
@@ -375,9 +539,22 @@ enum PDFTools {
     }
 
     static func search(_ url: URL, term: String) throws -> String {
+        if term.trimmingCharacters(in: .whitespaces).isEmpty {
+            throw FWError.msg("اكتب كلمة للبحث عنها")
+        }
         let doc = try open(url)
-        let selections = doc.findString(term, withOptions: [.caseInsensitive])
-        if selections.isEmpty { return "لم نجد «\(term)» في المستند." }
+        let selections = findSelections(doc, term: term)
+        if selections.isEmpty {
+            // بحث في النص المطبّع إن تعذر التحديد الهندسي
+            let needle = normalizedExtractedText(term).lowercased()
+            var hits: [String] = []
+            for (index, pageText) in (try pageTexts(url)).enumerated() {
+                let count = pageText.lowercased().components(separatedBy: needle).count - 1
+                if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
+            }
+            if hits.isEmpty { return "لم نجد «\(term)» في المستند." }
+            return (["وجدنا مواضع في النص:"] + hits).joined(separator: "\n")
+        }
         var lines = ["وجدنا \(selections.count) موضعًا:"]
         for sel in selections.prefix(60) {
             if let page = sel.pages.first {
@@ -429,8 +606,11 @@ enum PDFTools {
     }
 
     static func highlight(_ url: URL, term: String) throws -> (URL, String) {
+        if term.trimmingCharacters(in: .whitespaces).isEmpty {
+            throw FWError.msg("اكتب كلمة لتظليلها")
+        }
         let doc = try open(url)
-        let selections = doc.findString(term, withOptions: [.caseInsensitive])
+        let selections = findSelections(doc, term: term)
         if selections.isEmpty { throw FWError.msg("لم نجد «\(term)» في المستند") }
         for sel in selections {
             for page in sel.pages {
@@ -641,12 +821,25 @@ enum PDFTools {
 
     // MARK: حماية وبيانات ونماذج
 
+    /// كلمات مرور المستندات القياسية لا تقبل العربية، فنحوّل أي كلمة
+    /// غير لاتينية تحويلًا ثابتًا يطبق نفسه عند الحماية والفتح والفك،
+    /// فيعمل داخل التطبيق بكلمة المستخدم نفسها دون فشل.
+    static func pdfPassword(_ password: String) -> String {
+        let latin1 = password.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value <= 0xFF }
+        if latin1 && !password.isEmpty { return password }
+        return "ENE-" + String(Files.sha256(data: Data(password.utf8)).prefix(32))
+    }
+
     static func protect(_ url: URL, password: String) throws -> URL {
+        if password.isEmpty { throw FWError.msg("اكتب كلمة مرور للحماية") }
         let doc = try open(url)
         let dest = Files.outputURL(base: url.lastPathComponent, suffix: "محمي", ext: "pdf")
+        let user = pdfPassword(password)
+        // كلمة مالك مختلفة عن كلمة الفتح كما تتطلب الحماية القياسية
+        let owner = "ENE-owner-" + String(Files.sha256(data: Data((password + "#owner").utf8)).prefix(24))
         let options: [PDFDocumentWriteOption: Any] = [
-            .userPasswordOption: password,
-            .ownerPasswordOption: password,
+            .userPasswordOption: user,
+            .ownerPasswordOption: owner,
         ]
         if !doc.write(to: dest, withOptions: options) { throw FWError.msg("فشل حماية المستند") }
         return dest
@@ -654,7 +847,7 @@ enum PDFTools {
 
     static func unlock(_ url: URL, password: String) throws -> URL {
         guard let doc = PDFDocument(url: url) else { throw FWError.msg("تعذر فتح المستند") }
-        if doc.isLocked && !doc.unlock(withPassword: password) {
+        if doc.isLocked && !doc.unlock(withPassword: pdfPassword(password)) {
             throw FWError.msg("كلمة المرور غير صحيحة")
         }
         return try save(doc, base: url.lastPathComponent, suffix: "مفتوح")

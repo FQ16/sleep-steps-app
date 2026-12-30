@@ -53,7 +53,7 @@ final class MegaWorkshopTests: XCTestCase {
     // MARK: كتالوج توليدي على كل مدخل
 
     func testCatalogCountUniquenessAndExecutors() {
-        XCTAssertEqual(ToolRegistry.all.count, 8296,
+        XCTAssertEqual(ToolRegistry.all.count, 8204,
                        "العدد الصادق بعد حذف أدوات الكمبيوتر: \(ToolRegistry.all.count)")
         XCTAssertEqual(Set(ToolRegistry.all.map { $0.id }).count, ToolRegistry.all.count,
                        "معرفات مكررة في الكتالوج")

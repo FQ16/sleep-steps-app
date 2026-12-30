@@ -174,7 +174,8 @@ enum OfficeTools {
             guard let page = doc.page(at: i) else { continue }
             let image = PDFTools.renderPageImage(page, scale: 1.5)
             let imageData = image.jpegData(compressionQuality: 0.8) ?? Data()
-            let text = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = PDFTools.normalizedExtractedText(page.string ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             let firstLine = text.components(separatedBy: "\n").first ?? "شريحة \(i + 1)"
             let slide = """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
