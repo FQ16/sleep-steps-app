@@ -212,10 +212,11 @@ enum PDFTools {
         for (index, lines) in pages.enumerated() {
             let contentID = pageObjectIDs[index] + 1
             let imageID = pageObjectIDs[index] + 2
-            objects.append(Data(
+            let pageObject: String =
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 \(Int(pageSize.width)) \(Int(pageSize.height))] "
                 + "/Resources << /Font << /F1 3 0 R >> /XObject << /Im0 \(imageID) 0 R >> >> "
-                + "/Contents \(contentID) 0 R >>".utf8))
+                + "/Contents \(contentID) 0 R >>"
+            objects.append(Data(pageObject.utf8))
             var content = "q \(Int(pageSize.width)) 0 0 \(Int(pageSize.height)) 0 0 cm /Im0 Do Q\n"
             for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
                 let hex = line.text.utf16.map { String(format: "%04X", $0) }.joined()
