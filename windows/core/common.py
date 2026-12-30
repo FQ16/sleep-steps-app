@@ -97,28 +97,55 @@ def require_file(p):
         raise FileNotFoundError(f"الملف غير موجود: {p}")
     return Path(p)
 
+def _tool_filenames(name):
+    """أسماء الملف التنفيذي حسب النظام: ويندوز بامتداده أولًا."""
+    if sys.platform.startswith("win"):
+        return [name + ".exe", name]
+    return [name]
+
+def find_bundled_tool(name):
+    """حل مسار أداة خارجية: المضمّنة مع التطبيق أولًا ثم مسار النظام.
+
+    لا يُرجع اسمًا عاريًا أبدًا؛ ويندوز لا يجد الأداة المضمّنة في
+    bin/ إن نوديت باسمها فقط لأنها ليست في مسار النظام. يعمل من
+    المصدر (bin/ بجانب المشروع) ومجمّعًا في ملف واحد (داخل
+    _MEIPASS) وبجانب الملف التنفيذي نفسه.
+    """
+    roots = [resource_root(), Path(__file__).resolve().parent.parent,
+             Path(sys.executable).resolve().parent]
+    seen = set()
+    for here in roots:
+        if str(here) in seen:
+            continue
+        seen.add(str(here))
+        for filename in _tool_filenames(name):
+            for cand in [here / "bin" / filename, here / filename]:
+                if cand.is_file():
+                    return str(cand)
+    for filename in _tool_filenames(name):
+        found = shutil.which(filename)
+        if found:
+            return found
+    return None
+
 def find_ffmpeg():
     """البحث عن محرك الوسائط داخل التطبيق أولًا ثم في النظام."""
-    roots = [resource_root(), Path(__file__).resolve().parent.parent]
-    exe_dir = Path(sys.executable).resolve().parent
-    roots.append(exe_dir)
-    for here in roots:
-        for cand in [here / "bin" / "ffmpeg.exe", here / "ffmpeg.exe",
-                     here / "bin" / "ffmpeg", here / "ffmpeg"]:
-            if cand.exists():
-                return str(cand)
-    return shutil.which("ffmpeg")
+    return find_bundled_tool("ffmpeg")
 
 def find_ffprobe():
     ff = find_ffmpeg()
     if ff:
         probe = Path(ff).with_name("ffprobe" + Path(ff).suffix)
-        if probe.exists():
+        if probe.is_file():
             return str(probe)
-    return shutil.which("ffprobe")
+    return find_bundled_tool("ffprobe")
 
 def ffmpeg_available():
     return find_ffmpeg() is not None
 
+def find_tesseract():
+    """محرك التعرف على النص: المضمّن أولًا ثم مسار النظام."""
+    return find_bundled_tool("tesseract")
+
 def tesseract_available():
-    return shutil.which("tesseract") is not None
+    return find_tesseract() is not None

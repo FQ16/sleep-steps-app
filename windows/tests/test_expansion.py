@@ -15,7 +15,7 @@ def _energy_root():
 sys.path.insert(0, str(_energy_root()))
 
 from core.registry import all_tools, tool_by_id, search_tools, count_breakdown
-from core.common import ffmpeg_available
+from core.common import ffmpeg_available, find_ffmpeg
 
 SAMPLE_TEXT = ("التعلم العميق هو فرع من الذكاء الاصطناعي يعتمد على الشبكات العصبية. "
                "الشبكة العصبية هي نموذج حسابي مستوحى من الدماغ. "
@@ -186,10 +186,11 @@ class Fixtures:
         with tarfile.open(cls.tar_file, "w:gz") as t:
             t.add(cls.txt, arcname="note.txt")
         cls.video = cls.audio = None
-        if ffmpeg_available():
+        ffmpeg = find_ffmpeg()
+        if ffmpeg:
             cls.video = str(root / "clip.mp4")
             subprocess.run(
-                ["ffmpeg", "-y", "-f", "lavfi", "-i",
+                [ffmpeg, "-y", "-f", "lavfi", "-i",
                  "testsrc=duration=2:size=320x240:rate=15",
                  "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
                  "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
@@ -197,7 +198,7 @@ class Fixtures:
                 capture_output=True, check=True)
             cls.audio = str(root / "sound.mp3")
             subprocess.run(
-                ["ffmpeg", "-y", "-f", "lavfi", "-i",
+                [ffmpeg, "-y", "-f", "lavfi", "-i",
                  "sine=frequency=660:duration=2", cls.audio],
                 capture_output=True, check=True)
         return cls

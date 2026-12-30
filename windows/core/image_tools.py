@@ -3,7 +3,7 @@
 import os, io, math
 from pathlib import Path
 from PIL import Image, ImageOps, ImageFilter, ImageEnhance, ImageDraw, ImageFont
-from .common import out_path, result, require_file, human_size, font_path, shape
+from .common import out_path, result, require_file, human_size, font_path, shape, find_tesseract
 
 PRESETS = {"واتساب": (1600, 1600), "انستقرام-مربع": (1080, 1080), "انستقرام-طولي": (1080, 1350),
            "يوتيوب-مصغرة": (1280, 720), "خلفية-جوال": (1170, 2532), "طباعة": (2480, 3508)}
@@ -262,10 +262,11 @@ def image_info(files, out_dir):
     return result([p], "\n".join(lines[:10]))
 
 def ocr_image(file, out_dir, lang="ara+eng"):
-    import shutil, subprocess
-    if not shutil.which("tesseract"):
+    import subprocess
+    tesseract = find_tesseract()
+    if not tesseract:
         raise RuntimeError("محرك التعرف على النص غير متوفر على هذا الجهاز")
-    proc = subprocess.run(["tesseract", str(require_file(file)), "stdout", "-l", lang], capture_output=True)
+    proc = subprocess.run([tesseract, str(require_file(file)), "stdout", "-l", lang], capture_output=True)
     text = proc.stdout.decode("utf-8", "replace")
     p = out_path(out_dir, "نص-الصورة.txt"); p.write_text(text, encoding="utf-8")
     return result([p], text[:300] or "لم يتم العثور على نص")

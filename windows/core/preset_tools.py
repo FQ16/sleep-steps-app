@@ -724,7 +724,7 @@ def build_media_command(kind, preset, src, dst, extra_src=""):
     الاختبارات تتحقق من الأمر لكل أداة وسائط، والتشغيل الفعلي يتم
     لعينة ممثلة واسعة حتى لا نشغل آلاف العمليات الثقيلة.
     """
-    ff = find_ffmpeg() or "ffmpeg"
+    ff = _ffmpeg()
     p = dict(preset or {})
     src, dst = str(src), str(dst)
     if kind == "video_convert":

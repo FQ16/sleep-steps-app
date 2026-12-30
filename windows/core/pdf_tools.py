@@ -3,7 +3,7 @@
 import os, io, csv, html, datetime
 from pathlib import Path
 import pymupdf
-from .common import out_path, result, require_file, parse_pages, human_size, font_path, shape
+from .common import out_path, result, require_file, parse_pages, human_size, font_path, shape, find_tesseract
 
 PAGE_SIZES = {"A4": (595, 842), "A5": (420, 595), "Letter": (612, 792), "Legal": (612, 1008)}
 
@@ -758,13 +758,14 @@ def info(file, out_dir, password=""):
 
 def ocr_pdf(file, out_dir, lang="ara+eng"):
     """يعمل فقط عند توفر محرك التعرف على الجهاز."""
-    import shutil, subprocess
-    if not shutil.which("tesseract"):
+    import subprocess
+    tesseract = find_tesseract()
+    if not tesseract:
         raise RuntimeError("محرك التعرف على النص غير متوفر على هذا الجهاز")
     doc = _open(file); texts = []
     for page in doc:
         pix = page.get_pixmap(dpi=250)
-        proc = subprocess.run(["tesseract", "stdin", "stdout", "-l", lang],
+        proc = subprocess.run([tesseract, "stdin", "stdout", "-l", lang],
                               input=pix.tobytes("png"), capture_output=True)
         texts.append(proc.stdout.decode("utf-8", "replace"))
     doc.close()
