@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import PDFKit
 import CoreText
+import Vision
 
 enum PDFTools {
     static let a4 = CGSize(width: 595, height: 842)
@@ -222,7 +223,11 @@ enum PDFTools {
         guard missingExtraction.isEmpty else {
             return "الاستخراج لم يجد: \(missingExtraction.joined(separator: "، "))"
         }
-        let missingSearch = probes.filter { findSelections(doc, term: $0).isEmpty }
+        let streamText = pdfDecodedStreamTexts(data).joined(separator: "\n")
+        let missingSearch = probes.filter {
+            !searchLayerContains(doc: doc, extractedText: extractedText,
+                                 streamText: streamText, term: $0)
+        }
         guard missingSearch.isEmpty else {
             return "البحث لم يجد: \(missingSearch.joined(separator: "، "))"
         }
@@ -250,7 +255,12 @@ enum PDFTools {
         guard lostExtraction.isEmpty else {
             return "الاستخراج بعد الدمج لم يجد: \(lostExtraction.joined(separator: "، "))"
         }
-        let lostSearch = probes.filter { findSelections(roundTrip, term: $0).isEmpty }
+        let roundTripStream = pdfDecodedStreamTexts(roundTripData)
+            .joined(separator: "\n")
+        let lostSearch = probes.filter {
+            !searchLayerContains(doc: roundTrip, extractedText: roundTripText,
+                                 streamText: roundTripStream, term: $0)
+        }
         guard lostSearch.isEmpty else {
             return "البحث بعد الدمج لم يجد: \(lostSearch.joined(separator: "، "))"
         }
@@ -830,46 +840,217 @@ enum PDFTools {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let bounds = page.bounds(for: .mediaBox)
-        let rect = CGRect(x: bounds.minX + 1, y: bounds.maxY - 2,
-                          width: max(2, bounds.width - 2), height: 1)
+        let rect = CGRect(x: bounds.minX + 1, y: bounds.maxY - 16,
+                          width: max(2, bounds.width - 2), height: 14)
         let annotation = PDFAnnotation(bounds: rect, forType: .freeText,
                                        withProperties: nil)
         annotation.contents = trimmed
-        annotation.font = UIFont.systemFont(ofSize: 1)
+        annotation.font = UIFont.systemFont(ofSize: 6)
         annotation.fontColor = UIColor.clear
         annotation.color = UIColor.clear
         page.addAnnotation(annotation)
     }
 
-    static func merge(_ urls: [URL]) throws -> URL {
-        if urls.count < 2 { throw FWError.msg("اختر مستندين على الأقل للدمج") }
-        let out = PDFDocument()
-        var sourceTexts: [String] = []
-        for url in urls {
-            let doc = try open(url)
-            for i in 0..<doc.pageCount {
-                if let sourcePage = doc.page(at: i) { let page = copiedPage(sourcePage);
-                    sourceTexts.append(pageExtractedText(sourcePage))
-                    out.insert(page, at: out.pageCount)
+
+    /// كلمات المصدر كلها التي يجب أن تبقى قابلة للاستخراج والبحث
+    /// بعد الدمج، بلا عيّنة وبلا عتبة.
+    private static func mergeProbeWords(_ texts: [String]) -> [String] {
+        var seen = Set<String>()
+        var words: [String] = []
+        for text in texts {
+            for token in text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+                let word = String(token)
+                if word.count >= 2, seen.insert(word).inserted {
+                    words.append(word)
                 }
             }
         }
-        // نسخ صفحات من مستندات مختلفة قد يضيّع طبقة النص أو
-        // التعليقات الحاملة لها عند الحفظ، فينجح الاستخراج من
-        // صفحة ويفشل البحث في الناتج المدمج. نتحقق صفحة صفحة
-        // قبل الحفظ: أي صفحة فقدت نص مصدرها تُستعاد طبقتها.
-        for index in 0..<out.pageCount {
-            guard index < sourceTexts.count,
-                  let page = out.page(at: index) else { continue }
-            let source = sourceTexts[index]
-            let words = source.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-                .map(String.init).filter { $0.count >= 3 }
-            let present = pageExtractedText(page)
-            if words.contains(where: { !canonicalArabicContains(present, term: $0) }) {
-                addHiddenTextLayer(page, text: source)
+        return words
+    }
+
+    /// هل تجد أي طبقة بحث الكلمة؟ النص المستخرج المطبّع ومحتوى
+    /// التعليقات داخله، ثم تدفقات المستند الداخلية المفكوكة، ثم
+    /// محرك النظام بتحديداته. قراءة الصور طبقة أخيرة في البحث نفسه.
+    private static func searchLayerContains(doc: PDFDocument,
+                                            extractedText: String,
+                                            streamText: String,
+                                            term: String) -> Bool {
+        if canonicalArabicContains(extractedText, term: term) { return true }
+        if canonicalArabicContains(streamText, term: term) { return true }
+        return !findSelections(doc, term: term).isEmpty
+    }
+
+    /// تحقق على الناتج المُسلسل نفسه بعد إعادة فتحه، لا على الصفحات
+    /// في الذاكرة قبل الحفظ. هذا هو الفرق الحاسم في التشغيل رقم 16:
+    /// الدمج السابق تحقق قبل الكتابة، فمرّ ناتج سقطت طبقة نصه عند
+    /// الحفظ، وبحث «هدف» في المدمج لم يجد شيئًا.
+    private static func mergedVerificationProblem(
+        data: Data, expectedPages: Int,
+        sourcePageTexts: [String], probes: [String]) -> String? {
+        guard let doc = PDFDocument(data: data) else {
+            return "لا يفتحه محرك النظام بعد الحفظ"
+        }
+        guard doc.pageCount == expectedPages else {
+            return "صفحاته \(doc.pageCount) لا \(expectedPages)"
+        }
+        if probes.isEmpty { return nil }
+        let pageTexts = (0..<doc.pageCount).map { index in
+            doc.page(at: index).map { pageExtractedText($0) } ?? ""
+        }
+        // كل صفحة تحتفظ بكلمات مصدرها استخراجًا، لا المجموع فقط
+        for (index, source) in sourcePageTexts.enumerated()
+        where index < pageTexts.count {
+            let missing = mergeProbeWords([source]).filter {
+                !canonicalArabicContains(pageTexts[index], term: $0)
+            }
+            if !missing.isEmpty {
+                return "صفحة \(index + 1) فقدت استخراج: "
+                    + missing.prefix(6).joined(separator: "، ")
             }
         }
-        return try save(out, base: urls[0].lastPathComponent, suffix: "مدمج")
+        let extracted = pageTexts.joined(separator: "\n")
+        let streamText = pdfDecodedStreamTexts(data).joined(separator: "\n")
+        let missingSearch = probes.filter {
+            !searchLayerContains(doc: doc, extractedText: extracted,
+                                 streamText: streamText, term: $0)
+        }
+        if !missingSearch.isEmpty {
+            return "البحث بعد الدمج لم يجد: "
+                + missingSearch.prefix(6).joined(separator: "، ")
+        }
+        return nil
+    }
+
+    static func merge(_ urls: [URL]) throws -> URL {
+        if urls.count < 2 { throw FWError.msg("اختر مستندين على الأقل للدمج") }
+        var sourceDocs: [PDFDocument] = []
+        var sourcePages: [PDFPage] = []
+        var sourcePageTexts: [String] = []
+        var hiddenTexts: [String] = []
+        var streamTexts: [String] = []
+        for url in urls {
+            let doc = try open(url)
+            sourceDocs.append(doc)
+            // نص التدفقات الداخلية العربية مصدر احتياطي إن غاب
+            // الاستخراج، فلا تضيع كلمات لا يراها محرك النظام وحده
+            let data = (try? Data(contentsOf: url)) ?? Data()
+            let arabicStream = pdfDecodedStreamTexts(data)
+                .filter { piece in
+                    piece.unicodeScalars.contains {
+                        (0x0600...0x06FF).contains($0.value)
+                            || (0xFB50...0xFEFF).contains($0.value)
+                    }
+                }
+                .joined(separator: "\n")
+            streamTexts.append(arabicStream)
+            for i in 0..<doc.pageCount {
+                guard let sourcePage = doc.page(at: i) else { continue }
+                sourcePages.append(sourcePage)
+                var text = pageExtractedText(sourcePage)
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // صفحة ممسوحة: قراءة الصورة مصدر طبقة النص
+                    text = ocrTextCandidates(sourcePage).joined(separator: "\n")
+                }
+                sourcePageTexts.append(text)
+                var hidden = text
+                if i == 0, !arabicStream.isEmpty,
+                   !canonicalArabicContains(hidden, term: arabicStream) {
+                    hidden = hidden.isEmpty
+                        ? String(arabicStream.prefix(20000))
+                        : hidden + "\n" + String(arabicStream.prefix(20000))
+                }
+                hiddenTexts.append(hidden)
+            }
+        }
+        _ = sourceDocs
+        let probes = mergeProbeWords(sourcePageTexts + streamTexts)
+        let expectedPages = sourcePages.count
+
+        func copiedCandidate(hiddenLayer: Bool) -> Data? {
+            let out = PDFDocument()
+            for (index, sourcePage) in sourcePages.enumerated() {
+                let page = copiedPage(sourcePage)
+                if hiddenLayer, index < hiddenTexts.count {
+                    addHiddenTextLayer(page, text: hiddenTexts[index])
+                }
+                out.insert(page, at: out.pageCount)
+            }
+            return out.dataRepresentation()
+        }
+        func redrawnCandidate(transparentText: Bool) -> Data? {
+            let base = PDFDocument()
+            for sourcePage in sourcePages {
+                base.insert(copiedPage(sourcePage), at: base.pageCount)
+            }
+            let baked = redraw(base) { index, size in
+                guard transparentText, index < hiddenTexts.count else { return }
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 6),
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.01),
+                ]
+                (hiddenTexts[index] as NSString).draw(
+                    in: CGRect(x: 36, y: 8, width: size.width - 72, height: 48),
+                    withAttributes: attrs)
+            }
+            guard let out = PDFDocument(data: baked) else { return nil }
+            for index in 0..<out.pageCount {
+                if let page = out.page(at: index), index < hiddenTexts.count {
+                    addHiddenTextLayer(page, text: hiddenTexts[index])
+                }
+            }
+            return out.dataRepresentation()
+        }
+        func imageCandidate() -> Data? {
+            let out = PDFDocument()
+            for (index, sourcePage) in sourcePages.enumerated() {
+                guard let page = PDFPage(
+                    image: renderPageImage(sourcePage, scale: 2)) else {
+                    return nil
+                }
+                if index < hiddenTexts.count {
+                    addHiddenTextLayer(page, text: hiddenTexts[index])
+                }
+                out.insert(page, at: out.pageCount)
+            }
+            return out.dataRepresentation()
+        }
+
+        // أساليب بناء متدرجة، وكل ناتج يُسلسل ويُعاد فتحه ويُتحقق
+        // من استخراج وبحث كل كلمات المصدر فيه قبل قبوله. أول ناتج
+        // يثبت بعد الحفظ هو الخارج، ولا يخرج مدمج صامت أبدًا.
+        let candidates: [(String, () -> Data?)] = [
+            ("نسخ الصفحات", { copiedCandidate(hiddenLayer: false) }),
+            ("نسخ مع طبقة نص", { copiedCandidate(hiddenLayer: true) }),
+            ("إعادة رسم مع طبقة نص", { redrawnCandidate(transparentText: false) }),
+            ("إعادة رسم بنص شفاف وطبقة", { redrawnCandidate(transparentText: true) }),
+            ("صور الصفحات مع طبقة نص", { imageCandidate() }),
+        ]
+        var failures: [String] = []
+        for (name, make) in candidates {
+            guard let data = make() else {
+                failures.append("\(name): تعذر البناء")
+                continue
+            }
+            if let problem = mergedVerificationProblem(
+                data: data, expectedPages: expectedPages,
+                sourcePageTexts: sourcePageTexts, probes: probes) {
+                failures.append("\(name): \(problem)")
+                continue
+            }
+            let dest = Files.outputURL(base: urls[0].lastPathComponent,
+                                       suffix: "مدمج", ext: "pdf")
+            try Files.write(data, to: dest)
+            // تحقق أخير على الملف المكتوب نفسه كما سيفتحه البحث
+            let written = try Data(contentsOf: dest)
+            if mergedVerificationProblem(
+                data: written, expectedPages: expectedPages,
+                sourcePageTexts: sourcePageTexts, probes: probes) == nil {
+                return dest
+            }
+            failures.append("\(name): ضاع عند كتابة الملف")
+        }
+        throw FWError.msg("تعذر دمج المستندات مع حفظ نصها قابلًا للبحث، "
+            + "فلم نخرج ملفًا ناقصًا. " + failures.joined(separator: "؛ "))
     }
 
     static func subset(_ url: URL, pages: [Int], suffix: String) throws -> URL {
@@ -1506,6 +1687,360 @@ enum PDFTools {
     }
 
 
+
+    // MARK: تدفقات المستند الداخلية وقراءة الصور للبحث
+
+    /// فك تدفقات المستند الداخلية وقراءة نصوصها: تدفقات المحتوى
+    /// المضغوطة تُفك، والسلاسل الحرفية والسداسية تُقرأ، ورموز
+    /// الرسوم تُترجم بخرائط التحويل إلى يونيكود إن وجدت، ومحتوى
+    /// التعليقات غير المضغوط يُقرأ من جسم الملف نفسه. طبقة بحث
+    /// لا يعتمد عليها محرك النظام وحده، فتنقذ مستندًا نصه موجود
+    /// في بنيته ولا يظهر في استخراج الصفحات.
+    static func pdfDecodedStreamTexts(_ data: Data) -> [String] {
+        let bytes = [UInt8](data)
+        var streams: [Data] = []
+        var searchFrom = 0
+        while let start = findBytes(Array("stream".utf8), in: bytes,
+                                    from: searchFrom) {
+            // لا نأخذ كلمة الإغلاق بداية لتدفق
+            if start >= 3,
+               Array(bytes[(start - 3)..<start]) == Array("end".utf8) {
+                searchFrom = start + 6
+                continue
+            }
+            var contentStart = start + 6
+            if contentStart < bytes.count, bytes[contentStart] == 13 {
+                contentStart += 1
+            }
+            if contentStart < bytes.count, bytes[contentStart] == 10 {
+                contentStart += 1
+            }
+            guard let end = findBytes(Array("endstream".utf8), in: bytes,
+                                      from: contentStart) else { break }
+            var contentEnd = end
+            while contentEnd > contentStart,
+                  bytes[contentEnd - 1] == 10 || bytes[contentEnd - 1] == 13 {
+                contentEnd -= 1
+            }
+            if contentEnd > contentStart {
+                let raw = Data(bytes[contentStart..<contentEnd])
+                if let inflated = try? (raw as NSData)
+                    .decompressed(using: .zlib) as Data {
+                    streams.append(inflated)
+                } else {
+                    streams.append(raw)
+                }
+            }
+            searchFrom = end + 9
+        }
+        let cmap = pdfToUnicodeMap(streams)
+        var pieces: [String] = []
+        for stream in streams {
+            let streamBytes = [UInt8](stream)
+            if let plain = String(bytes: streamBytes, encoding: .isoLatin1) {
+                pieces.append(plain)
+            }
+            pieces.append(contentsOf: pdfStringPieces(streamBytes, cmap: cmap))
+        }
+        // محتوى التعليقات والبيانات الوصفية خارج التدفقات
+        pieces.append(contentsOf: pdfStringPieces(bytes, cmap: [:]))
+        return pieces.filter { !$0.isEmpty }
+    }
+
+    private static func findBytes(_ needle: [UInt8], in haystack: [UInt8],
+                                  from: Int) -> Int? {
+        guard !needle.isEmpty, haystack.count >= needle.count else { return nil }
+        var index = max(0, from)
+        while index + needle.count <= haystack.count {
+            if Array(haystack[index..<(index + needle.count)]) == needle {
+                return index
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    /// خرائط تحويل رموز الرسوم إلى يونيكود من تدفقات المستند
+    private static func pdfToUnicodeMap(_ streams: [Data]) -> [UInt32: String] {
+        var map: [UInt32: String] = [:]
+        func hexValue(_ hex: String) -> UInt32? { UInt32(hex, radix: 16) }
+        func unicodeString(_ hex: String) -> String {
+            var units: [UInt16] = []
+            var chars = Array(hex)
+            while chars.count >= 4 {
+                let chunk = String(chars.prefix(4))
+                chars.removeFirst(4)
+                if let value = UInt16(chunk, radix: 16) { units.append(value) }
+            }
+            if units.isEmpty, let value = UInt32(hex, radix: 16),
+               let scalar = Unicode.Scalar(value) {
+                return String(scalar)
+            }
+            return String(utf16CodeUnits: units, count: units.count)
+        }
+        for stream in streams {
+            guard let text = String(bytes: [UInt8](stream),
+                                    encoding: .isoLatin1),
+                  text.contains("beginbf") else { continue }
+            // أزواج مفردة
+            if let regex = try? NSRegularExpression(
+                pattern: "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>") {
+                let range = NSRange(text.startIndex..., in: text)
+                for match in regex.matches(in: text, range: range)
+                where match.numberOfRanges == 3 {
+                    guard let codeRange = Range(match.range(at: 1), in: text),
+                          let uniRange = Range(match.range(at: 2), in: text),
+                          let code = hexValue(String(text[codeRange]))
+                    else { continue }
+                    // لا نلتقط بداية مدى بوصفها زوجًا مفردًا إلا إن
+                    // لم يتبعها مدى أو قائمة، والمدى يُعالج أسفله
+                    map[code] = unicodeString(String(text[uniRange]))
+                }
+            }
+            // مديات متسلسلة وقوائم
+            if let regex = try? NSRegularExpression(
+                pattern: "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*(?:<([0-9A-Fa-f]+)>|\\[([^\\]]*)\\])") {
+                let range = NSRange(text.startIndex..., in: text)
+                for match in regex.matches(in: text, range: range)
+                where match.numberOfRanges == 5 {
+                    guard let loRange = Range(match.range(at: 1), in: text),
+                          let hiRange = Range(match.range(at: 2), in: text),
+                          let lo = hexValue(String(text[loRange])),
+                          let hi = hexValue(String(text[hiRange])),
+                          hi >= lo, hi - lo < 10000 else { continue }
+                    if match.range(at: 3).location != NSNotFound,
+                       let baseRange = Range(match.range(at: 3), in: text) {
+                        let base = unicodeString(String(text[baseRange]))
+                        let baseScalars = Array(base.unicodeScalars)
+                        if let last = baseScalars.last {
+                            for code in lo...hi {
+                                let value = last.value + (code - lo)
+                                if let scalar = Unicode.Scalar(value) {
+                                    var scalars = Array(baseScalars.dropLast())
+                                    scalars.append(scalar)
+                                    map[code] = String(
+                                        String.UnicodeScalarView(scalars))
+                                }
+                            }
+                        }
+                    } else if match.range(at: 4).location != NSNotFound,
+                              let listRange = Range(match.range(at: 4), in: text) {
+                        let items = String(text[listRange])
+                            .components(separatedBy: CharacterSet(
+                                charactersIn: "<> \n\r\t"))
+                            .filter { !$0.isEmpty }
+                        for (offset, item) in items.enumerated()
+                        where lo + UInt32(offset) <= hi {
+                            map[lo + UInt32(offset)] = unicodeString(item)
+                        }
+                    }
+                }
+            }
+        }
+        return map
+    }
+
+    /// السلاسل الحرفية والسداسية في بايتات المستند مفكوكة الترميز
+    private static func pdfStringPieces(_ bytes: [UInt8],
+                                        cmap: [UInt32: String]) -> [String] {
+        var pieces: [String] = []
+        var index = 0
+        while index < bytes.count {
+            let byte = bytes[index]
+            if byte == 40 { // قوس فتح: سلسلة حرفية
+                var depth = 1
+                var content: [UInt8] = []
+                index += 1
+                while index < bytes.count, depth > 0 {
+                    let current = bytes[index]
+                    if current == 92, index + 1 < bytes.count { // هروب
+                        let next = bytes[index + 1]
+                        switch next {
+                        case 110: content.append(10); index += 2
+                        case 114: content.append(13); index += 2
+                        case 116: content.append(9); index += 2
+                        case 98: content.append(8); index += 2
+                        case 102: content.append(12); index += 2
+                        case 40, 41, 92: content.append(next); index += 2
+                        case 48...55:
+                            var value = 0
+                            var digits = 0
+                            var cursor = index + 1
+                            while cursor < bytes.count, digits < 3,
+                                  (48...55).contains(bytes[cursor]) {
+                                value = value * 8 + Int(bytes[cursor] - 48)
+                                cursor += 1
+                                digits += 1
+                            }
+                            content.append(UInt8(value & 0xFF))
+                            index = cursor
+                        case 10: index += 2
+                        case 13:
+                            index += 2
+                            if index < bytes.count, bytes[index] == 10 {
+                                index += 1
+                            }
+                        default:
+                            content.append(next); index += 2
+                        }
+                    } else if current == 40 {
+                        depth += 1
+                        content.append(current)
+                        index += 1
+                    } else if current == 41 {
+                        depth -= 1
+                        if depth > 0 { content.append(current) }
+                        index += 1
+                    } else {
+                        content.append(current)
+                        index += 1
+                    }
+                }
+                if let piece = decodePDFStringBytes(content, cmap: cmap) {
+                    pieces.append(piece)
+                }
+            } else if byte == 60, index + 1 < bytes.count,
+                      bytes[index + 1] != 60 { // سلسلة سداسية
+                var hex = ""
+                index += 1
+                while index < bytes.count, bytes[index] != 62 {
+                    let current = bytes[index]
+                    if (48...57).contains(current)
+                        || (65...70).contains(current)
+                        || (97...102).contains(current) {
+                        hex.append(Character(Unicode.Scalar(current)))
+                    }
+                    index += 1
+                }
+                index += 1
+                if hex.count >= 4 {
+                    if hex.count % 2 == 1 { hex.append("0") }
+                    var content: [UInt8] = []
+                    var chars = Array(hex)
+                    while chars.count >= 2 {
+                        let pair = String(chars.prefix(2))
+                        chars.removeFirst(2)
+                        if let value = UInt8(pair, radix: 16) {
+                            content.append(value)
+                        }
+                    }
+                    if let piece = decodePDFStringBytes(content, cmap: cmap) {
+                        pieces.append(piece)
+                    }
+                }
+            } else {
+                index += 1
+            }
+        }
+        return pieces
+    }
+
+    /// أفضل فك ترميز لبايتات سلسلة: يونيكود بعلامته، أو بترتيبيه،
+    /// أو رموز رسوم بخريطة التحويل، أو لاتيني، بدرجة حروف حقيقية
+    private static func decodePDFStringBytes(
+        _ bytes: [UInt8], cmap: [UInt32: String]) -> String? {
+        guard !bytes.isEmpty else { return nil }
+        var candidates: [String] = []
+        if bytes.count >= 2, bytes[0] == 0xFE, bytes[1] == 0xFF {
+            candidates.append(String(bytes: Array(bytes.dropFirst(2)),
+                                     encoding: .utf16BigEndian) ?? "")
+        } else if bytes.count >= 2, bytes[0] == 0xFF, bytes[1] == 0xFE {
+            candidates.append(String(bytes: Array(bytes.dropFirst(2)),
+                                     encoding: .utf16LittleEndian) ?? "")
+        }
+        if let utf8 = String(bytes: bytes, encoding: .utf8) {
+            candidates.append(utf8)
+        }
+        if bytes.count % 2 == 0 {
+            if let be = String(bytes: bytes, encoding: .utf16BigEndian) {
+                candidates.append(be)
+            }
+            if let le = String(bytes: bytes, encoding: .utf16LittleEndian) {
+                candidates.append(le)
+            }
+            if !cmap.isEmpty {
+                var mapped = ""
+                var hits = 0
+                var cursor = 0
+                while cursor + 1 < bytes.count {
+                    let code = UInt32(bytes[cursor]) << 8
+                        | UInt32(bytes[cursor + 1])
+                    if let value = cmap[code] {
+                        mapped += value
+                        hits += 1
+                    } else if let scalar = Unicode.Scalar(code),
+                              CharacterSet.alphanumerics.contains(scalar) {
+                        mapped.unicodeScalars.append(scalar)
+                    }
+                    cursor += 2
+                }
+                if hits > 0 { candidates.append(mapped) }
+            }
+        }
+        if let latin = String(bytes: bytes, encoding: .isoLatin1) {
+            candidates.append(latin)
+        }
+        func score(_ text: String) -> Int {
+            var value = 0
+            for scalar in text.unicodeScalars {
+                if (0x0600...0x06FF).contains(scalar.value)
+                    || (0xFB50...0xFEFF).contains(scalar.value) {
+                    value += 4
+                } else if CharacterSet.letters.contains(scalar) {
+                    value += 2
+                } else if CharacterSet.decimalDigits.contains(scalar) {
+                    value += 1
+                } else if scalar.value < 32, scalar.value != 10,
+                          scalar.value != 9 {
+                    value -= 6
+                } else if scalar.value == 0xFFFD {
+                    value -= 6
+                }
+            }
+            return value
+        }
+        let best = candidates.max { score($0) < score($1) }
+        guard let best, score(best) > 0 else { return nil }
+        return best
+    }
+
+    /// مرشحات قراءة صورة الصفحة كلها لا أولها فقط
+    private static func ocrObservations(_ page: PDFPage,
+                                        scale: CGFloat) -> [[String]] {
+        let image = renderPageImage(page, scale: scale)
+        guard let cg = image.cgImage else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["ar-SA", "en-US"]
+        request.usesLanguageCorrection = true
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+        do { try handler.perform([request]) } catch { return [] }
+        return (request.results ?? []).map { observation in
+            observation.topCandidates(5).map { $0.string }
+        }
+    }
+
+    private static func ocrTextCandidates(_ page: PDFPage) -> [String] {
+        ocrObservations(page, scale: 2.5).compactMap { $0.first }
+    }
+
+    /// عدد مواضع الكلمة بقراءة الصورة، بأفضل مرشح لكل سطر
+    /// وبمقياسين، قبل الحكم بأن الكلمة غير موجودة
+    private static func ocrSearchCount(_ page: PDFPage, term: String) -> Int {
+        var best = 0
+        for scale: CGFloat in [2.5, 3.5] {
+            var total = 0
+            for candidates in ocrObservations(page, scale: scale) {
+                total += candidates.map {
+                    canonicalArabicOccurrences($0, term: term)
+                }.max() ?? 0
+            }
+            best = max(best, total)
+            if best > 0 { break }
+        }
+        return best
+    }
+
     static func extractText(_ url: URL) throws -> String {
         let doc = try open(url)
         var parts: [String] = []
@@ -1584,20 +2119,24 @@ enum PDFTools {
                 if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
             }
             if hits.isEmpty {
-                // آخر احتياط: قراءة الصفحات صورًا، فمستند نصه مرئي
-                // بلا طبقة نص قابلة للقراءة يُبحث فيه كالممسوح ضوئيًا
+                // طبقة التدفقات الداخلية: نص موجود في بنية المستند
+                // ولا يظهر في استخراج الصفحات يُفك ويُبحث فيه
+                if let data = try? Data(contentsOf: url) {
+                    let streamText = pdfDecodedStreamTexts(data)
+                        .joined(separator: "\n")
+                    let count = canonicalArabicOccurrences(streamText,
+                                                           term: term)
+                    if count > 0 {
+                        hits.append("طبقة النص الداخلية: \(count) موضع")
+                    }
+                }
+            }
+            if hits.isEmpty {
+                // آخر احتياط: قراءة الصفحات صورًا بكل مرشحاتها،
+                // فمستند نصه مرئي بلا طبقة نص يُبحث فيه كالممسوح
                 for index in 0..<doc.pageCount {
                     guard let page = doc.page(at: index) else { continue }
-                    // قراءة الصور قد تتذبذب، فمحاولة ثانية بمقياس
-                    // أكبر قبل الحكم بأن الكلمة غير موجودة
-                    var count = 0
-                    for scale: CGFloat in [2.5, 3.5] where count == 0 {
-                        let lines = (try? ImageTools.ocr(
-                            image: renderPageImage(page, scale: scale))) ?? []
-                        count = lines.reduce(0) {
-                            $0 + canonicalArabicOccurrences($1.text, term: term)
-                        }
-                    }
+                    let count = ocrSearchCount(page, term: term)
                     if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
                 }
             }
