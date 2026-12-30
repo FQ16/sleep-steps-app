@@ -14,27 +14,17 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: SleepSteps
-    entitlements:
-      path: SleepSteps/SleepSteps.entitlements
-      properties:
-        com.apple.developer.healthkit: true
-        com.apple.security.application-groups:
-          - group.com.ayoub.sleepsteps
-    dependencies:
-      - target: QamarWidget
-        embed: true
-      - target: QamarWatch
-        embed: true
+      - path: FileWorkshop
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps
-        INFOPLIST_FILE: SleepSteps/Info.plist
+        PRODUCT_NAME: ENERGY
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.fileworkshop
+        INFOPLIST_FILE: FileWorkshop/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_DEBUG_DYLIB: NO
-        MARKETING_VERSION: "3.1.1"
-        CURRENT_PROJECT_VERSION: "13"
+        MARKETING_VERSION: "2.0.0"
+        CURRENT_PROJECT_VERSION: "2"
         CODE_SIGN_STYLE: Manual
         STRIP_INSTALLED_PRODUCT: YES
         DEPLOYMENT_POSTPROCESSING: YES
@@ -42,76 +32,40 @@ targets:
         SWIFT_OPTIMIZATION_LEVEL: "-O"
         DEBUG_INFORMATION_FORMAT: dwarf
         ENABLE_TESTABILITY: NO
-  QamarWidget:
-    type: app-extension
-    platform: iOS
-    deploymentTarget: "17.0"
-    sources:
-      - path: QamarWidget
-    entitlements:
-      path: QamarWidget/QamarWidget.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.ayoub.sleepsteps
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.widget
-        INFOPLIST_FILE: QamarWidget/Info.plist
-        GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "3.1.1"
-        CURRENT_PROJECT_VERSION: "13"
-        CODE_SIGN_STYLE: Manual
-        STRIP_INSTALLED_PRODUCT: YES
-        DEPLOYMENT_POSTPROCESSING: YES
-        COPY_PHASE_STRIP: YES
-        SWIFT_OPTIMIZATION_LEVEL: "-O"
-        DEBUG_INFORMATION_FORMAT: dwarf
-        ENABLE_TESTABILITY: NO
-        SKIP_INSTALL: YES
-  QamarWatch:
-    type: application
-    platform: watchOS
-    deploymentTarget: "10.0"
-    sources:
-      - path: QamarWatch
-    entitlements:
-      path: QamarWatch/QamarWatch.entitlements
-      properties:
-        com.apple.developer.healthkit: true
-        com.apple.security.application-groups:
-          - group.com.ayoub.sleepsteps
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.watchkitapp
-        INFOPLIST_FILE: QamarWatch/Info.plist
-        GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "3.1.1"
-        CURRENT_PROJECT_VERSION: "13"
-        CODE_SIGN_STYLE: Manual
-        STRIP_INSTALLED_PRODUCT: YES
-        DEPLOYMENT_POSTPROCESSING: YES
-        COPY_PHASE_STRIP: YES
-        SWIFT_OPTIMIZATION_LEVEL: "-O"
-        DEBUG_INFORMATION_FORMAT: dwarf
-        ENABLE_TESTABILITY: NO
-        TARGETED_DEVICE_FAMILY: "4"
-        SKIP_INSTALL: YES
-        SDKROOT: watchos
-        SUPPORTED_PLATFORMS: watchos watchsimulator
   SleepStepsTests:
     type: bundle.unit-test
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: SleepStepsTests
-      - path: SleepSteps/Models.swift
-      - path: SleepSteps/Analytics.swift
-      - path: SleepSteps/Metrics.swift
-      - path: SleepSteps/HealthKitManager.swift
-      - path: SleepSteps/SecureStore.swift
+      - path: FileWorkshopTests
+      - path: FileWorkshop/Models.swift
+      - path: FileWorkshop/Utils.swift
+      - path: FileWorkshop/ZipTools.swift
+      - path: FileWorkshop/CryptoTools.swift
+      - path: FileWorkshop/PDFTools.swift
+      - path: FileWorkshop/OfficeTools.swift
+      - path: FileWorkshop/ImageTools.swift
+      - path: FileWorkshop/MediaTools.swift
+      - path: FileWorkshop/DownloadTools.swift
+      - path: FileWorkshop/ToolEngine.swift
+      - path: FileWorkshop/OriginalTitlesEN.swift
+      - path: FileWorkshop/OriginalSummariesEN.swift
+      - path: FileWorkshop/MegaCatalog.swift
+      - path: FileWorkshop/MegaCatalogText.swift
+      - path: FileWorkshop/MegaCatalogCalc.swift
+      - path: FileWorkshop/MegaCatalogAI.swift
+      - path: FileWorkshop/MegaCatalogFiles.swift
+      - path: FileWorkshop/MegaCatalogMedia.swift
+      - path: FileWorkshop/MegaEngine.swift
+      - path: FileWorkshop/MegaTextEngine.swift
+      - path: FileWorkshop/MegaCalcEngine.swift
+      - path: FileWorkshop/AIEngine.swift
+      - path: FileWorkshop/ENERouter.swift
+      - path: FileWorkshop/MegaFileEngine.swift
+      - path: FileWorkshop/Store.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.sleepsteps.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.fileworkshop.tests
         PRODUCT_NAME: SleepStepsTests
         GENERATE_INFOPLIST_FILE: YES
 schemes:

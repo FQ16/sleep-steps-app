@@ -1,0 +1,9 @@
+"CFBundleDisplayName" = "ENERGY";
+"CFBundleName" = "ENERGY";
+"NSCameraUsageDescription" = "The camera scans documents and reads QR codes inside the app only.";
+"NSPhotoLibraryUsageDescription" = "Choose photos and videos to work on inside the app.";
+"NSPhotoLibraryAddUsageDescription" = "Save results you choose to your photo library.";
+"NSMicrophoneUsageDescription" = "Record your voice inside the app and turn it into text when you ask.";
+"NSSpeechRecognitionUsageDescription" = "Turn your voice recording into text when you ask.";
+"NSLocalNetworkUsageDescription" = "Connect to your computer on your local network only when you run an intelligence tool marked as via your computer.";
+"NSFaceIDUsageDescription" = "Use Face ID or Touch ID to lock the app and protect your files if you enable the lock.";
