@@ -180,18 +180,19 @@ enum PDFTools {
             return max(0, Int((Double(advance) * 1000 / Double(max(1, unitsPerEm))).rounded()))
         }
 
-        static func load() -> EmbeddedFont? {
-            var bundles = [Bundle.main]
-            bundles.append(contentsOf: Bundle.allBundles)
-            bundles.append(contentsOf: Bundle.allFrameworks)
-            for bundle in bundles {
-                if let url = bundle.url(forResource: "ENERGY-Sans", withExtension: "ttf"),
-                   let data = try? Data(contentsOf: url),
-                   let font = EmbeddedFont(data: data) {
-                    return font
-                }
+        /// الخط مضمّن في الشيفرة نفسها، فلا يعتمد على وصول ملف مورد
+        /// إلى الحزمة. أي فشل في فكه أو قراءته خطأ واضح يوقف إنشاء
+        /// المستند، ولا رجوع صامت لطبقة نص بلا خط لا تُستخرج.
+        static func load() throws -> EmbeddedFont {
+            guard let data = EmbeddedFontData.decode(),
+                  let font = EmbeddedFont(data: data),
+                  font.glyph(for: 0x0647) != 0,
+                  font.glyph(for: 0x062F) != 0,
+                  font.glyph(for: 0x0641) != 0
+            else {
+                throw FWError.msg("تعذر تجهيز خط المستند المضمّن، فلم ننشئ مستندًا بلا نص قابل للاستخراج")
             }
-            return nil
+            return font
         }
 
         init?(data: Data) {
@@ -336,7 +337,7 @@ enum PDFTools {
         pages: [[(text: String, y: CGFloat, size: CGFloat, bold: Bool)]],
         images: [Data], pageSize: CGSize, margin: CGFloat, title: String
     ) throws -> Data {
-        let font = EmbeddedFont.load()
+        let font = try EmbeddedFont.load()
         // رموز مرقمة تسلسليًا لكل حرف مستخدم، والرمز صفر لغير الموجود
         var cidByCodePoint: [UInt32: Int] = [:]
         var codePoints: [UInt32] = []
@@ -379,10 +380,10 @@ enum PDFTools {
         var widthEntries: [String] = []
         for (index, codePoint) in codePoints.enumerated() {
             let cid = index + 1
-            let glyph = font?.glyph(for: codePoint) ?? 0
+            let glyph = font.glyph(for: codePoint)
             cidToGID[cid * 2] = UInt8(glyph >> 8)
             cidToGID[cid * 2 + 1] = UInt8(glyph & 0xFF)
-            widthEntries.append("\(cid) [\(font?.width1000(forGlyph: glyph) ?? 500)]")
+            widthEntries.append("\(cid) [\(font.width1000(forGlyph: glyph))]")
         }
 
         // أجسام المستند: ١ الفهرس، ٢ الصفحات، ٣ الخط، ٤ الخط الفرعي،
@@ -404,17 +405,17 @@ enum PDFTools {
             + "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
             + "/FontDescriptor 5 0 R /DW 500 /W [\(widthEntries.joined(separator: " "))] "
             + "/CIDToGIDMap 8 0 R >>").utf8))
-        let bbox = (font?.bbox ?? [0, -200, 1000, 900]).map(String.init).joined(separator: " ")
+        let bbox = font.bbox.map(String.init).joined(separator: " ")
         objects.append(Data(("<< /Type /FontDescriptor /FontName /ENERGYSans /Flags 4 "
-            + "/FontBBox [\(bbox)] /Ascent \(font?.ascent ?? 800) "
-            + "/Descent \(font?.descent ?? -200) /CapHeight 700 /StemV 80 "
+            + "/FontBBox [\(bbox)] /Ascent \(font.ascent) "
+            + "/Descent \(font.descent) /CapHeight 700 /StemV 80 "
             + "/FontFile2 9 0 R >>").utf8))
         objects.append(streamObject(dict: "", stream: cmapData))
         let titleHex = title.utf16.map { String(format: "%04X", $0) }.joined()
         objects.append(Data("<< /Title <FEFF\(titleHex)> /Creator (ENERGY) >>".utf8))
         objects.append(streamObject(dict: "", stream: cidToGID))
-        objects.append(streamObject(dict: "/Length1 \(font?.data.count ?? 0)",
-                                    stream: font?.data ?? Data()))
+        objects.append(streamObject(dict: "/Length1 \(font.data.count)",
+                                    stream: font.data))
 
         for (index, lines) in pages.enumerated() {
             let contentID = pageObjectIDs[index] + 1
@@ -437,8 +438,8 @@ enum PDFTools {
                 ]
                 let measured = (line.text as NSString).size(withAttributes: attrs).width
                 let natural = line.text.unicodeScalars.reduce(CGFloat(0)) { sum, scalar in
-                    let glyph = font?.glyph(for: scalar.value) ?? 0
-                    return sum + CGFloat(font?.width1000(forGlyph: glyph) ?? 500) / 1000 * line.size
+                    let glyph = font.glyph(for: scalar.value)
+                    return sum + CGFloat(font.width1000(forGlyph: glyph)) / 1000 * line.size
                 }
                 let stretch = natural > 0 ? max(20, min(400, measured / natural * 100)) : 100
                 let baseline = pageSize.height - line.y - line.size

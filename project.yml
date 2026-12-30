@@ -23,6 +23,7 @@ targets:
           - "SleepSteps/**"
           - "**/EnergyHomeView.swift"
           - "**/EnergyViewModel.swift"
+          - "ENERGY-Sans.ttf"
     settings:
       base:
         PRODUCT_NAME: ENERGY
@@ -77,7 +78,7 @@ targets:
       - path: FileWorkshop/MegaFileEngine.swift
       - path: FileWorkshop/Store.swift
       - path: FileWorkshop/LocalizationStrings.swift
-      - path: FileWorkshop/ENERGY-Sans.ttf
+      - path: FileWorkshop/EmbeddedFontData.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ayoub.fileworkshop.tests
