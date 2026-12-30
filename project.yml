@@ -14,7 +14,15 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
     sources:
+      # مصدر ENERGY الحالي فقط. أي مجلد واجهة قديم موروث على فرع البناء
+      # مثل SleepSteps/Energy يجب حذفه من الفرع نفسه قبل الدفع،
+      # والاستبعادات التالية حاجز أخير لو تسلل داخل FileWorkshop.
       - path: FileWorkshop
+        excludes:
+          - "Energy/**"
+          - "SleepSteps/**"
+          - "**/EnergyHomeView.swift"
+          - "**/EnergyViewModel.swift"
     settings:
       base:
         PRODUCT_NAME: ENERGY
@@ -38,6 +46,11 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: FileWorkshopTests
+        excludes:
+          - "Energy/**"
+          - "SleepSteps/**"
+          - "**/EnergyHomeView.swift"
+          - "**/EnergyViewModel.swift"
       - path: FileWorkshop/Models.swift
       - path: FileWorkshop/Utils.swift
       - path: FileWorkshop/ZipTools.swift

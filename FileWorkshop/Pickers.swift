@@ -120,6 +120,7 @@ struct QuickLookPreview: UIViewControllerRepresentable {
 /// اختيار ملفات من مكتبة التطبيق نفسها
 struct LibraryPickerView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     @Environment(\.dismiss) var dismiss
     let allowsMultiple: Bool
     let onPick: ([URL]) -> Void
@@ -138,8 +139,8 @@ struct LibraryPickerView: View {
         NavigationStack {
             List {
                 if files.isEmpty {
-                    Text("المكتبة فارغة، اختر ملفًا من جهازك بدلًا من ذلك.")
-                        .foregroundColor(.secondary)
+                    Text(L.pick(lang, "المكتبة فارغة، اختر ملفًا من جهازك بدلًا من ذلك.", "The library is empty. Choose a file from your device instead."))
+                        .foregroundStyle(EnergyPalette.muted)
                 }
                 ForEach(files, id: \.path) { url in
                     Button {
@@ -154,28 +155,29 @@ struct LibraryPickerView: View {
                         HStack {
                             Image(systemName: FileKind.icon(for: url))
                             VStack(alignment: .leading) {
-                                Text(url.lastPathComponent).foregroundColor(.primary)
+                                Text(url.lastPathComponent).foregroundStyle(EnergyPalette.text)
                                 Text(Fmt.size(Fmt.size(of: url)))
-                                    .font(.caption).foregroundColor(.secondary)
+                                    .font(.caption).foregroundStyle(EnergyPalette.muted)
                             }
                             Spacer()
                             if selected.contains(url.path) {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(Themes.accent(settings: store.settings))
+                                    .foregroundStyle(EnergyPalette.text)
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("من المكتبة")
-            .searchable(text: $query, prompt: "ابحث في المكتبة")
+            .energyList()
+            .navigationTitle(L.pick(lang, "من المكتبة", "From the library"))
+            .searchable(text: $query, prompt: Text(L.pick(lang, "ابحث في المكتبة", "Search the library")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إلغاء") { dismiss() }
+                    Button(L.pick(lang, "إلغاء", "Cancel")) { dismiss() }
                 }
                 if allowsMultiple {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("اختر (\(selected.count))") {
+                        Button(L.pick(lang, "اختر (\(selected.count))", "Choose (\(selected.count))")) {
                             onPick(files.filter { selected.contains($0.path) })
                             dismiss()
                         }
@@ -201,6 +203,20 @@ enum FileKind {
         case "fwenc": return "lock.fill"
         case "txt", "md", "json", "html": return "doc.plaintext.fill"
         default: return "doc.fill"
+        }
+    }
+    /// عرض نوع الملف بلغة الواجهة، والمفتاح الداخلي يبقى عربيًا للتصفية
+    static func localizedLabel(_ label: String, _ lang: String) -> String {
+        guard lang == "en" else { return label }
+        switch label {
+        case "الكل": return "All"
+        case "مستند": return "Document"
+        case "صورة": return "Image"
+        case "مقطع": return "Video"
+        case "صوت": return "Audio"
+        case "أرشيف": return "Archive"
+        case "ملف": return "File"
+        default: return label
         }
     }
     static func label(for url: URL) -> String {

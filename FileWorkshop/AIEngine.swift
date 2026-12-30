@@ -4,7 +4,7 @@ import Vision
 import Speech
 import NaturalLanguage
 
-/// ذكاء ENE: استخلاصي محلي على الجهاز، واختياري عبر نموذج كمبيوتر المستخدم
+/// ذكاء ENE المدمج: رؤية وكلام ولغة واستخلاص داخل التطبيق، دون تحميل أو ربط أو إعداد
 enum AIEngine {
 
     // MARK: أساسيات لغوية محلية
@@ -248,7 +248,7 @@ enum AIEngine {
         }
         scored.sort { $0.score > $1.score }
         if scored.isEmpty {
-            return "لم أجد في المستند ما يجيب عن سؤالك مباشرة. جرّب كلمات من داخل المستند، أو اربط نموذج كمبيوترك لإجابة أوسع."
+            return "لم أجد في المستند ما يجيب عن سؤالك مباشرة. جرّب كلمات من داخل المستند نفسه."
         }
         let best = scored.prefix(3)
         var out = "من داخل المستند:\n"
@@ -284,7 +284,7 @@ enum AIEngine {
         var out = translated
         if !unknown.isEmpty {
             out += "\n\nكلمات خارج القاموس المدمج: \(Array(Set(unknown)).prefix(20).joined(separator: "، "))"
-            out += "\nللترجمة الكاملة اربط نموذج كمبيوترك من الإعدادات."
+            out += "\nهذه ترجمة قاموسية مدمجة للكلمات الشائعة، والكلمات خارج القاموس تبقى كما هي."
         }
         return out
     }
@@ -359,7 +359,7 @@ enum AIEngine {
     // MARK: تنفيذ أدوات الذكاء
 
     static func run(tool: ToolDef, inputs: [URL], params: [String: String],
-                    text: String, settings: AppSettings) async throws -> ToolResult {
+                    text: String) async throws -> ToolResult {
         let preset = tool.preset
         switch preset["kind"] ?? "" {
         case "aiText":
@@ -368,16 +368,13 @@ enum AIEngine {
             return try await runFile(preset: preset, inputs: inputs, params: params)
         case "aiLibrary":
             return try runLibrary(preset: preset, params: params)
-        case "aiPC":
-            return try await runPC(preset: preset, inputs: inputs, params: params,
-                                   text: text, settings: settings)
         default:
             throw FWError.msg("أداة ذكاء غير معروفة")
         }
     }
 
     private static func saveText(_ text: String, suffix: String, message: String) throws -> ToolResult {
-        let dest = Files.outputURL(base: "ذكاء-ENE", suffix: suffix, ext: "txt")
+        let dest = Files.outputURL(base: "مساعدك-الشخصي", suffix: suffix, ext: "txt")
         try Files.write(Data(text.utf8), to: dest)
         return ToolResult(files: [dest], message: message, text: text)
     }
@@ -485,7 +482,7 @@ enum AIEngine {
     private static func runText(preset: [String: String], params: [String: String],
                                 text: String) throws -> ToolResult {
         let result = try textOperation(op: preset["op"] ?? "", preset: preset, params: params, text: text)
-        return try saveText(result, suffix: "نتيجة", message: "نفّذ ENE طلبك على الجهاز.")
+        return try saveText(result, suffix: "نتيجة", message: "نفّذت طلبك على الجهاز.")
     }
 
     static func cosine(_ a: String, _ b: String) -> Double {
@@ -526,13 +523,13 @@ enum AIEngine {
             if op == "questions" { mapped["type"] = "mixed"; mapped["count"] = "10" }
             if op == "simplify" { mapped["level"] = "2" }
             let result = try textOperation(op: op, preset: mapped, params: params, text: text)
-            return try saveText(result, suffix: "مستند", message: "نفّذ ENE طلبك على الجهاز.")
+            return try saveText(result, suffix: "مستند", message: "نفّذت طلبك على الجهاز.")
         case "chatDoc":
             let pageTexts = try PDFTools.pageTexts(url)
             let answer = chatAnswer(question: MegaEngine.str(params, "question"),
                                     document: pageTexts.joined(separator: "\n"),
                                     pageTexts: pageTexts)
-            return ToolResult(message: "أجاب ENE من داخل المستند.", text: answer)
+            return ToolResult(message: "أجبتك من داخل المستند.", text: answer)
         case "ocrOrganize", "ocrSummary", "ocrQuestions":
             let image = try ImageTools.load(url)
             let extracted = try ImageTools.ocrText(image: image)
@@ -544,7 +541,7 @@ enum AIEngine {
             let result = op == "ocrSummary"
                 ? summarize(extracted, ratio: 30, style: "points")
                 : questions(extracted, type: "mixed", count: 10)
-            return try saveText(result, suffix: "صورة", message: "نفّذ ENE طلبك على الجهاز.")
+            return try saveText(result, suffix: "صورة", message: "نفّذت طلبك على الجهاز.")
         case "bgRemove":
             let image = try ImageTools.load(url)
             let cutout = try removeBackground(image)
@@ -798,154 +795,6 @@ enum AIEngine {
         }
     }
 
-    // MARK: نموذج كمبيوتر المستخدم
-
-    static func pcPrompt(preset: [String: String], text: String, params: [String: String]) -> String {
-        switch preset["op"] ?? "" {
-        case "translate":
-            return "Translate the following text from \(preset["from"] ?? "") to \(preset["to"] ?? ""). Reply with the translation only.\n\n\(text)"
-        case "chat":
-            return text
-        case "rewrite":
-            return "Rewrite the following text in a \(preset["style"] ?? "formal") style, keeping the meaning and language. Reply with the rewritten text only.\n\n\(text)"
-        case "proofread":
-            return "Proofread the following text, fix spelling and grammar, and reply with the corrected text followed by a short list of fixes.\n\n\(text)"
-        case "summarize":
-            return "Summarize the following text clearly with key points, in the same language.\n\n\(text)"
-        case "explain":
-            return "Explain the following in a \(preset["style"] ?? "simple") way, in the same language.\n\n\(text)"
-        case "questions":
-            return "Create exam questions with answers from the following content, in the same language.\n\n\(text)"
-        case "plan":
-            return "Turn this idea into a practical action plan with steps and timing, in the same language.\n\n\(text)"
-        case "email":
-            return "Write a professional email based on these points, in the same language.\n\n\(text)"
-        case "letter":
-            return "Write a formal letter based on these points, in the same language.\n\n\(text)"
-        case "resume":
-            return "Write a clean resume from these bullet points, in the same language.\n\n\(text)"
-        case "product":
-            return "Write an attractive product description from these details, in the same language.\n\n\(text)"
-        case "swot":
-            return "Analyze strengths, weaknesses, opportunities and threats for the following, in the same language.\n\n\(text)"
-        case "compare":
-            return "Compare the following options in a clear table with a recommendation, in the same language.\n\n\(text)"
-        case "docChat":
-            return "Answer the question using only the document text. Question: \(MegaEngine.str(params, "question"))\n\nDocument:\n\(text)"
-        case "docTranslate":
-            return "Translate the following document text to \(MegaEngine.str(params, "language", "English")). Reply with the translation only.\n\n\(text)"
-        default:
-            return text
-        }
-    }
-
-    static func pcSystemPrompt(preset: [String: String]) -> String {
-        if preset["op"] == "chat" {
-            switch preset["persona"] ?? "general" {
-            case "teacher": return "You are ENE, a patient teacher inside the ENERGY app. Explain step by step."
-            case "editor": return "You are ENE, a careful language editor inside the ENERGY app."
-            case "business": return "You are ENE, a practical business advisor inside the ENERGY app."
-            case "coder": return "You are ENE, an expert programmer inside the ENERGY app. Give working code."
-            case "writer": return "You are ENE, a creative writer inside the ENERGY app."
-            case "analyst": return "You are ENE, a data analyst inside the ENERGY app."
-            case "translator": return "You are ENE, a professional translator inside the ENERGY app."
-            case "coach": return "You are ENE, a study coach inside the ENERGY app."
-            case "researcher": return "You are ENE, a research assistant inside the ENERGY app."
-            case "planner": return "You are ENE, a project planner inside the ENERGY app."
-            case "legal": return "You are ENE, a general legal information reviewer inside the ENERGY app. You are not a lawyer."
-            default: return "You are ENE, the assistant inside the ENERGY app. Answer in the user's language."
-            }
-        }
-        return "You are ENE, the assistant inside the ENERGY app. Answer in the user's language unless asked otherwise."
-    }
-
-    /// بناء جسم الطلب: متوافق مع أولاما وواجهات المحادثة المفتوحة
-    static func pcRequestBody(model: String, system: String, prompt: String,
-                              openAIStyle: Bool) throws -> Data {
-        let messages: [[String: String]] = [
-            ["role": "system", "content": system],
-            ["role": "user", "content": prompt],
-        ]
-        var object: [String: Any] = ["model": model, "messages": messages]
-        if !openAIStyle { object["stream"] = false }
-        return try JSONSerialization.data(withJSONObject: object)
-    }
-
-    static func pcEndpoint(baseURL: String) -> (url: URL, openAIStyle: Bool)? {
-        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return nil }
-        if trimmed.contains("/v1") {
-            let full = trimmed.hasSuffix("/chat/completions") ? trimmed
-                : trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/chat/completions"
-            guard let url = URL(string: full) else { return nil }
-            return (url, true)
-        }
-        let full = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/chat"
-        guard let url = URL(string: full) else { return nil }
-        return (url, false)
-    }
-
-    static func parsePCResponse(_ data: Data) throws -> String {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw FWError.msg("رد النموذج غير مفهوم")
-        }
-        if let message = object["message"] as? [String: Any],
-           let content = message["content"] as? String {
-            return content
-        }
-        if let choices = object["choices"] as? [[String: Any]],
-           let first = choices.first,
-           let message = first["message"] as? [String: Any],
-           let content = message["content"] as? String {
-            return content
-        }
-        if let response = object["response"] as? String { return response }
-        if let error = object["error"] as? String {
-            throw FWError.msg("رد النموذج بخطأ: \(error)")
-        }
-        throw FWError.msg("رد النموذج بلا نص")
-    }
-
-    static func callPC(settings: AppSettings, system: String, prompt: String) async throws -> String {
-        guard let endpoint = pcEndpoint(baseURL: settings.pcAIURL) else {
-            throw FWError.msg("اربط نموذج كمبيوترك أولًا من الإعدادات: اكتب عنوانه على شبكتك واسم النموذج، ولا يرسل شيء إلا بضغطك التنفيذ.")
-        }
-        let model = settings.pcAIModel.trimmingCharacters(in: .whitespaces)
-        if model.isEmpty {
-            throw FWError.msg("اكتب اسم النموذج على كمبيوترك في الإعدادات أولًا")
-        }
-        var request = URLRequest(url: endpoint.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 180
-        request.httpBody = try pcRequestBody(model: model, system: system, prompt: prompt,
-                                             openAIStyle: endpoint.openAIStyle)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-            throw FWError.msg("كمبيوترك رد بخطأ رقم \(http.statusCode)، تحقق من العنوان واسم النموذج")
-        }
-        return try parsePCResponse(data)
-    }
-
-    private static func runPC(preset: [String: String], inputs: [URL], params: [String: String],
-                              text: String, settings: AppSettings) async throws -> ToolResult {
-        var content = text
-        if preset["op"] == "docChat" || preset["op"] == "docTranslate" {
-            guard let url = inputs.first else { throw FWError.msg("اختر مستندًا أولًا") }
-            content = try PDFTools.pageTexts(url).joined(separator: "\n")
-            if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw FWError.msg("المستند مصور بلا نص")
-            }
-        }
-        if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            throw FWError.msg("اكتب نصك أو سؤالك أولًا")
-        }
-        let prompt = pcPrompt(preset: preset, text: String(content.prefix(30000)), params: params)
-        let answer = try await callPC(settings: settings,
-                                      system: pcSystemPrompt(preset: preset), prompt: prompt)
-        return try saveText(answer, suffix: "نموذج-كمبيوترك",
-                            message: "أجاب نموذج كمبيوترك عبر شبكتك.")
-    }
 }
 
 extension Array {

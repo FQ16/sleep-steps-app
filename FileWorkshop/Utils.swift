@@ -13,8 +13,12 @@ enum FWError: LocalizedError {
 func fwFail<T>(_ s: String) throws -> T { throw FWError.msg(s) }
 
 enum Fmt {
+    /// لغة الواجهة الحالية، يزامنها المتجر عند التحميل وكل تغيير إعداد
+    static var language = "ar"
     static func size(_ bytes: Int64) -> String {
-        let units = ["بايت", "كيلوبايت", "ميجابايت", "جيجابايت", "تيرابايت"]
+        let units = language == "en"
+            ? ["bytes", "KB", "MB", "GB", "TB"]
+            : ["بايت", "كيلوبايت", "ميجابايت", "جيجابايت", "تيرابايت"]
         var v = Double(bytes)
         var i = 0
         while v >= 1024 && i < units.count - 1 { v /= 1024; i += 1 }
@@ -28,13 +32,18 @@ enum Fmt {
     static func duration(_ seconds: Double) -> String {
         let s = Int(seconds.rounded())
         let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
+        if language == "en" {
+            if h > 0 { return "\(h) h \(m) min \(sec) s" }
+            if m > 0 { return "\(m) min \(sec) s" }
+            return "\(sec) s"
+        }
         if h > 0 { return "\(h) ساعة و\(m) دقيقة و\(sec) ثانية" }
         if m > 0 { return "\(m) دقيقة و\(sec) ثانية" }
         return "\(sec) ثانية"
     }
     static func date(_ d: Date) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ar_SA")
+        f.locale = Locale(identifier: language == "en" ? "en_US" : "ar_SA")
         f.dateStyle = .medium
         f.timeStyle = .short
         return f.string(from: d)

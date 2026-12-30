@@ -9,7 +9,7 @@ enum L {
 
     private static let table: [String: [String: String]] = [
         "appTagline": ["ar": "أدوات ملفات وذكاء شاملة على جهازك",
-                       "en": "Complete file tools and intelligence on your device"],
+                       "en": "Complete file tools and smart help, on your device"],
         "home": ["ar": "الرئيسية", "en": "Home"],
         "library": ["ar": "المكتبة", "en": "Library"],
         "allTools": ["ar": "كل الأدوات", "en": "All Tools"],
@@ -18,19 +18,20 @@ enum L {
         "searchCatalog": ["ar": "ابحث في الكتالوج", "en": "Search the catalog"],
         "catalog": ["ar": "كتالوج المزايا", "en": "Feature Catalog"],
         "catalogIntro": ["ar": "يعدّ هذا الكتالوج الأدوات المسجلة فعليًا في التطبيق، وكل أداة فيه تعمل وتنتج نتيجة.",
-                         "en": "This catalog counts the tools actually registered in the app, and every tool works and produces a result."],
+                         "en": "This catalog counts the tools actually registered in the app. Every tool here works and produces a result."],
         "totalTools": ["ar": "المجموع", "en": "Total"],
         "toolsWord": ["ar": "أداة", "en": "tools"],
         "familyBreakdown": ["ar": "تفصيل العائلات وكيف حُسب العدد",
                             "en": "Family breakdown and how the count is made"],
-        "countMethod": ["ar": "العدد هو مجموع الأدوات الأساسية وعائلات الإعدادات المولدة برمجيًا، وكل مدخل يحمل معلماته المهيأة وينفذ عملية حقيقية بضغطة.",
-                        "en": "The count is the core tools plus programmatically generated preset families, and every entry carries its preset and runs a real operation in one tap."],
-        "onDevice": ["ar": "يعمل على الجهاز بالكامل", "en": "Runs fully on device"],
-        "viaPC": ["ar": "يعمل عبر كمبيوترك على شبكتك", "en": "Runs via your computer on your network"],
+        "countMethod": ["ar": "العدد هو مجموع الأدوات الأساسية وعائلات الإعدادات المولدة برمجيًا، وكل مدخل يحمل إعداداته الجاهزة وينفذ عملية حقيقية بضغطة واحدة.",
+                        "en": "The total combines the core tools with preset families generated in code. Every entry carries its ready-made settings and runs a real operation in one tap."],
+        "onDevice": ["ar": "مساعدك الشخصي مدمج في التطبيق", "en": "Your personal assistant is built into the app"],
+        "eneSubtitle": ["ar": "مساعدك الشخصي", "en": "Your personal assistant"],
+        "eneEmbedded": ["ar": "مساعدك الشخصي مدمج في التطبيق، يعمل فورًا دون تحميل أي شيء ودون ربط أو إعداد.", "en": "Your personal assistant is built into the app and works instantly, with nothing to download, connect, or set up."],
         "favorites": ["ar": "المفضلة", "en": "Favorites"],
-        "recent": ["ar": "استخدمتها أخيرًا", "en": "Recently used"],
-        "noResults": ["ar": "لا توجد أداة بهذا الاسم، جرّب كلمة أقصر.",
-                      "en": "No tool with that name, try a shorter word."],
+        "recent": ["ar": "المستخدمة أخيرًا", "en": "Recently used"],
+        "noResults": ["ar": "لا توجد أداة بهذا الاسم. جرّب كلمة أقصر.",
+                      "en": "No tool matches that name. Try a shorter word."],
         "results": ["ar": "نتائج البحث", "en": "Search results"],
         "undoLast": ["ar": "تراجع عن آخر عملية", "en": "Undo last operation"],
         "runNow": ["ar": "نفّذ الآن", "en": "Run now"],
@@ -41,7 +42,7 @@ enum L {
         "clear": ["ar": "مسح", "en": "Clear"],
         "result": ["ar": "النتيجة", "en": "Result"],
         "copyResult": ["ar": "نسخ النتيجة", "en": "Copy result"],
-        "copied": ["ar": "نسخنا النتيجة", "en": "Result copied"],
+        "copied": ["ar": "تم نسخ النتيجة", "en": "Result copied"],
         "preview": ["ar": "معاينة", "en": "Preview"],
         "share": ["ar": "مشاركة", "en": "Share"],
         "saveToDevice": ["ar": "حفظ في الجهاز", "en": "Save to device"],
@@ -57,22 +58,14 @@ enum L {
         "appearance": ["ar": "المظهر", "en": "Appearance"],
         "privacy": ["ar": "الخصوصية", "en": "Privacy"],
         "about": ["ar": "حول التطبيق", "en": "About"],
-        "pcAI": ["ar": "ذكاء كمبيوترك", "en": "Your computer intelligence"],
-        "pcAIHint": ["ar": "اختياري: اربط نموذجًا يعمل على كمبيوترك عبر شبكتك المحلية للمحادثة والترجمة وإعادة الصياغة الكاملة. لا يُرسل شيء إلا عند ضغطك تنفيذ أداة موسومة بأنها عبر كمبيوترك.",
-                     "en": "Optional: connect a model running on your computer over your local network for full chat, translation, and rewriting. Nothing is sent unless you run a tool marked as via your computer."],
-        "pcURL": ["ar": "عنوان الكمبيوتر على الشبكة", "en": "Computer address on your network"],
-        "pcModel": ["ar": "اسم النموذج", "en": "Model name"],
-        "pcSetup": ["ar": "شغّل خادم النموذج على كمبيوترك ثم اكتب عنوانه هنا مع المنفذ، واكتب اسم النموذج كما يظهر عندك. يدعم التطبيق واجهة المحادثة المفتوحة وواجهة النماذج المحلية الشائعة.",
-                    "en": "Run the model server on your computer, then enter its address with the port and the model name as shown there. The app supports the open chat interface and common local model servers."],
-        "testConnection": ["ar": "اختبر الاتصال", "en": "Test connection"],
-        "eneAsk": ["ar": "اطلب من ENE وش تبي", "en": "Ask ENE what you need"],
-        "eneHint": ["ar": "اكتب أو قل بصوتك: اضغط الصورة، لخّص المحاضرة، رقّم الصفحات، ترجم النص",
-                    "en": "Type or say: compress the photo, summarize the lecture, number the pages, translate the text"],
+        "eneAsk": ["ar": "اطلب من مساعدك الشخصي", "en": "Ask your personal assistant"],
+        "eneHint": ["ar": "اكتب أو قل بصوتك: اضغط الصورة، لخّص المحاضرة، رقّم الصفحات، ترجم النص.",
+                    "en": "Type or say: compress the photo, summarize the lecture, number the pages, translate the text."],
         "attach": ["ar": "أرفق ملفًا", "en": "Attach a file"],
         "voice": ["ar": "اطلب بصوتك", "en": "Ask by voice"],
         "stopVoice": ["ar": "أوقف الاستماع", "en": "Stop listening"],
-        "send": ["ar": "أرسل إلى ENE", "en": "Send to ENE"],
-        "plan": ["ar": "خطة ENE قبل التنفيذ", "en": "ENE plan before running"],
+        "send": ["ar": "أرسل الطلب", "en": "Send request"],
+        "plan": ["ar": "خطة مساعدك قبل التنفيذ", "en": "Your assistant’s plan before running"],
         "executeForMe": ["ar": "نفّذها لي كاملة", "en": "Do it for me"],
         "guideMe": ["ar": "وجّهني داخل الأداة", "en": "Guide me in the tool"],
         "guidedSteps": ["ar": "خطوات موجهة", "en": "Guided steps"],
@@ -82,75 +75,108 @@ enum L {
         "examples": ["ar": "أمثلة جاهزة بضغطة", "en": "Ready examples"],
         "attachment": ["ar": "الملف المرفق", "en": "Attached file"],
         "removeAttachment": ["ar": "إزالة المرفق", "en": "Remove attachment"],
-        "eneIntro": ["ar": "أنا ENE، قل لي وش تحتاج وأنا أنفذه لك أو أوجهك خطوة بخطوة.",
-                     "en": "I am ENE. Tell me what you need and I will do it for you or guide you step by step."],
-        "onboardingTitle": ["ar": "أهلًا بك في ENERGY", "en": "Welcome to ENERGY"],
-        "onboardingPrivacy": ["ar": "ملفاتك تبقى على جهازك، والمعالجة على الجهاز. تحميل المقاطع من روابط يحتاج إنترنت، وذكاء كمبيوترك اختياري ولا يعمل إلا بطلبك الصريح.",
-                              "en": "Your files stay on your device and processing happens on device. Downloading videos from links needs internet, and your computer intelligence is optional and only runs at your explicit request."],
+        "eneIntro": ["ar": "قل لي وش تحتاج، وأنا أنفذه لك أو أوجهك خطوة بخطوة.",
+                     "en": "Tell me what you need, and I will do it for you or guide you step by step."],
+        "onboardingTitle": ["ar": "أهلًا بك", "en": "Welcome"],
+        "onboardingPrivacy": ["ar": "ملفاتك تبقى على جهازك، والمعالجة كلها على الجهاز. مساعدك الشخصي مدمج في التطبيق ويعمل دون تحميل أي شيء. تحميل المقاطع من روابط يحتاج إنترنت.", "en": "Your files stay on your device, and all processing happens on the device. Your personal assistant is built into the app and works with nothing to download. Downloading videos from links needs internet."],
         "start": ["ar": "ابدأ الآن", "en": "Get started"],
         "skip": ["ar": "تخطي", "en": "Skip"],
         "replayOnboarding": ["ar": "إعادة إعداد أول تشغيل", "en": "Replay first setup"],
-        "privacyBody": ["ar": "المعالجة كلها على جهازك افتراضيًا، ولا حسابات ولا تتبع ولا رفع سحابي. تحميل المقاطع من رابط تلصقه يحتاج إنترنت ويذهب للمنصة التي اخترتها. ذكاء الجهاز يعمل محليًا، وذكاء كمبيوترك اختياري: لا يُرسل أي نص أو ملف إليه إلا عند ضغطك تنفيذ أداة موسومة بأنها عبر كمبيوترك، ويذهب لعنوان شبكتك المحلية الذي كتبته بنفسك فقط.",
-                        "en": "Processing happens on your device by default, with no accounts, tracking, or cloud upload. Downloading a video from a link you paste needs internet and goes to the platform you chose. On-device intelligence runs locally. Your computer intelligence is optional: no text or file is sent unless you run a tool marked as via your computer, and it only goes to the local network address you entered."],
+        "privacyBody": ["ar": "المعالجة كلها على جهازك، ولا حسابات ولا تتبع ولا رفع سحابي. مساعدك الشخصي مدمج في التطبيق ويعمل فورًا بقدرات جهازك دون تحميل أي شيء ودون ربط أو إعداد، فلا يغادر نصك أو ملفك الهاتف. تحميل المقاطع من رابط تلصقه يحتاج إنترنت ويذهب للمنصة التي اخترتها.", "en": "All processing happens on your device, with no accounts, tracking, or cloud upload. Your personal assistant is built into the app and works instantly with your device’s capabilities, with nothing to download, connect, or set up, so your text and files never leave the phone. Downloading a video from a link you paste needs internet and goes to the platform you chose."],
         "version": ["ar": "الإصدار", "en": "Version"],
-        "assistantName": ["ar": "مساعد التطبيق اسمه ENE", "en": "The app assistant is ENE"],
+        "assistantName": ["ar": "مساعدك الشخصي", "en": "Your personal assistant"],
     ]
 
     static func t(_ key: String, _ lang: String) -> String {
         table[key]?[lang] ?? table[key]?["ar"] ?? key
+    }
+
+    /// نص شاشة بعينها بلغتين، كل لغة في سطرها وحده بلا خلط
+    static func pick(_ lang: String, _ ar: String, _ en: String) -> String {
+        lang == "en" ? en : ar
     }
 }
 
 struct OnboardingView: View {
     @EnvironmentObject var store: Store
     @State private var language = "ar"
-    @State private var appearance = "حسب الجهاز"
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text("ENERGY").font(.largeTitle.bold())
-                    Text(L.t("appTagline", language)).foregroundColor(.secondary)
-                    Text(L.t("eneIntro", language)).font(.subheadline)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                BrandBannerView(height: 300)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("ENERGY")
+                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .foregroundStyle(EnergyPalette.text)
+                        .shadow(color: .white.opacity(0.4), radius: 18)
+                    Text(L.t("appTagline", language))
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(EnergyPalette.text)
+                    Text("ENE")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(EnergyPalette.text)
+                        .shadow(color: .white.opacity(0.35), radius: 14)
+                        .padding(.top, 8)
+                    Text(L.t("eneSubtitle", language))
+                        .font(.headline)
+                        .foregroundStyle(EnergyPalette.ice)
+                    Text(L.t("eneIntro", language))
+                        .font(.body)
+                        .foregroundStyle(EnergyPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Section(L.t("language", language)) {
+                .padding(.top, -118)
+                VStack(alignment: .leading, spacing: 14) {
+                    Label(L.t("eneEmbedded", language), systemImage: "sparkles")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(EnergyPalette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label(L.t("onboardingPrivacy", language), systemImage: "lock.shield.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(EnergyPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .energyGlass(corner: 24, strong: true)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L.t("language", language))
+                        .font(.headline)
+                        .foregroundStyle(EnergyPalette.text)
                     Picker(L.t("language", language), selection: $language) {
                         ForEach(L.languages, id: \.code) { item in
                             Text(item.name).tag(item.code)
                         }
                     }
                     .pickerStyle(.segmented)
+                    .frame(minHeight: 44)
                 }
-                Section(L.t("appearance", language)) {
-                    Picker(L.t("appearance", language), selection: $appearance) {
-                        Text(language == "en" ? "System" : "حسب الجهاز").tag("حسب الجهاز")
-                        Text(language == "en" ? "Light" : "فاتح").tag("فاتح")
-                        Text(language == "en" ? "Dark" : "داكن").tag("داكن")
-                    }
-                    .pickerStyle(.segmented)
+                .padding(18)
+                .energyGlass(corner: 24)
+
+                Button { finish() } label: {
+                    Text(L.t("start", language)).frame(maxWidth: .infinity)
                 }
-                Section(L.t("privacy", language)) {
-                    Text(L.t("onboardingPrivacy", language)).font(.subheadline)
+                .buttonStyle(.energyPrimary)
+                Button { finish() } label: {
+                    Text(L.t("skip", language)).frame(maxWidth: .infinity)
                 }
-                Section {
-                    Button(L.t("start", language)) { finish() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                    Button(L.t("skip", language)) { finish() }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
+                .buttonStyle(.energySecondary)
             }
-            .navigationTitle(L.t("onboardingTitle", language))
-            .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
-            .onAppear { language = store.settings.language }
+            .padding(.horizontal, 20)
+            .padding(.top, 0)
+            .padding(.bottom, 32)
         }
+        .energyScreen()
+        .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
+        .onAppear { language = store.settings.language }
     }
 
     private func finish() {
         store.settings.language = language
-        store.settings.appearance = appearance
+        store.settings.appearance = "داكن"
         store.settings.onboardingDone = true
     }
 }
@@ -158,53 +184,104 @@ struct OnboardingView: View {
 struct PrivacyView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        List {
-            Section {
-                Text("ENERGY").font(.title2.bold())
-                Text(L.t("appTagline", store.settings.language)).foregroundColor(.secondary)
-            }
-            Section(L.t("privacy", store.settings.language)) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                BrandBannerView(height: 260)
+                Text(L.t("privacy", store.settings.language))
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(EnergyPalette.text)
+                    .shadow(color: .white.opacity(0.3), radius: 14)
+                    .padding(.top, -96)
                 Text(L.t("privacyBody", store.settings.language))
+                    .font(.body)
+                    .foregroundStyle(EnergyPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .energyGlass(corner: 24, strong: true)
+                Label(L.t("eneEmbedded", store.settings.language), systemImage: "sparkles")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(EnergyPalette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .energyGlass(corner: 24)
             }
-            Section {
-                Label(L.t("onDevice", store.settings.language), systemImage: "iphone")
-                Label(L.t("viaPC", store.settings.language), systemImage: "desktopcomputer")
-            }
+            .padding(.horizontal, 20)
+            .padding(.top, 0)
+            .padding(.bottom, 32)
         }
+        .energyScreen()
         .navigationTitle(L.t("privacy", store.settings.language))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct AboutView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        List {
-            Section {
-                Text("ENERGY").font(.largeTitle.bold())
-                Text("أدوات ملفات وذكاء شاملة على جهازك")
-                Text("Complete file tools and intelligence on your device")
-                    .foregroundColor(.secondary)
-                Text(L.t("assistantName", store.settings.language))
-                    .font(.subheadline.bold())
-            }
-            Section {
-                HStack {
-                    Text(L.t("totalTools", store.settings.language))
-                    Spacer()
-                    Text("\(ToolRegistry.all.count) \(L.t("toolsWord", store.settings.language))")
-                        .bold()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                BrandBannerView(height: 280)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ENERGY")
+                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .foregroundStyle(EnergyPalette.text)
+                        .shadow(color: .white.opacity(0.35), radius: 16)
+                    Text(L.t("appTagline", store.settings.language))
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(EnergyPalette.text)
+                    Text("ENE")
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .foregroundStyle(EnergyPalette.text)
+                        .shadow(color: .white.opacity(0.35), radius: 12)
+                        .padding(.top, 8)
+                    Text(L.t("eneSubtitle", store.settings.language))
+                        .font(.headline)
+                        .foregroundStyle(EnergyPalette.ice)
+                    Text(L.t("eneEmbedded", store.settings.language))
+                        .font(.subheadline)
+                        .foregroundStyle(EnergyPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack {
-                    Text(L.t("version", store.settings.language))
-                    Spacer()
-                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
+                .padding(.top, -108)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(L.t("totalTools", store.settings.language))
+                        Spacer()
+                        Text("\(ToolRegistry.all.count) \(L.t("toolsWord", store.settings.language))")
+                            .fontWeight(.bold).monospacedDigit()
+                    }
+                    .frame(minHeight: 48)
+                    Divider().overlay(EnergyPalette.strokeSoft)
+                    HStack {
+                        Text(L.t("version", store.settings.language))
+                        Spacer()
+                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0")
+                            .monospacedDigit()
+                    }
+                    .frame(minHeight: 48)
                 }
+                .foregroundStyle(EnergyPalette.text)
+                .padding(.horizontal, 18)
+                .energyGlass(corner: 24)
+                NavigationLink { PrivacyView() } label: {
+                    Text(L.t("privacy", store.settings.language))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.energySecondary)
+                NavigationLink { CatalogView() } label: {
+                    Text(L.t("catalog", store.settings.language))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.energySecondary)
             }
-            Section {
-                NavigationLink(L.t("privacy", store.settings.language)) { PrivacyView() }
-                NavigationLink(L.t("catalog", store.settings.language)) { CatalogView() }
-            }
+            .padding(.horizontal, 20)
+            .padding(.top, 0)
+            .padding(.bottom, 32)
         }
+        .energyScreen()
         .navigationTitle(L.t("about", store.settings.language))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

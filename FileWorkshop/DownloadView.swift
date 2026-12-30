@@ -9,6 +9,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     @Published var progress: Double = 0
     @Published var isDownloading = false
     @Published var statusText = ""
+    var language = "ar"
     var onFinish: ((URL?, String?) -> Void)?
 
     private var session: URLSession!
@@ -30,7 +31,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         resumeData = nil
         progress = 0
         isDownloading = true
-        statusText = "يبدأ التحميل"
+        statusText = L.pick(language, "يبدأ التحميل", "Download starting")
         task = session.downloadTask(with: url)
         task?.resume()
     }
@@ -40,7 +41,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             Task { @MainActor in
                 self?.resumeData = data
                 self?.isDownloading = false
-                self?.statusText = data == nil ? "أوقفنا التحميل" : "أوقفنا التحميل ويمكنك استئنافه"
+                self?.statusText = data == nil ? L.pick(language, "أوقفنا التحميل", "Download stopped") : L.pick(language, "أوقفنا التحميل ويمكنك استئنافه", "Download stopped. You can resume it.")
             }
         })
     }
@@ -49,7 +50,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         guard let data = resumeData else { return }
         resumeData = nil
         isDownloading = true
-        statusText = "يستأنف التحميل"
+        statusText = L.pick(language, "يستأنف التحميل", "Resuming the download")
         task = session.downloadTask(withResumeData: data)
         task?.resume()
     }
@@ -60,9 +61,9 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         Task { @MainActor in
             if totalBytesExpectedToWrite > 0 {
                 self.progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-                self.statusText = "حمّلنا \(Fmt.size(totalBytesWritten)) من \(Fmt.size(totalBytesExpectedToWrite))"
+                self.statusText = L.pick(language, "حمّلنا \(Fmt.size(totalBytesWritten)) من \(Fmt.size(totalBytesExpectedToWrite))", "Downloaded \(Fmt.size(totalBytesWritten)) of \(Fmt.size(totalBytesExpectedToWrite))")
             } else {
-                self.statusText = "حمّلنا \(Fmt.size(totalBytesWritten))"
+                self.statusText = L.pick(language, "حمّلنا \(Fmt.size(totalBytesWritten))", "Downloaded \(Fmt.size(totalBytesWritten))")
             }
         }
     }
@@ -79,10 +80,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             let dest = Files.outputURL(base: self.targetName, suffix: "محمل", ext: self.targetExt)
             do {
                 try FileManager.default.moveItem(at: tempCopy, to: dest)
-                self.statusText = "اكتمل التحميل"
+                self.statusText = L.pick(language, "اكتمل التحميل", "Download complete")
                 self.onFinish?(dest, nil)
             } catch {
-                self.onFinish?(nil, "تعذر حفظ الملف المحمل")
+                self.onFinish?(nil, L.pick(language, "تعذر حفظ الملف المحمل", "The downloaded file could not be saved"))
             }
         }
     }
@@ -96,15 +97,16 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             self.isDownloading = false
             if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                 self.resumeData = data
-                self.statusText = "انقطع التحميل ويمكنك استئنافه"
+                self.statusText = L.pick(language, "انقطع التحميل ويمكنك استئنافه", "The download was interrupted. You can resume it.")
             }
-            self.onFinish?(nil, "تعذر التحميل: \(error.localizedDescription)")
+            self.onFinish?(nil, L.pick(language, "تعذر التحميل: \(error.localizedDescription)", "Download failed: \(error.localizedDescription)"))
         }
     }
 }
 
 struct DownloadView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     let mode: String // مقطع أو صوت أو صورة
     var initialURL: String = ""
 
@@ -122,13 +124,13 @@ struct DownloadView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Label("هذا القسم وحده يحتاج إنترنت. نبحث في الصفحة عن رابط وسائط مباشر ظاهر فيها، ولا نتجاوز حماية أو اشتراكًا أو تسجيل دخول.",
+                Label(L.pick(lang, "هذا القسم وحده يحتاج إنترنت. نبحث في الصفحة عن رابط وسائط مباشر ظاهر فيها، ولا نتجاوز حماية أو اشتراكًا أو تسجيل دخول.", "Only this section needs internet. We look for a direct media link shown on the page, and we never bypass protection, subscriptions, or sign-in."),
                       systemImage: "info.circle.fill")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(EnergyPalette.muted)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("رابط الصفحة أو الملف المباشر").font(.headline)
-                    TextField("الصق الرابط هنا", text: $linkText)
+                    Text(L.pick(lang, "رابط الصفحة أو الملف المباشر", "Page link or direct file link")).font(.headline)
+                    TextField(L.pick(lang, "الصق الرابط هنا", "Paste the link here"), text: $linkText)
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.URL)
                         .autocorrectionDisabled()
@@ -137,25 +139,25 @@ struct DownloadView: View {
                         Button {
                             linkText = UIPasteboard.general.string ?? linkText
                         } label: {
-                            Label("الصق من الحافظة", systemImage: "doc.on.clipboard.fill")
+                            Label(L.pick(lang, "الصق من الحافظة", "Paste from clipboard"), systemImage: "doc.on.clipboard.fill")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.energySecondary)
                         Button {
                             fetch()
                         } label: {
                             if fetching {
-                                HStack { ProgressView(); Text("نفحص الرابط") }
+                                HStack { ProgressView(); Text(L.pick(lang, "نفحص الرابط", "Checking the link")) }
                             } else {
-                                Label("افحص الرابط", systemImage: "magnifyingglass.circle.fill")
+                                Label(L.pick(lang, "افحص الرابط", "Check the link"), systemImage: "magnifyingglass.circle.fill")
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.energyPrimary)
                         .disabled(fetching || linkText.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     if !platform.isEmpty {
-                        Text("المنصة المكتشفة: \(platform)")
+                        Text(L.pick(lang, "المنصة المكتشفة: \(platform)", "Detected platform: \(platform)"))
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(EnergyPalette.muted)
                     }
                     if !pageTitle.isEmpty {
                         Text(pageTitle).font(.subheadline.bold()).lineLimit(2)
@@ -164,30 +166,29 @@ struct DownloadView: View {
                 if let message = message {
                     Label(message, systemImage: "info.circle.fill")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(EnergyPalette.muted)
                 }
                 if !links.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("روابط وسائط وجدناها: \(links.count)").font(.headline)
+                        Text(L.pick(lang, "روابط وسائط وجدناها: \(links.count)", "Media links found: \(links.count)")).font(.headline)
                         ForEach(links) { link in
                             HStack(spacing: 10) {
                                 Image(systemName: link.kind == "مقطع" ? "play.rectangle.fill"
                                       : (link.kind == "صوت" ? "waveform" : "photo.fill"))
-                                    .foregroundColor(Themes.accent(settings: store.settings))
+                                    .foregroundStyle(EnergyPalette.text)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(link.kind) — \(link.url.pathExtension.uppercased())")
+                                    Text("\(FileKind.localizedLabel(link.kind, lang)) — \(link.url.pathExtension.uppercased())")
                                         .font(.subheadline.bold())
                                     Text(link.url.host ?? "")
-                                        .font(.caption).foregroundColor(.secondary)
+                                        .font(.caption).foregroundStyle(EnergyPalette.muted)
                                 }
                                 Spacer()
-                                Button("حمّل") { startDownload(link) }
-                                    .buttonStyle(.borderedProminent)
+                                Button(L.pick(lang, "حمّل", "Download")) { startDownload(link) }
+                                    .buttonStyle(.energyPrimary)
                                     .disabled(manager.isDownloading)
                             }
                             .padding(12)
-                            .background(Color(.secondarySystemGroupedBackground))
-                            .cornerRadius(14)
+                            .energyGlass(corner: 14)
                         }
                     }
                 }
@@ -200,42 +201,43 @@ struct DownloadView: View {
                                 Button(role: .destructive) {
                                     manager.cancelKeepingResume()
                                 } label: {
-                                    Label("أوقف مع حفظ الاستئناف", systemImage: "pause.circle.fill")
+                                    Label(L.pick(lang, "أوقف مع حفظ الاستئناف", "Pause and keep resume"), systemImage: "pause.circle.fill")
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.energySecondary)
                             }
                             if manager.canResume {
                                 Button {
                                     manager.resume()
                                 } label: {
-                                    Label("استأنف التحميل", systemImage: "play.circle.fill")
+                                    Label(L.pick(lang, "استأنف التحميل", "Resume download"), systemImage: "play.circle.fill")
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.energyPrimary)
                             }
                         }
                     }
                     .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .cornerRadius(14)
+                    .energyGlass(corner: 14)
                 }
                 if !downloaded.isEmpty {
-                    ResultActions(files: downloaded, message: "حمّلنا الملف وحفظناه في مكتبتك.")
+                    ResultActions(files: downloaded, message: L.pick(lang, "حمّلنا الملف وحفظناه في مكتبتك.", "We downloaded the file and saved it in your library."))
                     afterDownloadActions
                 }
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                         .font(.subheadline)
                 }
                 NavigationLink {
                     DownloadHistoryView()
                 } label: {
-                    Label("سجل التحميلات", systemImage: "clock.arrow.circlepath")
+                    Label(L.pick(lang, "سجل التحميلات", "Download history"), systemImage: "clock.arrow.circlepath")
                 }
             }
             .padding(16)
         }
+        .energyScreen()
         .onAppear {
+            manager.language = lang
             if !didSetup {
                 didSetup = true
                 if !initialURL.isEmpty { linkText = initialURL }
@@ -248,7 +250,7 @@ struct DownloadView: View {
                 if let url = url {
                     downloaded = [url]
                     store.addDownload(title: pageTitle.isEmpty ? url.lastPathComponent : pageTitle,
-                                      platform: platform.isEmpty ? "موقع عام" : platform, file: url)
+                                      platform: platform.isEmpty ? L.pick(lang, "موقع عام", "Public site") : platform, file: url)
                     let toolID = mode == "صوت" ? "downloadAudioOnly"
                         : (mode == "صورة" ? "grabThumbnail" : "downloadVideo")
                     if let tool = ToolRegistry.tool(toolID) {
@@ -266,19 +268,19 @@ struct DownloadView: View {
         if let file = downloaded.first,
            ["mp4", "mov", "m4v"].contains(file.pathExtension.lowercased()) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("بعد التحميل").font(.headline)
+                Text(L.pick(lang, "بعد التحميل", "After downloading")).font(.headline)
                 HStack(spacing: 10) {
                     if let tool = ToolRegistry.tool("vidTrim") {
-                        NavigationLink("قص المقطع") { ToolHostView(tool: tool, presetInputs: [file]) }
-                            .buttonStyle(.bordered)
+                        NavigationLink(L.pick(lang, "قص المقطع", "Trim the video")) { ToolHostView(tool: tool, presetInputs: [file]) }
+                            .buttonStyle(.energySecondary)
                     }
                     if let tool = ToolRegistry.tool("vidExtractAudio") {
-                        NavigationLink("استخرج الصوت") { ToolHostView(tool: tool, presetInputs: [file]) }
-                            .buttonStyle(.bordered)
+                        NavigationLink(L.pick(lang, "استخرج الصوت", "Extract audio")) { ToolHostView(tool: tool, presetInputs: [file]) }
+                            .buttonStyle(.energySecondary)
                     }
                     if let tool = ToolRegistry.tool("vidGIF") {
-                        NavigationLink("صورة متحركة") { ToolHostView(tool: tool, presetInputs: [file]) }
-                            .buttonStyle(.bordered)
+                        NavigationLink(L.pick(lang, "صورة متحركة", "Animated image")) { ToolHostView(tool: tool, presetInputs: [file]) }
+                            .buttonStyle(.energySecondary)
                     }
                 }
             }
@@ -289,7 +291,7 @@ struct DownloadView: View {
         var text = linkText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.hasPrefix("http") { text = "https://" + text }
         guard let url = URL(string: text), url.host != nil else {
-            errorMessage = "الرابط غير صحيح"
+            errorMessage = L.pick(lang, "الرابط غير صحيح", "That link is not valid")
             return
         }
         fetching = true
@@ -301,7 +303,7 @@ struct DownloadView: View {
             links = [MediaLink(url: url, kind: kind)]
             pageTitle = url.lastPathComponent
             fetching = false
-            message = "هذا رابط ملف مباشر، جاهز للتحميل."
+            message = L.pick(lang, "هذا رابط ملف مباشر، جاهز للتحميل.", "This is a direct file link, ready to download.")
             return
         }
         Task {
@@ -312,7 +314,7 @@ struct DownloadView: View {
                 request.timeoutInterval = 30
                 let (data, response) = try await URLSession.shared.data(for: request)
                 if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-                    throw FWError.msg("الصفحة ردت بخطأ رقم \(http.statusCode)، قد تحتاج تسجيل دخول أو تحمي محتواها")
+                    throw FWError.msg(L.pick(lang, "الصفحة ردت بخطأ رقم \(http.statusCode)، قد تحتاج تسجيل دخول أو تحمي محتواها", "The page returned error \(http.statusCode). It may need sign-in or protect its content."))
                 }
                 let html = String(data: data, encoding: .utf8)
                     ?? String(decoding: data, as: UTF8.self)
@@ -321,7 +323,7 @@ struct DownloadView: View {
                 if mode == "صوت" {
                     let audio = found.filter { $0.kind == "صوت" }
                     if audio.isEmpty && found.contains(where: { $0.kind == "مقطع" }) {
-                        message = "لا يوجد رابط صوت مباشر في الصفحة، حمّل المقطع ثم استخرج صوته بأداة استخراج الصوت."
+                        message = L.pick(lang, "لا يوجد رابط صوت مباشر في الصفحة، حمّل المقطع ثم استخرج صوته بأداة استخراج الصوت.", "There is no direct audio link on the page. Download the video, then extract its audio with the Extract Audio tool.")
                     }
                     found = audio.isEmpty ? found : audio
                 } else if mode == "صورة" {
@@ -331,8 +333,8 @@ struct DownloadView: View {
                 links = found
                 if links.isEmpty {
                     message = DownloadTools.hasStreamingOnly(html)
-                        ? "هذه الصفحة تبث المقطع بثًا مجزأً ولا تعرض ملفًا مباشرًا، فلا يمكن تحميله من هنا. جرّب رابطًا مباشرًا لملف مقطع."
-                        : "لم نجد رابط وسائط مباشرًا في هذه الصفحة. الدعم يعتمد على ما تعرضه الصفحة علنًا، ولا نتجاوز حماية أو اشتراكات."
+                        ? L.pick(lang, "هذه الصفحة تبث المقطع بثًا مجزأً ولا تعرض ملفًا مباشرًا، فلا يمكن تحميله من هنا. جرّب رابطًا مباشرًا لملف مقطع.", "This page streams the video in segments and shows no direct file, so it cannot be downloaded here. Try a direct video file link.")
+                        : L.pick(lang, "لم نجد رابط وسائط مباشرًا في هذه الصفحة. الدعم يعتمد على ما تعرضه الصفحة علنًا، ولا نتجاوز حماية أو اشتراكات.", "We found no direct media link on this page. Support depends on what the page shows publicly, and we never bypass protection or subscriptions.")
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -342,6 +344,7 @@ struct DownloadView: View {
     }
 
     private func startDownload(_ link: MediaLink) {
+        manager.language = lang
         errorMessage = nil
         downloaded = []
         let ext = link.url.pathExtension.lowercased()
@@ -353,32 +356,33 @@ struct DownloadView: View {
 
 struct DownloadHistoryView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     @State private var previewURL: URL? = nil
     var body: some View {
         List {
             if store.downloads.isEmpty {
-                Text("لا توجد تحميلات بعد. ما تحمّله من قسم تحميل المقاطع يظهر هنا.")
-                    .foregroundColor(.secondary)
+                Text(L.pick(lang, "لا توجد تحميلات بعد. ما تحمّله من قسم تحميل المقاطع يظهر هنا.", "No downloads yet. What you download in Video Downloads appears here."))
+                    .foregroundStyle(EnergyPalette.muted)
             }
             ForEach(store.downloads) { record in
                 let file = Files.library.appendingPathComponent(record.fileName)
                 let exists = FileManager.default.fileExists(atPath: file.path)
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.down.circle.fill")
-                        .foregroundColor(Themes.accent(settings: store.settings))
+                        .foregroundStyle(EnergyPalette.text)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(record.title).lineLimit(2)
                         Text("\(record.platform) — \(Fmt.date(record.date))")
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption).foregroundStyle(EnergyPalette.muted)
                         if !exists {
-                            Text("الملف لم يعد في المكتبة")
-                                .font(.caption).foregroundColor(.orange)
+                            Text(L.pick(lang, "الملف لم يعد في المكتبة", "The file is no longer in the library"))
+                                .font(.caption).foregroundStyle(EnergyPalette.warning)
                         }
                     }
                     Spacer()
                     if exists {
-                        Button("معاينة") { previewURL = file }
-                            .buttonStyle(.bordered)
+                        Button(L.pick(lang, "معاينة", "Preview")) { previewURL = file }
+                            .buttonStyle(.energySecondary)
                     }
                     Button(role: .destructive) {
                         store.deleteDownloadRecord(record)
@@ -386,7 +390,8 @@ struct DownloadHistoryView: View {
                 }
             }
         }
-        .navigationTitle("سجل التحميلات")
+        .energyList()
+        .navigationTitle(L.pick(lang, "سجل التحميلات", "Download history"))
         .sheet(item: Binding(
             get: { previewURL.map { ImportedFile(url: $0) } },
             set: { if $0 == nil { previewURL = nil } }

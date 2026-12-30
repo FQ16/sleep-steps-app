@@ -9,7 +9,7 @@ enum MegaEngine {
     static let knownKinds: Set<String> = [
         "unit", "currency", "base", "timezone", "calendar", "colorConvert", "colorPalette",
         "colorContrast", "textOp", "naming", "encode", "hashText", "validate", "generate",
-        "calc", "qr", "code", "aiText", "aiFile", "aiLibrary", "aiPC",
+        "calc", "qr", "code", "aiText", "aiFile", "aiLibrary",
         "imgPreset", "pdfPreset", "filePreset", "template", "recipe", "mediaPreset",
     ]
 
@@ -49,9 +49,9 @@ enum MegaEngine {
         case "calc": return try MegaCalcEngine.run(preset: preset, params: params)
         case "qr": return try runQR(preset: preset, text: text)
         case "code": return try runCode(preset: preset, text: text)
-        case "aiText", "aiFile", "aiLibrary", "aiPC":
+        case "aiText", "aiFile", "aiLibrary":
             return try await AIEngine.run(tool: tool, inputs: inputs, params: params,
-                                          text: text, settings: settings)
+                                          text: text)
         case "imgPreset", "pdfPreset", "filePreset", "template", "recipe", "mediaPreset":
             return try await MegaFileEngine.run(tool: tool, inputs: inputs, params: params, text: text)
         default:

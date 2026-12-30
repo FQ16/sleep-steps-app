@@ -555,7 +555,7 @@ enum MegaCatalogFiles {
             ("رأس فاتورة", "Invoice header", "فاتورة", "شكرًا لتعاملكم"),
             ("رأس سري", "Confidential header", "سري", "لا يوزع خارج الجهة"),
             ("رأس مسودة", "Draft header", "مسودة للمراجعة", "ليست النسخة النهائية"),
-            ("رأس تاريخ فقط", "Date only header", "", "تم الإنشاء بواسطة ENERGY"),
+            ("رأس تاريخ فقط", "Date only header", "", "ENERGY"),
         ]
         for (i, template) in headerTemplates.enumerated() {
             out.append(tool("mega.pdf.headertpl.\(i)",

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ToolHostView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     let tool: ToolDef
     var presetInputs: [URL] = []
 
@@ -35,6 +36,7 @@ struct ToolHostView: View {
                 GenericToolView(tool: tool, presetInputs: presetInputs)
             }
         }
+        .energyScreen()
         .navigationTitle(tool.localizedTitle(store.settings.language))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -42,6 +44,7 @@ struct ToolHostView: View {
 
 struct GenericToolView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     let tool: ToolDef
     var presetInputs: [URL] = []
 
@@ -66,35 +69,30 @@ struct GenericToolView: View {
             Section {
                 HStack(spacing: 12) {
                     Image(systemName: tool.icon)
-                        .font(.title2)
-                        .foregroundColor(accent)
-                        .frame(width: 48, height: 48)
-                        .background(accent.opacity(0.14))
-                        .cornerRadius(14)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(EnergyPalette.text)
+                        .energyGlassCircle(size: 52)
+                        .shadow(color: .white.opacity(0.18), radius: 10)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(tool.localizedSummary(store.settings.language)).font(.subheadline)
-                        Text(tool.cat.localizedTitle(store.settings.language)).font(.caption).foregroundColor(.secondary)
+                        Text(tool.cat.localizedTitle(store.settings.language)).font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                     Spacer()
                     Button {
                         store.toggleFavoriteTool(tool.id)
                     } label: {
                         Image(systemName: store.favoriteTools.contains(tool.id) ? "star.fill" : "star")
-                            .foregroundColor(.yellow)
+                            .foregroundStyle(EnergyPalette.warning)
                             .frame(minWidth: 44, minHeight: 44)
                     }
                 }
-                if tool.aiMode == "pc" {
-                    Label(L.t("viaPC", store.settings.language), systemImage: "desktopcomputer")
-                        .font(.caption.bold()).foregroundColor(.orange)
-                } else if tool.aiMode == "device" {
-                    Label(L.t("onDevice", store.settings.language), systemImage: "iphone")
-                        .font(.caption.bold()).foregroundColor(.green)
+                if tool.aiMode == "device" {
+                    EnergyPill(text: L.t("onDevice", store.settings.language), icon: "sparkles")
                 }
                 if !tool.note.isEmpty {
-                    Label(tool.note, systemImage: "info.circle.fill")
+                    Label(tool.localizedNote(lang), systemImage: "info.circle.fill")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(EnergyPalette.muted)
                 }
             }
 
@@ -138,14 +136,14 @@ struct GenericToolView: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.energyPrimary)
                 .controlSize(.large)
                 .disabled(running || (tool.input.needsFiles && inputs.isEmpty))
             }
             if let errorMessage = errorMessage {
                 Section {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                         .font(.subheadline)
                 }
             }
@@ -153,6 +151,7 @@ struct GenericToolView: View {
                 resultSection(result)
             }
         }
+        .energyList()
         .onAppear {
             if !didSetup {
                 didSetup = true
@@ -205,18 +204,18 @@ struct GenericToolView: View {
     }
 
     private var inputSection: some View {
-        Section(tool.input.allowsMultiple ? "الملفات بالترتيب" : "الملف") {
+        Section(tool.input.allowsMultiple ? L.t("filesInOrder", lang) : L.t("file", lang)) {
             ForEach(Array(inputs.enumerated()), id: \.offset) { pair in
                 HStack(spacing: 10) {
                     Text("\(pair.offset + 1)")
                         .font(.caption.bold())
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(EnergyPalette.muted)
                     Image(systemName: FileKind.icon(for: pair.element))
-                        .foregroundColor(accent)
+                        .foregroundStyle(EnergyPalette.text)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pair.element.lastPathComponent).lineLimit(2)
                         Text(Fmt.size(Fmt.size(of: pair.element)))
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                     Spacer()
                     if tool.input.allowsMultiple && inputs.count > 1 {
@@ -235,30 +234,30 @@ struct GenericToolView: View {
                 }
             }
             if inputs.isEmpty {
-                Text("لم تختر ملفًا بعد.")
-                    .foregroundColor(.secondary)
+                Text(L.pick(lang, "لم تختر ملفًا بعد.", "No file chosen yet."))
+                    .foregroundStyle(EnergyPalette.muted)
                     .font(.subheadline)
             }
             Button {
                 showDocPicker = true
             } label: {
-                Label(tool.input.pickerHint + " من الجهاز", systemImage: "folder.badge.plus")
+                Label(tool.input.localizedPickerHint(lang) + L.pick(lang, " من الجهاز", " from your device"), systemImage: "folder.badge.plus")
             }
             if tool.input == .oneImage || tool.input == .manyImages ||
                tool.input == .oneVideo || tool.input == .manyVideos || tool.input == .mixedMedia {
                 Button {
                     showPhotoPicker = true
                 } label: {
-                    Label("اختر من الصور والمقاطع", systemImage: "photo.badge.plus")
+                    Label(L.pick(lang, "اختر من الصور والمقاطع", "Choose from photos and videos"), systemImage: "photo.badge.plus")
                 }
             }
             Button {
                 showLibraryPicker = true
             } label: {
-                Label("اختر من مكتبة التطبيق", systemImage: "books.vertical.fill")
+                Label(L.pick(lang, "اختر من مكتبة التطبيق", "Choose from app library"), systemImage: "books.vertical.fill")
             }
             if !inputs.isEmpty {
-                Button("مسح الاختيار", role: .destructive) { inputs = [] }
+                Button(L.pick(lang, "مسح الاختيار", "Clear selection"), role: .destructive) { inputs = [] }
             }
         }
     }
@@ -275,14 +274,14 @@ struct GenericToolView: View {
         case .text:
             VStack(alignment: .leading, spacing: 4) {
                 Text(param.localizedLabel(store.settings.language)).font(.subheadline.bold())
-                TextField(param.hint.isEmpty ? param.label : param.hint,
+                TextField(param.hint.isEmpty ? param.localizedLabel(lang) : param.localizedHint(lang),
                           text: binding(for: param.key))
                     .textFieldStyle(.roundedBorder)
             }
         case .password:
             VStack(alignment: .leading, spacing: 4) {
                 Text(param.localizedLabel(store.settings.language)).font(.subheadline.bold())
-                SecureField(param.label, text: binding(for: param.key))
+                SecureField(param.localizedLabel(lang), text: binding(for: param.key))
                     .textFieldStyle(.roundedBorder)
             }
         case .number:
@@ -290,7 +289,7 @@ struct GenericToolView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(param.localizedLabel(store.settings.language))
                     if !param.hint.isEmpty {
-                        Text(param.hint).font(.caption).foregroundColor(.secondary)
+                        Text(param.localizedHint(lang)).font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                 }
                 Spacer()
@@ -303,7 +302,7 @@ struct GenericToolView: View {
         case .picker:
             Picker(param.localizedLabel(store.settings.language), selection: binding(for: param.key)) {
                 ForEach(param.options, id: \.self) { option in
-                    Text(option).tag(option)
+                    Text(param.localizedOption(option, lang)).tag(option)
                 }
             }
         case .toggle:
@@ -317,7 +316,7 @@ struct GenericToolView: View {
                     Text(param.localizedLabel(store.settings.language))
                     Spacer()
                     Text("\(Int(Double(params[param.key] ?? param.def) ?? 0))")
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(EnergyPalette.muted)
                         .monospacedDigit()
                 }
                 Slider(value: Binding(
@@ -330,7 +329,7 @@ struct GenericToolView: View {
                 Text(param.localizedLabel(store.settings.language)).font(.subheadline.bold())
                 TextEditor(text: binding(for: param.key))
                     .frame(minHeight: 90)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(EnergyPalette.stroke))
             }
         }
     }
@@ -343,7 +342,7 @@ struct GenericToolView: View {
     private func resultSection(_ result: ToolResult) -> some View {
         Section(L.t("result", store.settings.language)) {
             Label(result.message, systemImage: "checkmark.circle.fill")
-                .foregroundColor(.green)
+                .foregroundStyle(EnergyPalette.success)
                 .font(.subheadline.bold())
             if let image = result.image {
                 Image(uiImage: image)
@@ -365,14 +364,14 @@ struct GenericToolView: View {
             }
             ForEach(result.files, id: \.path) { url in
                 HStack(spacing: 10) {
-                    Image(systemName: FileKind.icon(for: url)).foregroundColor(accent)
+                    Image(systemName: FileKind.icon(for: url)).foregroundStyle(EnergyPalette.text)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(url.lastPathComponent).lineLimit(2)
-                        Text(Fmt.size(Fmt.size(of: url))).font(.caption).foregroundColor(.secondary)
+                        Text(Fmt.size(Fmt.size(of: url))).font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                     Spacer()
                     Button(L.t("preview", store.settings.language)) { previewURL = url }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.energySecondary)
                 }
             }
             if !result.files.isEmpty {
@@ -382,16 +381,16 @@ struct GenericToolView: View {
                     } label: {
                         Label(L.t("share", store.settings.language), systemImage: "square.and.arrow.up")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.energyPrimary)
                     Button {
                         showExport = true
                     } label: {
                         Label(L.t("saveToDevice", store.settings.language), systemImage: "folder.badge.plus")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.energySecondary)
                 }
                 Text(L.t("savedInLibrary", store.settings.language))
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundStyle(EnergyPalette.muted)
             }
         }
     }

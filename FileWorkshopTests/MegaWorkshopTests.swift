@@ -53,8 +53,8 @@ final class MegaWorkshopTests: XCTestCase {
     // MARK: كتالوج توليدي على كل مدخل
 
     func testCatalogCountUniquenessAndExecutors() {
-        XCTAssertGreaterThanOrEqual(ToolRegistry.all.count, 8000,
-                                    "العدد الفعلي: \(ToolRegistry.all.count)")
+        XCTAssertEqual(ToolRegistry.all.count, 8296,
+                       "العدد الصادق بعد حذف أدوات الكمبيوتر: \(ToolRegistry.all.count)")
         XCTAssertEqual(Set(ToolRegistry.all.map { $0.id }).count, ToolRegistry.all.count,
                        "معرفات مكررة في الكتالوج")
         let familyTotal = ToolRegistry.familyCounts.reduce(0) { $0 + $1.count }
@@ -74,9 +74,11 @@ final class MegaWorkshopTests: XCTestCase {
                               "منفذ غير معروف \(kind) في \(tool.id)")
             }
             if tool.cat == .ai {
-                XCTAssertTrue(tool.aiMode == "device" || tool.aiMode == "pc",
-                              "أداة ذكاء بلا وسم مصدر: \(tool.id)")
+                XCTAssertEqual(tool.aiMode, "device",
+                               "كل ذكاء ENE مدمج داخل التطبيق: \(tool.id)")
             }
+            XCTAssertNotEqual(tool.preset["kind"], "aiPC",
+                              "لا أدوات عبر كمبيوتر في الكتالوج: \(tool.id)")
         }
     }
 
@@ -242,32 +244,19 @@ final class MegaWorkshopTests: XCTestCase {
         XCTAssertFalse((library.text ?? "").isEmpty)
     }
 
-    func testPCMockBodyEndpointAndParsing() throws {
-        let ollama = AIEngine.pcEndpoint(baseURL: "http://192.168.1.10:11434")
-        XCTAssertEqual(ollama?.openAIStyle, false)
-        XCTAssertTrue(ollama?.url.absoluteString.hasSuffix("/api/chat") == true)
-        let openAI = AIEngine.pcEndpoint(baseURL: "http://192.168.1.10:1234/v1")
-        XCTAssertEqual(openAI?.openAIStyle, true)
-        XCTAssertNil(AIEngine.pcEndpoint(baseURL: ""))
-        let body = try AIEngine.pcRequestBody(model: "model-x", system: "ENE",
-                                             prompt: "مرحبًا", openAIStyle: false)
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(object["model"] as? String, "model-x")
-        let ollamaReply = Data(#"{"message":{"content":"جاهز"}}"#.utf8)
-        XCTAssertEqual(try AIEngine.parsePCResponse(ollamaReply), "جاهز")
-        let openAIReply = Data(#"{"choices":[{"message":{"content":"Ready"}}]}"#.utf8)
-        XCTAssertEqual(try AIEngine.parsePCResponse(openAIReply), "Ready")
-    }
-
-    func testPCToolRefusesWithoutConnection() async throws {
-        let tool = try XCTUnwrap(ToolRegistry.all.first { $0.preset["kind"] == "aiPC" })
-        do {
-            _ = try await ToolEngine.run(tool: tool, inputs: [], params: [:],
-                                         text: "ترجم هذا", settings: AppSettings())
-            XCTFail("أداة كمبيوتر بلا ربط يجب أن تُرفض")
-        } catch {
-            XCTAssertTrue(error.localizedDescription.contains("كمبيوتر"))
-        }
+    func testEmbeddedAIWorksInstantlyWithoutSetup() async throws {
+        // ترجمة قاموسية مدمجة وصياغة مدمجة تعملان فورًا بلا أي إعداد
+        let glossary = try await run("mega.ai.glossary.0", text: "ملف مستند صورة")
+        XCTAssertTrue((glossary.text ?? "").contains("file"))
+        let rewrite = try await run("mega.ai.rewriteLocal.0", text: "ابغى أرسل الملف الحين")
+        XCTAssertFalse((rewrite.text ?? "").isEmpty)
+        let chat = try await run("mega.ai.chatDocText",
+                                 params: ["question": "ما الخصوصية؟"], text: arabicText)
+        XCTAssertFalse((chat.text ?? "").isEmpty)
+        // لا أداة ذكاء تحتاج ربطًا أو تحميلًا: كلها موسومة مدمجة
+        let aiTools = ToolRegistry.all.filter { $0.cat == .ai }
+        XCTAssertFalse(aiTools.isEmpty)
+        XCTAssertTrue(aiTools.allSatisfy { $0.aiMode == "device" })
     }
 
     // MARK: موجه ENE
@@ -386,11 +375,11 @@ final class MegaWorkshopTests: XCTestCase {
     }
 
     func testSettingsMigrationFromOldJSON() throws {
-        let old = Data(#"{"themeName":"زمردي","appearance":"داكن"}"#.utf8)
+        // إعداد قديم فيه حقول ربط كمبيوتر محذوفة يفك ترميزه بسلام ويتجاهلها
+        let old = Data(#"{"themeName":"زمردي","appearance":"داكن","pcAIURL":"http://x","pcAIModel":"m"}"#.utf8)
         let settings = try JSONDecoder().decode(AppSettings.self, from: old)
         XCTAssertEqual(settings.appearance, "داكن")
         XCTAssertFalse(settings.onboardingDone)
-        XCTAssertTrue(settings.pcAIURL.isEmpty)
         XCTAssertTrue(settings.language == "ar" || settings.language == "en")
     }
 }

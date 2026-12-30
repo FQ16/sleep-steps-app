@@ -1,17 +1,56 @@
 #!/usr/bin/env python3
-"""أيقونة ENERGY الأصلية: مجلد مفتوح تخرج منه أوراق وشارة طاقة.
+"""أيقونة ENERGY من شعار الهوية نفسه، بمكتبة بايثون القياسية فقط.
 
-مكتبة بايثون القياسية فقط (zlib وstruct ورسم برمجي)، دون أي اعتماد خارجي،
-لأن أجهزة البناء قد لا تحمل مكتبة صور. تولّد كل مقاسات كتالوج الأصول بنفس
-أسماء Contents.json تمامًا، إضافة إلى نسخ حرة في جذر التطبيق لأن بعض أدوات
-التوقيع تحذف Assets.car.
+سير البناء يشغّل هذا السكربت قبل التجميع، فلا يجوز أن يكتب فوق أيقونات
+الشعار برسم مختلف. لذلك يقرأ المصدر الوحيد للهوية:
+    FileWorkshop/Assets.xcassets/BrandLogo.imageset/logo.png
+ويفك ترميز PNG بنفسه (zlib وstruct فقط، دون PIL أو أي مكتبة صور لأن
+أجهزة البناء قد لا تحملها)، ثم يصغّر بمتوسط منطقة صحيح ويكتب كل مقاسات
+كتالوج الأصول بنفس أسماء Contents.json، إضافة إلى النسخ الحرة في جذر
+التطبيق لأن بعض أدوات التوقيع تحذف Assets.car.
+
+فك الترميز يدعم أنواع الألوان 0 و2 و3 و4 و6، وأعماق 1 و2 و4 و8 و16،
+والفلاتر الخمسة كلها، والتشابك Adam7. أي شفافية تُركّب على خلفية الهوية
+الداكنة العميقة لأن أيقونات iOS بلا قناة ألفا.
 الاستخدام: python3 scripts/generate-icon.py
 """
-import math
+import base64
 import os
 import shutil
 import struct
 import zlib
+
+# أصول الهوية الخمسة محفوظة نصيًا في scripts/brand-assets لأن دفع
+# الملفات النصي لا يقبل صورًا ثنائية؛ هذا السكربت يفكها إلى كتالوج
+# الأصول قبل توليد الأيقونة، فتصل الشعار والبنر إلى البناء كاملين.
+BRAND_ASSETS = {
+    "logo.png": "BrandLogo.imageset",
+    "logo-mark.png": "BrandLogoMark.imageset",
+    "banner.png": "BrandBanner.imageset",
+    "banner-fade.png": "BrandBannerFade.imageset",
+    "banner-hero.png": "BrandBannerHero.imageset",
+}
+
+
+def materialize_brand_assets(here, app_dir):
+    assets_dir = os.path.join(here, "brand-assets")
+    for name, imageset in BRAND_ASSETS.items():
+        encoded_path = os.path.join(assets_dir, name + ".b64")
+        if not os.path.isfile(encoded_path):
+            continue
+        with open(encoded_path, "rb") as handle:
+            data = base64.b64decode(handle.read())
+        target_dir = os.path.join(app_dir, "Assets.xcassets", imageset)
+        os.makedirs(target_dir, exist_ok=True)
+        target = os.path.join(target_dir, name)
+        existing = None
+        if os.path.isfile(target):
+            with open(target, "rb") as handle:
+                existing = handle.read()
+        if existing != data:
+            with open(target, "wb") as handle:
+                handle.write(data)
+            print("brand", name, len(data))
 
 SLOTS = {
     "icon-20@2x.png": 40, "icon-20@3x.png": 60,
@@ -25,186 +64,250 @@ SLOTS = {
     "icon-83.5@2x-ipad.png": 167, "icon-1024.png": 1024,
 }
 
-MASTER = 2048  # رسم بضعف المقاس الأكبر لتنعيم الحواف عند التصغير
+LOOSE = [
+    ("icon-60@2x.png", "AppIcon60x60@2x.png"),
+    ("icon-60@3x.png", "AppIcon60x60@3x.png"),
+    ("icon-76@2x-ipad.png", "AppIcon76x76@2x~ipad.png"),
+    ("icon-83.5@2x-ipad.png", "AppIcon83.5x83.5@2x~ipad.png"),
+]
+
+BACKGROUND = (5, 7, 10)
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+ADAM7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+         (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
 
 
-class Canvas:
-    def __init__(self, size):
-        self.size = size
-        self.px = bytearray(size * size * 3)
+def _paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
 
-    def span(self, y, x0, x1, color, alpha=255):
-        if y < 0 or y >= self.size:
-            return
-        x0 = max(0, int(math.floor(x0)))
-        x1 = min(self.size - 1, int(math.ceil(x1)))
-        if x1 < x0:
-            return
-        base = (y * self.size + x0) * 3
-        r, g, b = color
+
+def _unfilter(raw, width, height, channels, bit_depth):
+    bits_per_pixel = channels * bit_depth
+    row_bytes = (width * bits_per_pixel + 7) // 8
+    step = max(1, bits_per_pixel // 8)
+    out = bytearray(row_bytes * height)
+    pos = 0
+    prev = bytearray(row_bytes)
+    for y in range(height):
+        if pos >= len(raw):
+            raise ValueError("بيانات PNG ناقصة")
+        kind = raw[pos]
+        pos += 1
+        row = bytearray(raw[pos:pos + row_bytes])
+        pos += row_bytes
+        if len(row) < row_bytes:
+            raise ValueError("صف PNG ناقص")
+        if kind == 1:
+            for i in range(step, row_bytes):
+                row[i] = (row[i] + row[i - step]) & 0xFF
+        elif kind == 2:
+            for i in range(row_bytes):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif kind == 3:
+            for i in range(row_bytes):
+                left = row[i - step] if i >= step else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif kind == 4:
+            for i in range(row_bytes):
+                left = row[i - step] if i >= step else 0
+                upper_left = prev[i - step] if i >= step else 0
+                row[i] = (row[i] + _paeth(left, prev[i], upper_left)) & 0xFF
+        elif kind != 0:
+            raise ValueError("فلتر PNG غير معروف: %d" % kind)
+        out[y * row_bytes:(y + 1) * row_bytes] = row
+        prev = row
+    return out
+
+
+def _samples(row_data, width, channels, bit_depth):
+    if bit_depth == 8:
+        return list(row_data[:width * channels])
+    if bit_depth == 16:
+        return [row_data[i] for i in range(0, width * channels * 2, 2)]
+    values = []
+    mask = (1 << bit_depth) - 1
+    scale = 255 // mask
+    for byte in row_data:
+        for shift in range(8 - bit_depth, -1, -bit_depth):
+            values.append(((byte >> shift) & mask) * scale)
+            if len(values) >= width:
+                return values
+    while len(values) < width:
+        values.append(0)
+    return values
+
+
+def decode_png(path):
+    """يفك PNG إلى (عرض، ارتفاع، بايتات RGB مركبة على خلفية الهوية)."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("المصدر ليس ملف PNG: %s" % path)
+    pos = 8
+    width = height = bit_depth = color_type = interlace = None
+    palette = []
+    transparency = b""
+    idat = bytearray()
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        tag = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        if len(chunk) < length:
+            raise ValueError("جزء PNG ناقص")
+        if tag == b"IHDR":
+            (width, height, bit_depth, color_type,
+             _c, _f, interlace) = struct.unpack(">IIBBBBB", chunk)
+        elif tag == b"PLTE":
+            palette = [tuple(chunk[i:i + 3]) for i in range(0, len(chunk) - 2, 3)]
+        elif tag == b"tRNS":
+            transparency = chunk
+        elif tag == b"IDAT":
+            idat.extend(chunk)
+        elif tag == b"IEND":
+            break
+        pos += 12 + length
+    if width is None or color_type not in CHANNELS:
+        raise ValueError("ترويسة PNG غير صالحة")
+    if bit_depth not in (1, 2, 4, 8, 16):
+        raise ValueError("عمق بت غير مدعوم: %d" % bit_depth)
+    channels = CHANNELS[color_type]
+    raw = zlib.decompress(bytes(idat))
+    grid = [None] * (width * height)
+    passes = ADAM7 if interlace == 1 else [(0, 0, 1, 1)]
+    offset = 0
+    for start_x, start_y, step_x, step_y in passes:
+        pass_w = max(0, (width - start_x + step_x - 1) // step_x)
+        pass_h = max(0, (height - start_y + step_y - 1) // step_y)
+        if pass_w == 0 or pass_h == 0:
+            continue
+        row_bytes = (pass_w * channels * bit_depth + 7) // 8
+        needed = (row_bytes + 1) * pass_h
+        rows = _unfilter(raw[offset:offset + needed], pass_w, pass_h,
+                         channels, bit_depth)
+        offset += needed
+        for py in range(pass_h):
+            row = rows[py * row_bytes:(py + 1) * row_bytes]
+            values = _samples(row, pass_w, channels, bit_depth)
+            y = start_y + py * step_y
+            for px in range(pass_w):
+                x = start_x + px * step_x
+                grid[y * width + x] = values[px * channels:(px + 1) * channels]
+    if any(cell is None for cell in grid):
+        raise ValueError("بكسلات مفقودة بعد فك PNG")
+    out = bytearray(width * height * 3)
+    bg_r, bg_g, bg_b = BACKGROUND
+    for index, values in enumerate(grid):
+        if color_type == 0:
+            r = g = b = values[0]
+            alpha = 255
+            if len(transparency) >= 2:
+                key = transparency[1] if bit_depth == 8 else transparency[0]
+                if values[0] == key:
+                    alpha = 0
+        elif color_type == 2:
+            r, g, b = values[0], values[1], values[2]
+            alpha = 255
+            if len(transparency) >= 6 and values == [transparency[1],
+                                                      transparency[3],
+                                                      transparency[5]]:
+                alpha = 0
+        elif color_type == 3:
+            idx = values[0] * ((1 << bit_depth) - 1) // 255 \
+                if bit_depth < 8 else values[0]
+            if idx >= len(palette):
+                raise ValueError("فهرس لوحة ألوان خارج النطاق")
+            r, g, b = palette[idx]
+            alpha = transparency[idx] if idx < len(transparency) else 255
+        elif color_type == 4:
+            r = g = b = values[0]
+            alpha = values[1]
+        else:
+            r, g, b, alpha = values[0], values[1], values[2], values[3]
+        o = index * 3
         if alpha >= 255:
-            row = bytes((r, g, b)) * (x1 - x0 + 1)
-            self.px[base:base + len(row)] = row
+            out[o], out[o + 1], out[o + 2] = r, g, b
+        elif alpha <= 0:
+            out[o], out[o + 1], out[o + 2] = bg_r, bg_g, bg_b
         else:
             inv = 255 - alpha
-            for i in range(base, base + (x1 - x0 + 1) * 3, 3):
-                self.px[i] = (r * alpha + self.px[i] * inv) // 255
-                self.px[i + 1] = (g * alpha + self.px[i + 1] * inv) // 255
-                self.px[i + 2] = (b * alpha + self.px[i + 2] * inv) // 255
-
-    def rounded_rect(self, x0, y0, x1, y1, radius, color, alpha=255):
-        r = min(radius, (x1 - x0) / 2, (y1 - y0) / 2)
-        for y in range(int(math.floor(y0)), int(math.ceil(y1)) + 1):
-            cy = min(max(y, y0 + r), y1 - r)
-            dy = y - cy
-            inset = r - math.sqrt(max(0.0, r * r - dy * dy)) if abs(dy) <= r else 0
-            self.span(y, x0 + inset, x1 - inset, color, alpha)
-
-    def ellipse(self, cx, cy, rx, ry, color, alpha=255):
-        for y in range(int(math.floor(cy - ry)), int(math.ceil(cy + ry)) + 1):
-            t = (y - cy) / ry
-            if abs(t) > 1:
-                continue
-            half = rx * math.sqrt(1 - t * t)
-            self.span(y, cx - half, cx + half, color, alpha)
-
-    def polygon(self, points, color, alpha=255):
-        ys = [p[1] for p in points]
-        for y in range(int(math.floor(min(ys))), int(math.ceil(max(ys))) + 1):
-            nodes = []
-            for i in range(len(points)):
-                x_a, y_a = points[i]
-                x_b, y_b = points[(i + 1) % len(points)]
-                if (y_a <= y < y_b) or (y_b <= y < y_a):
-                    nodes.append(x_a + (y - y_a) * (x_b - x_a) / (y_b - y_a))
-            nodes.sort()
-            for i in range(0, len(nodes) - 1, 2):
-                self.span(y, nodes[i], nodes[i + 1], color, alpha)
-
-    def thick_line(self, x0, y0, x1, y1, width, color, alpha=255):
-        steps = max(2, int(math.hypot(x1 - x0, y1 - y0) / 2))
-        for i in range(steps + 1):
-            t = i / steps
-            self.ellipse(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t,
-                         width / 2, width / 2, color, alpha)
+            out[o] = (r * alpha + bg_r * inv) // 255
+            out[o + 1] = (g * alpha + bg_g * inv) // 255
+            out[o + 2] = (b * alpha + bg_b * inv) // 255
+    return width, height, bytes(out)
 
 
-def lerp(a, b, t):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+def crop_square(width, height, pixels):
+    side = min(width, height)
+    if width == height:
+        return side, pixels
+    x0 = (width - side) // 2
+    y0 = (height - side) // 2
+    out = bytearray(side * side * 3)
+    for y in range(side):
+        src = ((y0 + y) * width + x0) * 3
+        out[y * side * 3:(y + 1) * side * 3] = pixels[src:src + side * 3]
+    return side, bytes(out)
 
 
-def rotated_rect_points(cx, cy, w, h, degrees):
-    rad = math.radians(degrees)
-    cos_v, sin_v = math.cos(rad), math.sin(rad)
-    points = []
-    for dx, dy in [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]:
-        points.append((cx + dx * cos_v - dy * sin_v, cy + dx * sin_v + dy * cos_v))
-    return points
-
-
-def render_master():
-    n = MASTER
-    s = n / 1024.0
-    img = Canvas(n)
-    # خلفية متدرجة قطرية: أخضر زمردي غامق إلى سماوي
-    top, bottom = (6, 78, 72), (8, 145, 178)
-    for y in range(n):
-        img.span(y, 0, n - 1, lerp(top, bottom, y / n))
-    # هالة ضوئية خلف المجلد
-    img.ellipse(512 * s, 490 * s, 342 * s, 340 * s, (255, 255, 255), 26)
-    # ورقة خلفية مائلة يمينًا مع أسطر
-    img.polygon(rotated_rect_points(630 * s, 428 * s, 320 * s, 425 * s, -9), (224, 242, 254))
-    for i, w in enumerate([230, 260, 190]):
-        y = (320 + i * 78) * s
-        img.polygon(rotated_rect_points((530 + w / 2) * s, y + 15 * s, w * s, 30 * s, -9),
-                    (56, 150, 190))
-    # ورقة أمامية بيضاء مع عنوان وأسطر
-    img.polygon(rotated_rect_points(432 * s, 455 * s, 355 * s, 430 * s, 6), (255, 255, 255))
-    img.polygon(rotated_rect_points(432 * s, 351 * s, 225 * s, 42 * s, 6), (16, 150, 130))
-    for i, w in enumerate([225, 180, 205]):
-        y = (430 + i * 72) * s
-        img.polygon(rotated_rect_points((320 + w / 2) * s, y + 14 * s, w * s, 28 * s, 6),
-                    (148, 184, 196))
-    # لسان المجلد ثم جسمه الأمامي
-    img.rounded_rect(150 * s, 470 * s, 470 * s, 570 * s, 40 * s, (217, 138, 33))
-    img.rounded_rect(150 * s, 520 * s, 874 * s, 850 * s, 56 * s, (245, 176, 65))
-    img.rounded_rect(150 * s, 520 * s, 874 * s, 640 * s, 56 * s, (252, 199, 102))
-    img.span(int(610 * s), 150 * s, 874 * s, (252, 199, 102))
-    # شريط سفلي أغمق للعمق
-    img.rounded_rect(150 * s, 770 * s, 874 * s, 850 * s, 56 * s, (222, 146, 40))
-    for y in range(int(770 * s), int(812 * s)):
-        img.span(y, 150 * s, 874 * s, (222, 146, 40))
-    # شارة طاقة ENERGY: دائرة زمردية بإطار أبيض وصاعقة بيضاء
-    cx, cy, rad = 700 * s, 700 * s, 118 * s
-    img.ellipse(cx, cy, rad, rad, (255, 255, 255))
-    img.ellipse(cx, cy, rad - 16 * s, rad - 16 * s, (13, 122, 110))
-    bolt = [(cx + 22 * s, cy - 68 * s), (cx - 42 * s, cy + 14 * s),
-            (cx - 2 * s, cy + 14 * s), (cx - 22 * s, cy + 68 * s),
-            (cx + 44 * s, cy - 16 * s), (cx + 2 * s, cy - 16 * s)]
-    img.polygon(bolt, (255, 255, 255))
-    # لمعة علوية خفيفة
-    img.polygon([(0, 0), (n * 0.72, 0), (0, n * 0.5)], (255, 255, 255), 22)
-    return img
-
-
-def halve(pixels, size):
-    """تنصيف بمتوسط كل أربعة بكسلات."""
-    half = size // 2
-    out = bytearray(half * half * 3)
-    stride = size * 3
-    for y in range(half):
-        row0 = (2 * y) * stride
-        row1 = row0 + stride
-        for x in range(half):
-            i0 = row0 + 6 * x
-            i1 = row1 + 6 * x
-            o = (y * half + x) * 3
-            out[o] = (pixels[i0] + pixels[i0 + 3] + pixels[i1] + pixels[i1 + 3]) // 4
-            out[o + 1] = (pixels[i0 + 1] + pixels[i0 + 4] + pixels[i1 + 1] + pixels[i1 + 4]) // 4
-            out[o + 2] = (pixels[i0 + 2] + pixels[i0 + 5] + pixels[i1 + 2] + pixels[i1 + 5]) // 4
-    return out
-
-
-def mip_chain(master):
-    chain = [(master.size, master.px)]
-    size, pixels = master.size, master.px
-    while size > 32:
-        pixels = halve(pixels, size)
-        size //= 2
-        chain.append((size, pixels))
-    return chain
-
-
-def downscale(chain, size):
-    """تصغير من أقرب مستوى أكبر بمتوسط منطقة."""
-    src_size, src = chain[-1]
-    for level_size, level_px in chain:
-        if level_size >= size:
-            src_size, src = level_size, level_px
-    if src_size == size:
-        return bytes(src)
-    out = bytearray(size * size * 3)
-    scale = src_size / size
-    for y in range(size):
-        y0 = int(y * scale)
-        y1 = max(y0 + 1, int((y + 1) * scale))
-        for x in range(size):
-            x0 = int(x * scale)
-            x1 = max(x0 + 1, int((x + 1) * scale))
-            r = g = b = count = 0
-            for yy in range(y0, y1):
-                base = (yy * src_size + x0) * 3
-                for xx in range(x0, x1):
-                    i = base + (xx - x0) * 3
-                    r += src[i]
-                    g += src[i + 1]
-                    b += src[i + 2]
-                    count += 1
-            o = (y * size + x) * 3
-            out[o] = r // count
-            out[o + 1] = g // count
-            out[o + 2] = b // count
-    return out
+def resize_square(pixels, src_size, dst_size):
+    """تصغير بمتوسط منطقة موزون، وتكبير باستيفاء ثنائي الخطية."""
+    if src_size == dst_size:
+        return bytes(pixels)
+    out = bytearray(dst_size * dst_size * 3)
+    if dst_size < src_size:
+        scale = src_size / dst_size
+        for y in range(dst_size):
+            y0, y1 = y * scale, (y + 1) * scale
+            iy0 = int(y0)
+            iy1 = min(src_size, int(y1) + (1 if y1 % 1 else 0))
+            for x in range(dst_size):
+                x0, x1 = x * scale, (x + 1) * scale
+                ix0 = int(x0)
+                ix1 = min(src_size, int(x1) + (1 if x1 % 1 else 0))
+                r = g = b = weight_sum = 0.0
+                for sy in range(iy0, iy1):
+                    wy = min(y1, sy + 1) - max(y0, sy)
+                    if wy <= 0:
+                        continue
+                    base = sy * src_size * 3
+                    for sx in range(ix0, ix1):
+                        wx = min(x1, sx + 1) - max(x0, sx)
+                        if wx <= 0:
+                            continue
+                        w = wx * wy
+                        i = base + sx * 3
+                        r += pixels[i] * w
+                        g += pixels[i + 1] * w
+                        b += pixels[i + 2] * w
+                        weight_sum += w
+                o = (y * dst_size + x) * 3
+                out[o] = int(r / weight_sum + 0.5)
+                out[o + 1] = int(g / weight_sum + 0.5)
+                out[o + 2] = int(b / weight_sum + 0.5)
+        return bytes(out)
+    scale = src_size / dst_size
+    for y in range(dst_size):
+        fy = min(src_size - 1.0, max(0.0, (y + 0.5) * scale - 0.5))
+        y0 = int(fy)
+        y1 = min(src_size - 1, y0 + 1)
+        ty = fy - y0
+        for x in range(dst_size):
+            fx = min(src_size - 1.0, max(0.0, (x + 0.5) * scale - 0.5))
+            x0 = int(fx)
+            x1 = min(src_size - 1, x0 + 1)
+            tx = fx - x0
+            o = (y * dst_size + x) * 3
+            for channel in range(3):
+                top = pixels[(y0 * src_size + x0) * 3 + channel] * (1 - tx) \
+                    + pixels[(y0 * src_size + x1) * 3 + channel] * tx
+                bottom = pixels[(y1 * src_size + x0) * 3 + channel] * (1 - tx) \
+                    + pixels[(y1 * src_size + x1) * 3 + channel] * tx
+                out[o + channel] = int(top * (1 - ty) + bottom * ty + 0.5)
+    return bytes(out)
 
 
 def write_png(path, size, pixels):
@@ -227,20 +330,24 @@ def write_png(path, size, pixels):
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
-    out = os.path.join(here, "..", "FileWorkshop", "Assets.xcassets", "AppIcon.appiconset")
+    app_dir = os.path.join(here, "..", "FileWorkshop")
+    materialize_brand_assets(here, app_dir)
+    source = os.path.join(app_dir, "Assets.xcassets",
+                          "BrandLogo.imageset", "logo.png")
+    if not os.path.isfile(source):
+        raise SystemExit("شعار الهوية مفقود: %s" % source)
+    width, height, pixels = decode_png(source)
+    side, square = crop_square(width, height, pixels)
+    print("source", source, width, "x", height)
+    out = os.path.join(app_dir, "Assets.xcassets", "AppIcon.appiconset")
     os.makedirs(out, exist_ok=True)
-    chain = mip_chain(render_master())
     cache = {}
     for name, size in SLOTS.items():
         if size not in cache:
-            cache[size] = downscale(chain, size)
+            cache[size] = resize_square(square, side, size)
         write_png(os.path.join(out, name), size, cache[size])
         print("wrote", name, size)
-    app_dir = os.path.join(here, "..", "FileWorkshop")
-    for src, dst in [("icon-60@2x.png", "AppIcon60x60@2x.png"),
-                     ("icon-60@3x.png", "AppIcon60x60@3x.png"),
-                     ("icon-76@2x-ipad.png", "AppIcon76x76@2x~ipad.png"),
-                     ("icon-83.5@2x-ipad.png", "AppIcon83.5x83.5@2x~ipad.png")]:
+    for src, dst in LOOSE:
         shutil.copyfile(os.path.join(out, src), os.path.join(app_dir, dst))
         print("loose", dst)
 

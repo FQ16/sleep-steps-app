@@ -1,19 +1,19 @@
 # أسئلة شائعة
 س: هل ترفع ملفاتي إلى سحابة؟
-ج: لا. المعالجة على جهازك، وذكاء كمبيوترك اختياري عبر شبكتك ولا يعمل إلا بطلبك الصريح.
+ج: لا. المعالجة على جهازك، ومساعدك الشخصي مدمج يعمل داخل التطبيق دون تحميل أي شيء.
 
-س: لماذا تحتاج بعض الأدوات كمبيوتري؟
-ج: المحادثة والترجمة الكاملة تحتاج نموذجًا كبيرًا، فيعمل على كمبيوترك بدل سحابة غريبة، وكل أداة موسومة بمصدرها.
+س: هل أحتاج ربط كمبيوتر أو تنزيل نموذج أو إعداد أي شيء؟
+ج: لا. مساعدك الشخصي كله مدمج ويعمل فورًا بقدرات جهازك: رؤية وكلام ولغة واستخلاص.
 
 س: هل العدد حقيقي؟
-ج: نعم، الكتالوج داخل التطبيق يعدّ الأدوات المسجلة فعليًا مع تفصيل العائلات وكيف حُسب.
+ج: نعم، 8296 أداة مسجلة فعليًا، والكتالوج داخل التطبيق يعدّها مع تفصيل العائلات وكيف حُسب.
 
 # Frequently asked questions
 Q: Are my files uploaded to a cloud?
-A: No. Processing is on your device, and your computer intelligence is optional over your network and only runs at your explicit request.
+A: No. Processing is on your device, and your personal assistant is built in and works inside the app with nothing to download.
 
-Q: Why do some tools need my computer?
-A: Full chat and translation need a large model, so it runs on your computer instead of a stranger cloud, and every tool is labeled with its source.
+Q: Do I need to connect a computer, download a model, or set anything up?
+A: No. Your personal assistant is fully built in and works instantly with your device capabilities: vision, speech, language, and extraction.
 
 Q: Is the tool count real?
-A: Yes, the in-app catalog counts actually registered tools with a family breakdown and how it is made.
+A: Yes, 8,296 actually registered tools, counted in the in-app catalog with a family breakdown and how it is made.

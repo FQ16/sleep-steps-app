@@ -3,37 +3,32 @@ import UIKit
 import Combine
 
 struct AppSettings: Codable {
-    var themeName: String = "زمردي"
-    var customHex: String = "#0E7A6E"
-    var appearance: String = "حسب الجهاز"
+    var themeName: String = "أبيض متوهج"
+    var customHex: String = "#FFFFFF"
+    var appearance: String = "داكن"
     var advancedMode: Bool = true
     var biometricLock: Bool = false
     /// لغة الواجهة: ar أو en، والافتراضي يتبع لغة الجهاز أول مرة
     var language: String = Locale.preferredLanguages.first?.hasPrefix("ar") == true ? "ar" : "en"
     var onboardingDone: Bool = false
-    /// عنوان نموذج كمبيوتر المستخدم على شبكته المحلية، اختياري
-    var pcAIURL: String = ""
-    var pcAIModel: String = ""
 
     enum CodingKeys: String, CodingKey {
         case themeName, customHex, appearance, advancedMode, biometricLock
-        case language, onboardingDone, pcAIURL, pcAIModel
+        case language, onboardingDone
     }
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        themeName = try box.decodeIfPresent(String.self, forKey: .themeName) ?? "زمردي"
-        customHex = try box.decodeIfPresent(String.self, forKey: .customHex) ?? "#0E7A6E"
-        appearance = try box.decodeIfPresent(String.self, forKey: .appearance) ?? "حسب الجهاز"
+        themeName = try box.decodeIfPresent(String.self, forKey: .themeName) ?? "أبيض متوهج"
+        customHex = try box.decodeIfPresent(String.self, forKey: .customHex) ?? "#FFFFFF"
+        appearance = try box.decodeIfPresent(String.self, forKey: .appearance) ?? "داكن"
         advancedMode = try box.decodeIfPresent(Bool.self, forKey: .advancedMode) ?? true
         biometricLock = try box.decodeIfPresent(Bool.self, forKey: .biometricLock) ?? false
         language = try box.decodeIfPresent(String.self, forKey: .language)
             ?? (Locale.preferredLanguages.first?.hasPrefix("ar") == true ? "ar" : "en")
         onboardingDone = try box.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? false
-        pcAIURL = try box.decodeIfPresent(String.self, forKey: .pcAIURL) ?? ""
-        pcAIModel = try box.decodeIfPresent(String.self, forKey: .pcAIModel) ?? ""
     }
 }
 
@@ -78,7 +73,7 @@ private struct PersistedState: Codable {
 
 @MainActor
 final class Store: ObservableObject {
-    @Published var settings = AppSettings() { didSet { persist() } }
+    @Published var settings = AppSettings() { didSet { Fmt.language = settings.language; persist() } }
     @Published var favoriteTools: [String] = []
     @Published var recentTools: [String] = []
     @Published var favoriteFiles: [String] = []
@@ -101,6 +96,7 @@ final class Store: ObservableObject {
         Files.ensure(Files.support)
         Files.ensure(signaturesDir)
         load()
+        Fmt.language = settings.language
     }
 
     private var loading = false
@@ -166,7 +162,7 @@ final class Store: ObservableObject {
     /// تراجع عن آخر عملية: نقل نواتجها إلى السلة
     func undoLast() -> String {
         let existing = lastOutputs.filter { FileManager.default.fileExists(atPath: $0.path) }
-        if existing.isEmpty { return "لا توجد عملية أخيرة للتراجع عنها" }
+        if existing.isEmpty { return L.pick(settings.language, "لا توجد عملية أخيرة للتراجع عنها", "There is no recent operation to undo.") }
         var moved = 0
         for url in existing {
             let dest = Files.uniqueURL(in: Files.trash, name: url.lastPathComponent)
@@ -174,7 +170,7 @@ final class Store: ObservableObject {
         }
         lastOutputs = []
         refreshLibrary()
-        return "تراجعنا: نقلنا \(moved) ملف ناتج إلى السلة، ويمكنك استعادتها منها."
+        return L.pick(settings.language, "تراجعنا: نقلنا \(moved) ملف ناتج إلى السلة، ويمكنك استعادتها منها.", "Undone. We moved \(moved) output files to the trash, and you can restore them from there.")
     }
 
     // MARK: ملفات
@@ -192,20 +188,20 @@ final class Store: ObservableObject {
         let dest = Files.uniqueURL(in: Files.trash, name: url.lastPathComponent)
         try? FileManager.default.moveItem(at: url, to: dest)
         refreshLibrary()
-        showToast("نقلنا الملف إلى السلة")
+        showToast(L.pick(settings.language, "نقلنا الملف إلى السلة", "We moved the file to the trash."))
     }
 
     func restoreFromTrash(_ url: URL) {
         let dest = Files.uniqueURL(in: Files.library, name: url.lastPathComponent)
         try? FileManager.default.moveItem(at: url, to: dest)
         refreshLibrary()
-        showToast("استعدنا الملف إلى المكتبة")
+        showToast(L.pick(settings.language, "استعدنا الملف إلى المكتبة", "We restored the file to the library."))
     }
 
     func deleteForever(_ url: URL) {
         try? FileManager.default.removeItem(at: url)
         refreshLibrary()
-        showToast("حذفنا الملف نهائيًا")
+        showToast(L.pick(settings.language, "حذفنا الملف نهائيًا", "We deleted the file for good."))
     }
 
     // MARK: توقيعات
@@ -214,7 +210,7 @@ final class Store: ObservableObject {
         guard let data = image.pngData() else { return }
         let fileName = "signature-\(UUID().uuidString).png"
         try? Files.write(data, to: signaturesDir.appendingPathComponent(fileName))
-        signatures.append(SignatureItem(name: name.isEmpty ? "توقيع \(signatures.count + 1)" : name,
+        signatures.append(SignatureItem(name: name.isEmpty ? L.pick(settings.language, "توقيع \(signatures.count + 1)", "Signature \(signatures.count + 1)") : name,
                                         fileName: fileName))
         persist()
     }
@@ -288,7 +284,7 @@ final class Store: ObservableObject {
         let data = try Data(contentsOf: url)
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               ["ENERGY", "ورشة الملفات"].contains(object["app"] as? String ?? "") else {
-            throw FWError.msg("هذا الملف ليس نسخة احتياطية من ENERGY")
+            throw FWError.msg(L.pick(settings.language, "هذا الملف ليس نسخة احتياطية من هذا التطبيق", "This file is not a backup from this app."))
         }
         if let saved = object["settings"] as? [String: Any] {
             var newSettings = settings
@@ -317,6 +313,6 @@ final class Store: ObservableObject {
             }
         }
         persist()
-        return "استعدنا الإعدادات والمفضلة والوصفات و\(restoredSignatures) توقيع."
+        return L.pick(settings.language, "استعدنا الإعدادات والمفضلة والوصفات و\(restoredSignatures) توقيع.", "We restored your settings, favorites, recipes, and \(restoredSignatures) signatures.")
     }
 }

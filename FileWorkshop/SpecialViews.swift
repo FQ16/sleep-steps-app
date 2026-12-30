@@ -22,7 +22,7 @@ struct DrawingCanvas: View {
                         .resizable()
                         .scaledToFit()
                 } else {
-                    Color(.secondarySystemGroupedBackground)
+                    Color(white: 0.96)
                 }
                 Canvas { context, size in
                     for stroke in strokes + (current.isEmpty ? [] : [current]) where stroke.count > 1 {
@@ -51,7 +51,7 @@ struct DrawingCanvas: View {
             )
         }
         .cornerRadius(16)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(.separator)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(EnergyPalette.stroke))
     }
 }
 
@@ -79,22 +79,23 @@ struct FilePickButtons: View {
     @State private var showDoc = false
     @State private var showLibrary = false
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     var body: some View {
         VStack(spacing: 10) {
             Button {
                 showDoc = true
             } label: {
-                Label(hint + " من الجهاز", systemImage: "folder.badge.plus")
+                Label(hint + L.pick(lang, " من الجهاز", " from your device"), systemImage: "folder.badge.plus")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.energyPrimary)
             Button {
                 showLibrary = true
             } label: {
-                Label("اختر من مكتبة التطبيق", systemImage: "books.vertical.fill")
+                Label(L.pick(lang, "اختر من مكتبة التطبيق", "Choose from app library"), systemImage: "books.vertical.fill")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.energySecondary)
         }
         .sheet(isPresented: $showDoc) {
             DocumentPicker(types: [.data], allowsMultiple: false) { urls in
@@ -114,6 +115,8 @@ struct FilePickButtons: View {
 }
 
 struct ResultActions: View {
+    @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     let files: [URL]
     let message: String
     @State private var showShare = false
@@ -122,28 +125,28 @@ struct ResultActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(message, systemImage: "checkmark.circle.fill")
-                .foregroundColor(.green)
+                .foregroundStyle(EnergyPalette.success)
                 .font(.subheadline.bold())
             ForEach(files, id: \.path) { url in
                 HStack {
                     Image(systemName: FileKind.icon(for: url))
                     VStack(alignment: .leading) {
                         Text(url.lastPathComponent).lineLimit(2)
-                        Text(Fmt.size(Fmt.size(of: url))).font(.caption).foregroundColor(.secondary)
+                        Text(Fmt.size(Fmt.size(of: url))).font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                     Spacer()
-                    Button("معاينة") { previewURL = url }.buttonStyle(.bordered)
+                    Button(L.pick(lang, "معاينة", "Preview")) { previewURL = url }.buttonStyle(.energySecondary)
                 }
             }
             HStack(spacing: 12) {
                 Button { showShare = true } label: {
-                    Label("مشاركة", systemImage: "square.and.arrow.up")
+                    Label(L.pick(lang, "مشاركة", "Share"), systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.energyPrimary)
                 Button { showExport = true } label: {
-                    Label("حفظ في الجهاز", systemImage: "folder.badge.plus")
+                    Label(L.pick(lang, "حفظ في الجهاز", "Save to device"), systemImage: "folder.badge.plus")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.energySecondary)
             }
         }
         .sheet(isPresented: $showShare) { ShareSheet(items: files) }
@@ -191,6 +194,7 @@ struct DocumentScanner: UIViewControllerRepresentable {
 
 struct ScanView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     @State private var showScanner = false
     @State private var scanned: [UIImage] = []
     @State private var result: [URL] = []
@@ -202,26 +206,26 @@ struct ScanView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("صوّر أوراقك واحدة بعد الأخرى، وسيقص التطبيق حدود الورقة ويحسّن وضوحها، ثم يحوّلها مستندًا واحدًا.")
+                Text(L.pick(lang, "صوّر أوراقك واحدة بعد الأخرى، وسيقص التطبيق حدود الورقة ويحسّن وضوحها، ثم يحوّلها مستندًا واحدًا.", "Photograph your pages one after another. The app crops each page, sharpens it, and combines them into one document."))
                     .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(EnergyPalette.muted)
                 if VNDocumentCameraViewController.isSupported {
                     Button {
                         showScanner = true
                     } label: {
-                        Label("افتح الماسح", systemImage: "doc.viewfinder.fill")
+                        Label(L.pick(lang, "افتح الماسح", "Open scanner"), systemImage: "doc.viewfinder.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.energyPrimary)
                     .controlSize(.large)
                 } else {
-                    Label("الماسح غير متاح على هذا الجهاز، استخدم صورًا من مكتبتك بأداة صور إلى مستند.",
+                    Label(L.pick(lang, "الماسح غير متاح على هذا الجهاز، استخدم صورًا من مكتبتك بأداة صور إلى مستند.", "The scanner is not available on this device. Use photos from your library with the Images to Document tool."),
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.orange)
+                        .foregroundStyle(EnergyPalette.warning)
                 }
                 if !scanned.isEmpty {
-                    Text("صفحات ممسوحة: \(scanned.count)").font(.headline)
+                    Text(L.pick(lang, "صفحات ممسوحة: \(scanned.count)", "Scanned pages: \(scanned.count)")).font(.headline)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(Array(scanned.enumerated()), id: \.offset) { pair in
@@ -238,48 +242,48 @@ struct ScanView: View {
                         Button {
                             makePDF()
                         } label: {
-                            Label("حوّلها مستندًا", systemImage: "doc.richtext.fill")
+                            Label(L.pick(lang, "حوّلها مستندًا", "Make a document"), systemImage: "doc.richtext.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.energyPrimary)
                         .disabled(working)
                         Button {
                             readText()
                         } label: {
-                            Label("اقرأ نصها", systemImage: "text.viewfinder")
+                            Label(L.pick(lang, "اقرأ نصها", "Read the text"), systemImage: "text.viewfinder")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.energySecondary)
                         .disabled(working)
-                        Button("مسح", role: .destructive) {
+                        Button(L.pick(lang, "مسح", "Clear"), role: .destructive) {
                             scanned = []
                             result = []
                             ocrText = nil
                         }
                     }
-                    if working { ProgressView("جارٍ العمل") }
+                    if working { ProgressView { Text(L.pick(lang, "جارٍ العمل", "Working")) } }
                 }
                 if let ocrText = ocrText {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("النص المقروء").font(.headline)
+                        Text(L.pick(lang, "النص المقروء", "Read text")).font(.headline)
                         Text(ocrText).font(.subheadline).textSelection(.enabled)
-                        Button("نسخ النص") {
+                        Button(L.pick(lang, "نسخ النص", "Copy text")) {
                             UIPasteboard.general.string = ocrText
-                            store.showToast("نسخنا النص")
+                            store.showToast(L.pick(lang, "نسخنا النص", "We copied the text"))
                         }
                     }
                     .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .cornerRadius(14)
+                    .energyGlass(corner: 14)
                 }
                 if !result.isEmpty, let message = message {
                     ResultActions(files: result, message: message)
                 }
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                 }
             }
             .padding(16)
         }
+        .energyScreen()
         .fullScreenCover(isPresented: $showScanner) {
             DocumentScanner { images in
                 showScanner = false
@@ -296,12 +300,12 @@ struct ScanView: View {
             do {
                 var urls: [URL] = []
                 for (index, image) in scanned.enumerated() {
-                    urls.append(try ImageTools.save(image, base: "مسح", suffix: "صفحة-\(index + 1)",
+                    urls.append(try ImageTools.save(image, base: L.pick(lang, "مسح", "Clear"), suffix: "صفحة-\(index + 1)",
                                                     quality: 0.9))
                 }
                 let pdf = try PDFTools.fromImages(urls, sizeName: "أربعة", quality: 0.9)
                 result = [pdf]
-                message = "حوّلنا \(scanned.count) صفحة ممسوحة إلى مستند واحد."
+                message = L.pick(lang, "حوّلنا \(scanned.count) صفحة ممسوحة إلى مستند واحد.", "We turned \(scanned.count) scanned pages into one document.")
                 if let tool = ToolRegistry.tool("scanToPDF") {
                     store.recordUse(tool: tool, outputs: [pdf])
                 }
@@ -334,6 +338,7 @@ struct ScanView: View {
 
 struct DrawOnPDFView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     var presetInputs: [URL] = []
     @State private var file: URL? = nil
     @State private var pageNumber = 1
@@ -348,20 +353,22 @@ struct DrawOnPDFView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if file == nil {
-                    Text("اختر مستندًا ثم ارسم فوق صفحته بيدك.")
-                        .foregroundColor(.secondary)
-                    FilePickButtons(hint: "اختر مستندًا") { url in load(url) }
+                    Text(L.pick(lang, "اختر مستندًا ثم ارسم فوق صفحته بيدك.", "Choose a document, then draw on its page with your finger."))
+                        .foregroundStyle(EnergyPalette.muted)
+                    FilePickButtons(hint: L.pick(lang, "اختر مستندًا", "Choose a document")) { url in load(url) }
                 } else {
                     HStack {
                         Label(file?.lastPathComponent ?? "", systemImage: "doc.richtext.fill")
                             .lineLimit(1)
                         Spacer()
-                        Button("غيّر الملف") { file = nil; strokes = []; result = [] }
+                        Button(L.pick(lang, "غيّر الملف", "Change file")) { file = nil; strokes = []; result = [] }
                     }
-                    Stepper("الصفحة: \(pageNumber) من \(pageCount)", value: $pageNumber, in: 1...max(1, pageCount))
+                    Stepper(value: $pageNumber, in: 1...max(1, pageCount)) {
+                            Text(L.pick(lang, "الصفحة: \(pageNumber) من \(pageCount)", "Page \(pageNumber) of \(pageCount)"))
+                        }
                         .onChange(of: pageNumber) { _ in refreshPageImage() }
-                    Picker("لون القلم", selection: $colorName) {
-                        ForEach(["أحمر", "أزرق", "أسود", "أخضر"], id: \.self) { Text($0).tag($0) }
+                    Picker(L.pick(lang, "لون القلم", "Pen color"), selection: $colorName) {
+                        ForEach(["أحمر", "أزرق", "أسود", "أخضر"], id: \.self) { name in Text(ParamOptionsDisplay.map[name]?[lang == "en" ? 1 : 0] ?? name).tag(name) }
                     }
                     .pickerStyle(.segmented)
                     DrawingCanvas(strokes: $strokes,
@@ -372,28 +379,29 @@ struct DrawOnPDFView: View {
                         Button {
                             save()
                         } label: {
-                            Label("احفظ الرسم على المستند", systemImage: "checkmark.circle.fill")
+                            Label(L.pick(lang, "احفظ الرسم على المستند", "Save drawing on document"), systemImage: "checkmark.circle.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.energyPrimary)
                         .disabled(strokes.isEmpty)
-                        Button("تراجع عن خط") {
+                        Button(L.pick(lang, "تراجع عن خط", "Undo a stroke")) {
                             if !strokes.isEmpty { strokes.removeLast() }
                         }
                         .disabled(strokes.isEmpty)
-                        Button("مسح الكل", role: .destructive) { strokes = [] }
+                        Button(L.pick(lang, "مسح الكل", "Clear all"), role: .destructive) { strokes = [] }
                             .disabled(strokes.isEmpty)
                     }
                 }
                 if !result.isEmpty {
-                    ResultActions(files: result, message: "حفظنا رسمك على المستند.")
+                    ResultActions(files: result, message: L.pick(lang, "حفظنا رسمك على المستند.", "We saved your drawing on the document."))
                 }
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                 }
             }
             .padding(16)
         }
+        .energyScreen()
         .onAppear {
             if file == nil, let preset = presetInputs.first { load(preset) }
         }
@@ -435,6 +443,7 @@ struct DrawOnPDFView: View {
 
 struct DrawOnImageView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     var presetInputs: [URL] = []
     @State private var file: URL? = nil
     @State private var image: UIImage? = nil
@@ -447,17 +456,17 @@ struct DrawOnImageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if file == nil {
-                    Text("اختر صورة ثم ارسم فوقها بيدك.")
-                        .foregroundColor(.secondary)
-                    FilePickButtons(hint: "اختر صورة") { url in load(url) }
+                    Text(L.pick(lang, "اختر صورة ثم ارسم فوقها بيدك.", "Choose an image, then draw on it with your finger."))
+                        .foregroundStyle(EnergyPalette.muted)
+                    FilePickButtons(hint: L.pick(lang, "اختر صورة", "Choose an image")) { url in load(url) }
                 } else {
                     HStack {
                         Label(file?.lastPathComponent ?? "", systemImage: "photo.fill").lineLimit(1)
                         Spacer()
-                        Button("غيّر الصورة") { file = nil; strokes = []; result = [] }
+                        Button(L.pick(lang, "غيّر الصورة", "Change image")) { file = nil; strokes = []; result = [] }
                     }
-                    Picker("لون القلم", selection: $colorName) {
-                        ForEach(["أحمر", "أزرق", "أسود", "أخضر", "أبيض"], id: \.self) { Text($0).tag($0) }
+                    Picker(L.pick(lang, "لون القلم", "Pen color"), selection: $colorName) {
+                        ForEach(["أحمر", "أزرق", "أسود", "أخضر", "أبيض"], id: \.self) { name in Text(ParamOptionsDisplay.map[name]?[lang == "en" ? 1 : 0] ?? name).tag(name) }
                     }
                     .pickerStyle(.segmented)
                     DrawingCanvas(strokes: $strokes,
@@ -468,28 +477,29 @@ struct DrawOnImageView: View {
                         Button {
                             save()
                         } label: {
-                            Label("احفظ الصورة", systemImage: "checkmark.circle.fill")
+                            Label(L.pick(lang, "احفظ الصورة", "Save image"), systemImage: "checkmark.circle.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.energyPrimary)
                         .disabled(strokes.isEmpty)
-                        Button("تراجع عن خط") {
+                        Button(L.pick(lang, "تراجع عن خط", "Undo a stroke")) {
                             if !strokes.isEmpty { strokes.removeLast() }
                         }
                         .disabled(strokes.isEmpty)
-                        Button("مسح الكل", role: .destructive) { strokes = [] }
+                        Button(L.pick(lang, "مسح الكل", "Clear all"), role: .destructive) { strokes = [] }
                             .disabled(strokes.isEmpty)
                     }
                 }
                 if !result.isEmpty {
-                    ResultActions(files: result, message: "حفظنا الصورة مع رسمك.")
+                    ResultActions(files: result, message: L.pick(lang, "حفظنا الصورة مع رسمك.", "We saved the image with your drawing."))
                 }
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                 }
             }
             .padding(16)
         }
+        .energyScreen()
         .onAppear {
             if file == nil, let preset = presetInputs.first { load(preset) }
         }
@@ -539,6 +549,7 @@ struct DrawOnImageView: View {
 
 struct SignPDFView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     var presetInputs: [URL] = []
     @State private var file: URL? = nil
     @State private var pageNumber = 1
@@ -554,19 +565,20 @@ struct SignPDFView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if file == nil {
-                    Text("اختر المستند الذي تريد توقيعه.")
-                        .foregroundColor(.secondary)
-                    FilePickButtons(hint: "اختر مستندًا") { url in load(url) }
+                    Text(L.pick(lang, "اختر المستند الذي تريد توقيعه.", "Choose the document you want to sign."))
+                        .foregroundStyle(EnergyPalette.muted)
+                    FilePickButtons(hint: L.pick(lang, "اختر مستندًا", "Choose a document")) { url in load(url) }
                 } else {
                     HStack {
                         Label(file?.lastPathComponent ?? "", systemImage: "doc.richtext.fill").lineLimit(1)
                         Spacer()
-                        Button("غيّر الملف") { file = nil; result = [] }
+                        Button(L.pick(lang, "غيّر الملف", "Change file")) { file = nil; result = [] }
                     }
-                    Stepper("صفحة التوقيع: \(pageNumber) من \(pageCount)",
-                            value: $pageNumber, in: 1...max(1, pageCount))
+                    Stepper(value: $pageNumber, in: 1...max(1, pageCount)) {
+                        Text(L.pick(lang, "صفحة التوقيع: \(pageNumber) من \(pageCount)", "Signature page: \(pageNumber) of \(pageCount)"))
+                    }
                     if !store.signatures.isEmpty {
-                        Text("توقيعات محفوظة").font(.headline)
+                        Text(L.pick(lang, "توقيعات محفوظة", "Saved signatures")).font(.headline)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
                                 ForEach(store.signatures) { item in
@@ -582,7 +594,7 @@ struct SignPDFView: View {
                                                     RoundedRectangle(cornerRadius: 10)
                                                         .stroke(chosenSignature?.id == item.id
                                                                 ? Themes.accent(settings: store.settings)
-                                                                : Color(.separator),
+                                                                : EnergyPalette.stroke,
                                                                 lineWidth: chosenSignature?.id == item.id ? 3 : 1)
                                                 )
                                         }
@@ -603,7 +615,7 @@ struct SignPDFView: View {
                             }
                         }
                     }
-                    Text(chosenSignature == nil ? "أو ارسم توقيعًا جديدًا" : "اخترت توقيعًا محفوظًا، أو ارسم جديدًا لإلغاء الاختيار")
+                    Text(chosenSignature == nil ? L.pick(lang, "أو ارسم توقيعًا جديدًا", "Or draw a new signature") : L.pick(lang, "اخترت توقيعًا محفوظًا، أو ارسم جديدًا لإلغاء الاختيار", "You picked a saved signature. Draw a new one to clear the choice."))
                         .font(.headline)
                     DrawingCanvas(strokes: $strokes, color: .primary, lineWidth: 4)
                         .frame(height: 190)
@@ -611,43 +623,44 @@ struct SignPDFView: View {
                             if !strokes.isEmpty { chosenSignature = nil }
                         }
                     HStack(spacing: 12) {
-                        Button("تراجع عن خط") {
+                        Button(L.pick(lang, "تراجع عن خط", "Undo a stroke")) {
                             if !strokes.isEmpty { strokes.removeLast() }
                         }
                         .disabled(strokes.isEmpty)
-                        Button("مسح", role: .destructive) { strokes = [] }
+                        Button(L.pick(lang, "مسح", "Clear"), role: .destructive) { strokes = [] }
                             .disabled(strokes.isEmpty)
                     }
                     if !strokes.isEmpty {
-                        Toggle("احفظ هذا التوقيع لاستخدامه لاحقًا", isOn: $saveForLater)
+                        Toggle(L.pick(lang, "احفظ هذا التوقيع لاستخدامه لاحقًا", "Save this signature for later"), isOn: $saveForLater)
                         if saveForLater {
-                            TextField("اسم التوقيع", text: $signatureName)
+                            TextField(L.pick(lang, "اسم التوقيع", "Signature name"), text: $signatureName)
                                 .textFieldStyle(.roundedBorder)
                         }
                     }
                     Button {
                         sign()
                     } label: {
-                        Label("وقّع المستند", systemImage: "signature")
+                        Label(L.pick(lang, "وقّع المستند", "Sign the document"), systemImage: "signature")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.energyPrimary)
                     .controlSize(.large)
                     .disabled(strokes.isEmpty && chosenSignature == nil)
-                    Text("يظهر التوقيع أسفل يمين الصفحة المختارة.")
-                        .font(.caption).foregroundColor(.secondary)
+                    Text(L.pick(lang, "يظهر التوقيع أسفل يمين الصفحة المختارة.", "The signature appears at the bottom right of the chosen page."))
+                        .font(.caption).foregroundStyle(EnergyPalette.muted)
                 }
                 if !result.isEmpty {
-                    ResultActions(files: result, message: "وقّعنا المستند وحفظناه في المكتبة.")
+                    ResultActions(files: result, message: L.pick(lang, "وقّعنا المستند وحفظناه في المكتبة.", "We signed the document and saved it in your library."))
                 }
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                 }
             }
             .padding(16)
         }
+        .energyScreen()
         .onAppear {
             if file == nil, let preset = presetInputs.first { load(preset) }
         }
@@ -693,6 +706,7 @@ struct SignPDFView: View {
 
 struct RecordView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     @State private var recorder: AVAudioRecorder? = nil
     @State private var recordingURL: URL? = nil
     @State private var isRecording = false
@@ -705,71 +719,71 @@ struct RecordView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("سجّل صوتك، واحفظ التسجيل في مكتبتك، وحوّله إلى نص عربي إن أردت.")
-                    .foregroundColor(.secondary)
+                Text(L.pick(lang, "سجّل صوتك، واحفظ التسجيل في مكتبتك، وحوّله إلى نص عربي إن أردت.", "Record your voice, keep the recording in your library, and turn it into text if you like."))
+                    .foregroundStyle(EnergyPalette.muted)
                 HStack {
                     Spacer()
                     VStack(spacing: 14) {
                         Image(systemName: isRecording ? "waveform.circle.fill" : "mic.circle.fill")
                             .font(.system(size: 84))
                             .foregroundColor(isRecording ? .red : Themes.accent(settings: store.settings))
-                        Text(isRecording ? "يسجّل الآن: \(seconds) ثانية" : "جاهز للتسجيل")
+                        Text(isRecording ? L.pick(lang, "يسجّل الآن: \(seconds) ثانية", "Recording now: \(seconds) seconds") : L.pick(lang, "جاهز للتسجيل", "Ready to record"))
                             .font(.headline)
                         Button {
                             isRecording ? stop() : start()
                         } label: {
-                            Label(isRecording ? "أوقف التسجيل" : "ابدأ التسجيل",
+                            Label(isRecording ? L.pick(lang, "أوقف التسجيل", "Stop recording") : L.pick(lang, "ابدأ التسجيل", "Start recording"),
                                   systemImage: isRecording ? "stop.circle.fill" : "record.circle.fill")
                                 .font(.headline)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.energyPrimary)
                         .controlSize(.large)
                         .tint(isRecording ? .red : Themes.accent(settings: store.settings))
                     }
                     Spacer()
                 }
                 if let url = recordingURL, !isRecording {
-                    ResultActions(files: [url], message: "حفظنا تسجيلك في المكتبة.")
+                    ResultActions(files: [url], message: L.pick(lang, "حفظنا تسجيلك في المكتبة.", "We saved your recording in your library."))
                     Button {
                         transcribe(url)
                     } label: {
                         if transcribing {
-                            HStack { ProgressView(); Text("نحوّل صوتك إلى نص") }
+                            HStack { ProgressView(); Text(L.pick(lang, "نحوّل صوتك إلى نص", "Turning your voice into text")) }
                         } else {
-                            Label("حوّل التسجيل إلى نص عربي", systemImage: "text.bubble.fill")
+                            Label(L.pick(lang, "حوّل التسجيل إلى نص عربي", "Turn the recording into text"), systemImage: "text.bubble.fill")
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.energySecondary)
                     .disabled(transcribing)
                 }
                 if let transcript = transcript {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("النص").font(.headline)
+                        Text(L.pick(lang, "النص", "Text")).font(.headline)
                         Text(transcript).textSelection(.enabled)
                         HStack(spacing: 12) {
-                            Button("نسخ النص") {
+                            Button(L.pick(lang, "نسخ النص", "Copy text")) {
                                 UIPasteboard.general.string = transcript
-                                store.showToast("نسخنا النص")
+                                store.showToast(L.pick(lang, "نسخنا النص", "We copied the text"))
                             }
-                            Button("احفظه ملفًا نصيًا") {
+                            Button(L.pick(lang, "احفظه ملفًا نصيًا", "Save it as a text file")) {
                                 let dest = Files.outputURL(base: "تسجيل", suffix: "نص", ext: "txt")
                                 try? Files.write(Data(transcript.utf8), to: dest)
                                 store.refreshLibrary()
-                                store.showToast("حفظنا النص في المكتبة")
+                                store.showToast(L.pick(lang, "حفظنا النص في المكتبة", "We saved the text in your library"))
                             }
                         }
                     }
                     .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .cornerRadius(14)
+                    .energyGlass(corner: 14)
                 }
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                 }
             }
             .padding(16)
         }
+        .energyScreen()
         .onDisappear {
             timer?.invalidate()
             if isRecording { stop() }
@@ -782,7 +796,7 @@ struct RecordView: View {
         session.requestRecordPermission { granted in
             Task { @MainActor in
                 guard granted else {
-                    errorMessage = "نحتاج إذن الميكروفون للتسجيل، فعّله من إعدادات الجهاز."
+                    errorMessage = L.pick(lang, "نحتاج إذن الميكروفون للتسجيل، فعّله من إعدادات الجهاز.", "Recording needs microphone permission. Turn it on in your device settings.")
                     return
                 }
                 do {
@@ -805,7 +819,7 @@ struct RecordView: View {
                         Task { @MainActor in seconds += 1 }
                     }
                 } catch {
-                    errorMessage = "تعذر بدء التسجيل: \(error.localizedDescription)"
+                    errorMessage = L.pick(lang, "تعذر بدء التسجيل: \(error.localizedDescription)", "Recording could not start: \(error.localizedDescription)")
                 }
             }
         }
@@ -830,13 +844,13 @@ struct RecordView: View {
             Task { @MainActor in
                 guard status == .authorized else {
                     transcribing = false
-                    errorMessage = "نحتاج إذن تحويل الصوت إلى نص، فعّله من إعدادات الجهاز."
+                    errorMessage = L.pick(lang, "نحتاج إذن تحويل الصوت إلى نص، فعّله من إعدادات الجهاز.", "Speech to text needs permission. Turn it on in your device settings.")
                     return
                 }
                 guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ar-SA")),
                       recognizer.isAvailable else {
                     transcribing = false
-                    errorMessage = "تحويل الصوت العربي غير متاح على هذا الجهاز حاليًا، والتسجيل محفوظ في مكتبتك."
+                    errorMessage = L.pick(lang, "تحويل الصوت العربي غير متاح على هذا الجهاز حاليًا، والتسجيل محفوظ في مكتبتك.", "Speech to text is not available on this device right now. Your recording is saved in your library.")
                     return
                 }
                 let request = SFSpeechURLRecognitionRequest(url: url)
@@ -847,7 +861,7 @@ struct RecordView: View {
                         if let result = result, result.isFinal {
                             transcript = result.bestTranscription.formattedString
                         } else if let error = error {
-                            errorMessage = "تعذر تحويل التسجيل إلى نص: \(error.localizedDescription)"
+                            errorMessage = L.pick(lang, "تعذر تحويل التسجيل إلى نص: \(error.localizedDescription)", "The recording could not be turned into text: \(error.localizedDescription)")
                         }
                     }
                 }
@@ -920,6 +934,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
 
 struct QRScanView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     @State private var scanning = false
     @State private var found: String? = nil
     @State private var cameraAllowed: Bool? = nil
@@ -927,8 +942,8 @@ struct QRScanView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("وجّه الكاميرا إلى رمز استجابة سريعة أو باركود، وسنقرأ محتواه فورًا.")
-                    .foregroundColor(.secondary)
+                Text(L.pick(lang, "وجّه الكاميرا إلى رمز استجابة سريعة أو باركود، وسنقرأ محتواه فورًا.", "Point the camera at a QR code or barcode and we will read it right away."))
+                    .foregroundStyle(EnergyPalette.muted)
                 if scanning {
                     QRScanner { value in
                         found = value
@@ -936,52 +951,52 @@ struct QRScanView: View {
                     }
                     .frame(height: 420)
                     .cornerRadius(18)
-                    Button("أوقف المسح", role: .destructive) { scanning = false }
+                    Button(L.pick(lang, "أوقف المسح", "Stop scanning"), role: .destructive) { scanning = false }
                 } else {
                     Button {
                         requestCamera()
                     } label: {
-                        Label("افتح الكاميرا للمسح", systemImage: "qrcode.viewfinder")
+                        Label(L.pick(lang, "افتح الكاميرا للمسح", "Open the camera to scan"), systemImage: "qrcode.viewfinder")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.energyPrimary)
                     .controlSize(.large)
                 }
                 if cameraAllowed == false {
-                    Label("إذن الكاميرا غير مفعّل، فعّله من إعدادات الجهاز ثم حاول مجددًا.",
+                    Label(L.pick(lang, "إذن الكاميرا غير مفعّل، فعّله من إعدادات الجهاز ثم حاول مجددًا.", "Camera permission is off. Turn it on in your device settings, then try again."),
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.orange)
+                        .foregroundStyle(EnergyPalette.warning)
                 }
                 if let found = found {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("محتوى الرمز").font(.headline)
+                        Text(L.pick(lang, "محتوى الرمز", "Code content")).font(.headline)
                         Text(found).textSelection(.enabled)
                         HStack(spacing: 12) {
-                            Button("نسخ") {
+                            Button(L.pick(lang, "نسخ", "Copy")) {
                                 UIPasteboard.general.string = found
-                                store.showToast("نسخنا محتوى الرمز")
+                                store.showToast(L.pick(lang, "نسخنا محتوى الرمز", "We copied the code content"))
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.energyPrimary)
                             if let url = URL(string: found),
                                url.scheme == "http" || url.scheme == "https" {
-                                Link("افتح الرابط", destination: url)
-                                    .buttonStyle(.bordered)
+                                Link(L.pick(lang, "افتح الرابط", "Open the link"), destination: url)
+                                    .buttonStyle(.energySecondary)
                             }
-                            Button("امسح آخر") {
+                            Button(L.pick(lang, "امسح آخر", "Scan another")) {
                                 self.found = nil
                                 requestCamera()
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.energySecondary)
                         }
                     }
                     .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .cornerRadius(14)
+                    .energyGlass(corner: 14)
                 }
             }
             .padding(16)
         }
+        .energyScreen()
     }
 
     private func requestCamera() {
@@ -1013,6 +1028,7 @@ struct SecureNote: Codable, Identifiable {
 
 struct SecureNotesView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     @State private var password = ""
     @State private var password2 = ""
     @State private var unlocked = false
@@ -1038,35 +1054,36 @@ struct SecureNotesView: View {
         Form {
             Section {
                 Label(hasVault
-                      ? "ملاحظاتك مشفرة على جهازك، أدخل كلمة مرورك لفتحها."
-                      : "أنشئ كلمة مرور لملاحظاتك الآمنة، وستشفر على جهازك فقط.",
+                      ? L.pick(lang, "ملاحظاتك مشفرة على جهازك، أدخل كلمة مرورك لفتحها.", "Your notes are encrypted on your device. Enter your password to open them.")
+                      : L.pick(lang, "أنشئ كلمة مرور لملاحظاتك الآمنة، وستشفر على جهازك فقط.", "Create a password for your secure notes. They are encrypted on your device only."),
                       systemImage: "lock.shield.fill")
                     .font(.subheadline)
-                SecureField("كلمة المرور", text: $password)
+                SecureField(L.pick(lang, "كلمة المرور", "Password"), text: $password)
                 if !hasVault {
-                    SecureField("أعد كتابة كلمة المرور", text: $password2)
+                    SecureField(L.pick(lang, "أعد كتابة كلمة المرور", "Repeat the password"), text: $password2)
                 }
-                Button(hasVault ? "افتح الملاحظات" : "أنشئ الخزنة") {
+                Button(hasVault ? L.pick(lang, "افتح الملاحظات", "Open the notes") : L.pick(lang, "أنشئ الخزنة", "Create the vault")) {
                     hasVault ? unlock() : create()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.energyPrimary)
                 .disabled(password.count < 4)
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                         .font(.subheadline)
                 }
-                Text("إن نسيت كلمة المرور فلن يستطيع أحد فتح الملاحظات، ولا حتى نحن.")
-                    .font(.caption).foregroundColor(.secondary)
+                Text(L.pick(lang, "إن نسيت كلمة المرور فلن يستطيع أحد فتح الملاحظات، ولا حتى نحن.", "If you forget the password, nobody can open the notes, not even us."))
+                    .font(.caption).foregroundStyle(EnergyPalette.muted)
             }
         }
+        .energyList()
     }
 
     private var notesList: some View {
         List {
             if notes.isEmpty {
-                Text("لا توجد ملاحظات بعد، أضف أول ملاحظة آمنة.")
-                    .foregroundColor(.secondary)
+                Text(L.pick(lang, "لا توجد ملاحظات بعد، أضف أول ملاحظة آمنة.", "No notes yet. Add your first secure note."))
+                    .foregroundStyle(EnergyPalette.muted)
             }
             ForEach(notes) { note in
                 Button {
@@ -1074,11 +1091,11 @@ struct SecureNotesView: View {
                     showEditor = true
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(note.title.isEmpty ? "بلا عنوان" : note.title)
-                            .font(.headline).foregroundColor(.primary)
+                        Text(note.title.isEmpty ? L.pick(lang, "بلا عنوان", "Untitled") : note.title)
+                            .font(.headline).foregroundStyle(EnergyPalette.text)
                         Text(note.body).font(.subheadline)
-                            .foregroundColor(.secondary).lineLimit(2)
-                        Text(Fmt.date(note.date)).font(.caption).foregroundColor(.secondary)
+                            .foregroundStyle(EnergyPalette.muted).lineLimit(2)
+                        Text(Fmt.date(note.date)).font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                 }
             }
@@ -1091,17 +1108,18 @@ struct SecureNotesView: View {
                     editing = SecureNote(title: "", body: "")
                     showEditor = true
                 } label: {
-                    Label("ملاحظة جديدة", systemImage: "note.text.badge.plus")
+                    Label(L.pick(lang, "ملاحظة جديدة", "New note"), systemImage: "note.text.badge.plus")
                 }
                 Button(role: .destructive) {
                     unlocked = false
                     notes = []
                     password = ""
                 } label: {
-                    Label("اقفل الخزنة", systemImage: "lock.fill")
+                    Label(L.pick(lang, "اقفل الخزنة", "Lock the vault"), systemImage: "lock.fill")
                 }
             }
         }
+        .energyList()
         .sheet(isPresented: $showEditor) {
             if let note = editing {
                 NoteEditorView(note: note) { saved in
@@ -1118,7 +1136,7 @@ struct SecureNotesView: View {
 
     private func create() {
         if password != password2 {
-            errorMessage = "كلمتا المرور غير متطابقتين"
+            errorMessage = L.pick(lang, "كلمتا المرور غير متطابقتين", "The two passwords do not match")
             return
         }
         notes = []
@@ -1137,7 +1155,7 @@ struct SecureNotesView: View {
             unlocked = true
             errorMessage = nil
         } catch {
-            errorMessage = "كلمة المرور غير صحيحة"
+            errorMessage = L.pick(lang, "كلمة المرور غير صحيحة", "The password is incorrect")
         }
     }
 
@@ -1153,23 +1171,26 @@ struct SecureNotesView: View {
 }
 
 struct NoteEditorView: View {
+    @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     @Environment(\.dismiss) var dismiss
     @State var note: SecureNote
     let onSave: (SecureNote) -> Void
     var body: some View {
         NavigationStack {
             Form {
-                TextField("العنوان", text: $note.title)
+                TextField(L.pick(lang, "العنوان", "Title"), text: $note.title)
                 TextEditor(text: $note.body)
                     .frame(minHeight: 220)
             }
-            .navigationTitle("ملاحظة آمنة")
+            .energyList()
+            .navigationTitle(L.pick(lang, "ملاحظة آمنة", "Secure note"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إلغاء") { dismiss() }
+                    Button(L.pick(lang, "إلغاء", "Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("احفظ") {
+                    Button(L.pick(lang, "احفظ", "Save")) {
                         var saved = note
                         saved.date = Date()
                         onSave(saved)

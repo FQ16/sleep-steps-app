@@ -10,6 +10,7 @@ struct LibraryItem: Identifiable {
 
 struct LibraryView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     let folder: URL
     let title: String
     @State private var query = ""
@@ -67,13 +68,13 @@ struct LibraryView: View {
                     NavigationLink {
                         TrashView()
                     } label: {
-                        Label("سلة المحذوفات", systemImage: "trash.fill")
+                        Label(L.pick(lang, "سلة المحذوفات", "Trash"), systemImage: "trash.fill")
                     }
                     if !store.history.isEmpty {
                         NavigationLink {
                             HistoryView()
                         } label: {
-                            Label("سجل العمليات", systemImage: "clock.arrow.circlepath")
+                            Label(L.pick(lang, "سجل العمليات", "History"), systemImage: "clock.arrow.circlepath")
                         }
                     }
                 }
@@ -83,12 +84,12 @@ struct LibraryView: View {
                     VStack(spacing: 10) {
                         Image(systemName: "folder.badge.plus")
                             .font(.largeTitle)
-                            .foregroundColor(.secondary)
-                        Text("هذا المجلد فارغ")
+                            .foregroundStyle(EnergyPalette.muted)
+                        Text(L.pick(lang, "هذا المجلد فارغ", "This folder is empty"))
                             .font(.headline)
-                        Text("استورد ملفات من جهازك أو اصنعها بأدوات التطبيق، وستجدها هنا.")
+                        Text(L.pick(lang, "استورد ملفات من جهازك أو اصنعها بأدوات التطبيق، وستجدها هنا.", "Import files from your device or make them with the app tools, and you will find them here."))
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(EnergyPalette.muted)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
@@ -98,37 +99,38 @@ struct LibraryView: View {
                     row(item)
                 }
             } footer: {
-                Text("\(items.count) عنصر في هذا المجلد")
+                Text(L.pick(lang, "\(items.count) عنصر في هذا المجلد", "\(items.count) items in this folder"))
             }
         }
+        .energyList()
         .navigationTitle(title)
-        .searchable(text: $query, prompt: "ابحث في المكتبة")
+        .searchable(text: $query, prompt: Text(L.pick(lang, "ابحث في المكتبة", "Search the library")))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button { showImporter = true } label: {
-                        Label("استيراد من الجهاز", systemImage: "folder.badge.plus")
+                        Label(L.pick(lang, "استيراد من الجهاز", "Import from device"), systemImage: "folder.badge.plus")
                     }
                     Button { showPhotoImporter = true } label: {
-                        Label("استيراد من الصور", systemImage: "photo.badge.plus")
+                        Label(L.pick(lang, "استيراد من الصور", "Import from Photos"), systemImage: "photo.badge.plus")
                     }
                     Button { showNewFolder = true } label: {
-                        Label("مجلد جديد", systemImage: "folder.badge.plus.fill")
+                        Label(L.pick(lang, "مجلد جديد", "New folder"), systemImage: "folder.badge.plus.fill")
                     }
                     Divider()
-                    Picker("الفرز", selection: $sortMode) {
-                        Text("الأحدث").tag("الأحدث")
-                        Text("الاسم").tag("الاسم")
-                        Text("الحجم").tag("الحجم")
-                        Text("المفضلة أولًا").tag("المفضلة أولًا")
+                    Picker(L.pick(lang, "الفرز", "Sort"), selection: $sortMode) {
+                        Text(L.pick(lang, "الأحدث", "Newest")).tag("الأحدث")
+                        Text(L.pick(lang, "الاسم", "Name")).tag("الاسم")
+                        Text(L.pick(lang, "الحجم", "Size")).tag("الحجم")
+                        Text(L.pick(lang, "المفضلة أولًا", "Favorites first")).tag("المفضلة أولًا")
                     }
-                    Picker("التصفية", selection: $filterMode) {
+                    Picker(L.pick(lang, "التصفية", "Filter"), selection: $filterMode) {
                         ForEach(["الكل", "مستند", "صورة", "مقطع", "صوت", "أرشيف", "ملف"], id: \.self) { mode in
-                            Text(mode).tag(mode)
+                            Text(FileKind.localizedLabel(mode, lang)).tag(mode)
                         }
                     }
                     Divider()
-                    Button(selecting ? "إنهاء التحديد" : "تحديد متعدد") {
+                    Button(selecting ? L.pick(lang, "إنهاء التحديد", "Finish selecting") : L.pick(lang, "تحديد متعدد", "Select multiple")) {
                         selecting.toggle()
                         selected = []
                     }
@@ -143,50 +145,51 @@ struct LibraryView: View {
                     Button {
                         shareItems = selectedURLs
                         showShare = true
-                    } label: { Label("مشاركة", systemImage: "square.and.arrow.up") }
+                    } label: { Label(L.pick(lang, "مشاركة", "Share"), systemImage: "square.and.arrow.up") }
                     Button {
                         zipSelected()
-                    } label: { Label("ضغط", systemImage: "archivebox.fill") }
+                    } label: { Label(L.pick(lang, "ضغط", "Compress"), systemImage: "archivebox.fill") }
                     Button(role: .destructive) {
                         for url in selectedURLs { store.moveToTrash(url) }
                         selected = []
                         selecting = false
-                    } label: { Label("حذف", systemImage: "trash.fill") }
+                    } label: { Label(L.pick(lang, "حذف", "Delete"), systemImage: "trash.fill") }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.energyPrimary)
                 .padding(12)
-                .background(.bar)
+                .background(.ultraThinMaterial)
+                .overlay(Rectangle().fill(Color.white.opacity(0.06)))
             }
         }
         .sheet(isPresented: $showImporter) {
             DocumentPicker(types: [.data], allowsMultiple: true) { urls in
                 for url in urls { _ = try? Files.copyIntoLibrary(url) }
                 store.refreshLibrary()
-                if !urls.isEmpty { store.showToast("استوردنا \(urls.count) ملف إلى المكتبة") }
+                if !urls.isEmpty { store.showToast(L.pick(lang, "استوردنا \(urls.count) ملف إلى المكتبة", "We imported \(urls.count) files into the library")) }
             }
         }
         .sheet(isPresented: $showPhotoImporter) {
             PhotoPicker(allowsMultiple: true, videosOnly: false) { urls in
                 store.refreshLibrary()
-                if !urls.isEmpty { store.showToast("استوردنا \(urls.count) من صورك") }
+                if !urls.isEmpty { store.showToast(L.pick(lang, "استوردنا \(urls.count) من صورك", "We imported \(urls.count) items from your photos")) }
             }
         }
-        .alert("مجلد جديد", isPresented: $showNewFolder) {
-            TextField("اسم المجلد", text: $newFolderName)
-            Button("إنشاء") {
+        .alert(L.pick(lang, "مجلد جديد", "New folder"), isPresented: $showNewFolder) {
+            TextField(L.pick(lang, "اسم المجلد", "Folder name"), text: $newFolderName)
+            Button(L.pick(lang, "إنشاء", "Create")) {
                 let dest = Files.uniqueURL(in: folder, name: Files.sanitize(newFolderName))
                 Files.ensure(dest)
                 newFolderName = ""
                 store.refreshLibrary()
             }
-            Button("إلغاء", role: .cancel) { newFolderName = "" }
+            Button(L.pick(lang, "إلغاء", "Cancel"), role: .cancel) { newFolderName = "" }
         }
-        .alert("إعادة تسمية", isPresented: Binding(
+        .alert(L.pick(lang, "إعادة تسمية", "Rename"), isPresented: Binding(
             get: { renameTarget != nil },
             set: { if !$0 { renameTarget = nil } }
         )) {
-            TextField("الاسم الجديد", text: $renameText)
-            Button("حفظ") {
+            TextField(L.pick(lang, "الاسم الجديد", "New name"), text: $renameText)
+            Button(L.pick(lang, "حفظ", "Save")) {
                 if let target = renameTarget {
                     let ext = target.pathExtension
                     var name = Files.sanitize(renameText)
@@ -197,7 +200,7 @@ struct LibraryView: View {
                 }
                 renameTarget = nil
             }
-            Button("إلغاء", role: .cancel) { renameTarget = nil }
+            Button(L.pick(lang, "إلغاء", "Cancel"), role: .cancel) { renameTarget = nil }
         }
         .sheet(item: Binding(
             get: { previewURL.map { ImportedFile(url: $0) } },
@@ -228,7 +231,7 @@ struct LibraryView: View {
             let data = try ZipTools.create(files: urls, level: 2)
             let dest = Files.outputURL(base: "ملفات-محددة", suffix: "أرشيف", ext: "zip")
             try Files.write(data, to: dest)
-            store.showToast("ضغطنا \(urls.count) ملف في أرشيف واحد")
+            store.showToast(L.pick(lang, "ضغطنا \(urls.count) ملف في أرشيف واحد", "We compressed \(urls.count) files into one archive"))
             selected = []
             selecting = false
             store.refreshLibrary()
@@ -246,18 +249,18 @@ struct LibraryView: View {
                                      ? Themes.accent(settings: store.settings) : .secondary)
             }
             Image(systemName: item.isFolder ? "folder.fill" : FileKind.icon(for: url))
-                .foregroundColor(Themes.accent(settings: store.settings))
+                .foregroundStyle(EnergyPalette.text)
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(url.lastPathComponent)
                     .lineLimit(2)
-                Text(item.isFolder ? "مجلد" : "\(FileKind.label(for: url)) — \(Fmt.size(Fmt.size(of: url)))")
+                Text(item.isFolder ? L.pick(lang, "مجلد", "Folder") : "\(FileKind.localizedLabel(FileKind.label(for: url), lang)) — \(Fmt.size(Fmt.size(of: url)))")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(EnergyPalette.muted)
             }
             Spacer()
             if store.isFavoriteFile(url) {
-                Image(systemName: "star.fill").foregroundColor(.yellow)
+                Image(systemName: "star.fill").foregroundStyle(EnergyPalette.warning)
             }
         }
     }
@@ -287,25 +290,25 @@ struct LibraryView: View {
         }
         .contextMenu {
             if !item.isFolder {
-                Button { previewURL = url } label: { Label("معاينة", systemImage: "eye.fill") }
-                Button { suggestionFile = url } label: { Label("أدوات مقترحة", systemImage: "wand.and.stars") }
+                Button { previewURL = url } label: { Label(L.pick(lang, "معاينة", "Preview"), systemImage: "eye.fill") }
+                Button { suggestionFile = url } label: { Label(L.pick(lang, "أدوات مقترحة", "Suggested tools"), systemImage: "wand.and.stars") }
                 Button {
                     shareItems = [url]
                     showShare = true
-                } label: { Label("مشاركة", systemImage: "square.and.arrow.up") }
+                } label: { Label(L.pick(lang, "مشاركة", "Share"), systemImage: "square.and.arrow.up") }
                 Button {
                     exportItems = [url]
                     showExport = true
-                } label: { Label("حفظ في ملفات الجهاز", systemImage: "folder.badge.plus") }
+                } label: { Label(L.pick(lang, "حفظ في ملفات الجهاز", "Save to device Files"), systemImage: "folder.badge.plus") }
                 if ["jpg", "jpeg", "png", "heic", "gif"].contains(url.pathExtension.lowercased()) {
                     Button { saveToPhotos(url) } label: {
-                        Label("حفظ في الصور", systemImage: "photo.badge.arrow.down.fill")
+                        Label(L.pick(lang, "حفظ في الصور", "Save to Photos"), systemImage: "photo.badge.arrow.down.fill")
                     }
                 }
                 Button {
                     store.toggleFavoriteFile(url)
                 } label: {
-                    Label(store.isFavoriteFile(url) ? "إزالة من المفضلة" : "إضافة للمفضلة",
+                    Label(store.isFavoriteFile(url) ? L.pick(lang, "إزالة من المفضلة", "Remove from Favorites") : L.pick(lang, "إضافة للمفضلة", "Add to Favorites"),
                           systemImage: "star.fill")
                 }
                 Button {
@@ -313,31 +316,31 @@ struct LibraryView: View {
                                                name: url.deletingPathExtension().lastPathComponent + "-نسخة." + url.pathExtension)
                     try? FileManager.default.copyItem(at: url, to: dest)
                     store.refreshLibrary()
-                } label: { Label("تكرار", systemImage: "doc.on.doc.fill") }
+                } label: { Label(L.pick(lang, "تكرار", "Duplicate"), systemImage: "doc.on.doc.fill") }
             }
             Button {
                 renameText = url.deletingPathExtension().lastPathComponent
                 renameTarget = url
-            } label: { Label("إعادة تسمية", systemImage: "pencil") }
+            } label: { Label(L.pick(lang, "إعادة تسمية", "Rename"), systemImage: "pencil") }
             Button(role: .destructive) {
                 store.moveToTrash(url)
-            } label: { Label("نقل إلى السلة", systemImage: "trash.fill") }
+            } label: { Label(L.pick(lang, "نقل إلى السلة", "Move to Trash"), systemImage: "trash.fill") }
         }
         .swipeActions(edge: .leading) {
             if !item.isFolder {
                 Button {
                     store.toggleFavoriteFile(url)
                 } label: {
-                    Label("مفضلة", systemImage: "star.fill")
+                    Label(L.pick(lang, "مفضلة", "Favorite"), systemImage: "star.fill")
                 }
-                .tint(.yellow)
+                .tint(EnergyPalette.warning)
             }
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 store.moveToTrash(url)
             } label: {
-                Label("السلة", systemImage: "trash.fill")
+                Label(L.pick(lang, "السلة", "Trash"), systemImage: "trash.fill")
             }
         }
     }
@@ -350,7 +353,7 @@ struct LibraryView: View {
                 PHAssetChangeRequest.creationRequestForAsset(from: image)
             } completionHandler: { success, _ in
                 Task { @MainActor in
-                    store.showToast(success ? "حفظنا الصورة في مكتبة صورك" : "تعذر الحفظ في الصور")
+                    store.showToast(success ? L.pick(lang, "حفظنا الصورة في مكتبة صورك", "We saved the image to your photo library") : L.pick(lang, "تعذر الحفظ في الصور", "The image could not be saved to Photos"))
                 }
             }
         }
@@ -359,23 +362,24 @@ struct LibraryView: View {
 
 struct TrashView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     var body: some View {
         let files = Files.allFiles(under: Files.trash)
         List {
             if files.isEmpty {
-                Text("السلة فارغة. ما تحذفه من المكتبة يبقى هنا حتى تحذفه نهائيًا.")
-                    .foregroundColor(.secondary)
+                Text(L.pick(lang, "السلة فارغة. ما تحذفه من المكتبة يبقى هنا حتى تحذفه نهائيًا.", "The trash is empty. What you delete from the library stays here until you delete it for good."))
+                    .foregroundStyle(EnergyPalette.muted)
             }
             ForEach(files, id: \.path) { url in
                 HStack {
                     Image(systemName: FileKind.icon(for: url))
                     VStack(alignment: .leading) {
                         Text(url.lastPathComponent).lineLimit(2)
-                        Text(Fmt.size(Fmt.size(of: url))).font(.caption).foregroundColor(.secondary)
+                        Text(Fmt.size(Fmt.size(of: url))).font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                     Spacer()
-                    Button("استعادة") { store.restoreFromTrash(url) }
-                        .buttonStyle(.bordered)
+                    Button(L.pick(lang, "استعادة", "Restore")) { store.restoreFromTrash(url) }
+                        .buttonStyle(.energySecondary)
                     Button(role: .destructive) { store.deleteForever(url) } label: {
                         Image(systemName: "trash.slash.fill")
                     }
@@ -386,32 +390,35 @@ struct TrashView: View {
                     Button(role: .destructive) {
                         for url in files { try? FileManager.default.removeItem(at: url) }
                         store.refreshLibrary()
-                        store.showToast("أفرغنا السلة نهائيًا")
+                        store.showToast(L.pick(lang, "أفرغنا السلة نهائيًا", "We emptied the trash for good"))
                     } label: {
-                        Label("إفراغ السلة نهائيًا", systemImage: "trash.slash.fill")
+                        Label(L.pick(lang, "إفراغ السلة نهائيًا", "Empty the trash for good"), systemImage: "trash.slash.fill")
                     }
                 }
             }
         }
-        .navigationTitle("سلة المحذوفات")
+        .energyList()
+        .navigationTitle(L.pick(lang, "سلة المحذوفات", "Trash"))
     }
 }
 
 struct HistoryView: View {
     @EnvironmentObject var store: Store
+    private var lang: String { store.settings.language }
     var body: some View {
         List {
             ForEach(store.history) { entry in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.toolTitle).font(.subheadline.bold())
-                    Text(Fmt.date(entry.date)).font(.caption).foregroundColor(.secondary)
+                    Text(Fmt.date(entry.date)).font(.caption).foregroundStyle(EnergyPalette.muted)
                     if !entry.outputNames.isEmpty {
-                        Text(entry.outputNames.joined(separator: "، "))
-                            .font(.caption).foregroundColor(.secondary).lineLimit(2)
+                        Text(entry.outputNames.joined(separator: lang == "en" ? ", " : "، "))
+                            .font(.caption).foregroundStyle(EnergyPalette.muted).lineLimit(2)
                     }
                 }
             }
         }
-        .navigationTitle("سجل العمليات")
+        .energyList()
+        .navigationTitle(L.pick(lang, "سجل العمليات", "History"))
     }
 }

@@ -187,10 +187,10 @@ enum ENERouter {
         }
         if containsAny(lower, ["ترجم", "translate"]) {
             let toEnglish = containsAny(lower, ["إنجليزي", "انجليزي", "english"])
-            return ENEPlan(toolID: toEnglish ? "mega.ai.translate.0.1" : "mega.ai.translate.1.0",
+            return ENEPlan(toolID: toEnglish ? "mega.ai.glossary.0" : "mega.ai.glossary.1",
                            text: request,
-                           explanationAR: "الترجمة الكاملة عبر نموذج كمبيوترك إن ربطته، ولن يرسل شيء إلا بضغطك التنفيذ.",
-                           explanationEN: "Full translation runs through your computer model if linked, and nothing is sent until you tap run.",
+                           explanationAR: "سأترجم الكلمات الشائعة بقاموسي المدمج داخل التطبيق فورًا، دون تحميل أو إعداد.",
+                           explanationEN: "I will translate common words with my built-in dictionary instantly, with no download or setup.",
                            guidedStepsAR: ["الصق النص الكامل", "اضغط نفّذ"],
                            guidedStepsEN: ["Paste the full text", "Tap run"])
         }

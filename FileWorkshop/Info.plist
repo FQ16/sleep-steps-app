@@ -6,64 +6,6 @@
 	<string>ar</string>
 	<key>CFBundleDisplayName</key>
 	<string>ENERGY</string>
-	<key>CFBundleExecutable</key>
-	<string>$(EXECUTABLE_NAME)</string>
-	<key>CFBundleIdentifier</key>
-	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>$(MARKETING_VERSION)</string>
-	<key>CFBundleVersion</key>
-	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>CFBundleIconName</key>
-	<string>AppIcon</string>
-	<key>LSRequiresIPhoneOS</key>
-	<true/>
-	<key>UIApplicationSceneManifest</key>
-	<dict>
-		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
-	</dict>
-	<key>UILaunchStoryboardName</key>
-	<string></string>
-	<key>UIRequiredDeviceCapabilities</key>
-	<array>
-		<string>arm64</string>
-	</array>
-	<key>UISupportedInterfaceOrientations</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>UIFileSharingEnabled</key>
-	<true/>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<false/>
-	<key>NSCameraUsageDescription</key>
-	<string>نحتاج الكاميرا لمسح المستندات وقراءة رموز الاستجابة السريعة داخل التطبيق فقط.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>نحتاج الوصول لصورك لتختار صورًا ومقاطع تعمل عليها داخل التطبيق.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>نحفظ النتائج التي تختارها في مكتبة صورك.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>نحتاج الميكروفون لتسجيل صوتك داخل التطبيق وتحويله إلى نص عند طلبك.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>نحوّل تسجيلك الصوتي إلى نص عندما تطلب ذلك.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>نتصل بكمبيوترك على شبكتك المحلية فقط عندما تطلب أداة ذكاء موسومة بأنها عبر كمبيوترك.</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
-	<key>NSFaceIDUsageDescription</key>
-	<string>نستخدم بصمة الوجه أو الإصبع لقفل التطبيق وحماية ملفاتك إن فعّلت القفل.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -96,17 +38,77 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>نحتاج الكاميرا لمسح المستندات وقراءة رموز الاستجابة السريعة داخل التطبيق فقط.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>نستخدم بصمة الوجه أو الإصبع لقفل التطبيق وحماية ملفاتك إن فعّلت القفل.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>نحتاج الميكروفون لتسجيل صوتك داخل التطبيق وتحويله إلى نص عند طلبك.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>نحفظ النتائج التي تختارها في مكتبة صورك.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>نحتاج الوصول لصورك لتختار صورًا ومقاطع تعمل عليها داخل التطبيق.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>نحوّل تسجيلك الصوتي إلى نص عندما تطلب ذلك.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>BrandBannerHero</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>com.ayoub.fileworkshop.encrypted</string>
-			<key>UTTypeDescription</key>
-			<string>ملف مشفر من ENERGY</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
 			</array>
+			<key>UTTypeDescription</key>
+			<string>ملف مشفر</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.ayoub.fileworkshop.encrypted</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
@@ -116,14 +118,14 @@
 			</dict>
 		</dict>
 		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>com.ayoub.fileworkshop.part</string>
-			<key>UTTypeDescription</key>
-			<string>جزء ملف من ENERGY</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
 			</array>
+			<key>UTTypeDescription</key>
+			<string>جزء ملف</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.ayoub.fileworkshop.part</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>

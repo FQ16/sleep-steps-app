@@ -24,30 +24,37 @@ struct ENEHomeView: View {
     private var examples: [String] {
         lang == "en"
             ? ["Compress this photo", "Summarize the lecture", "Number the pages",
-               "Translate this text", "Remove the background", "Make exam questions"]
+               "Translate common words", "Remove the background", "Make exam questions"]
             : ["اضغط الصورة", "لخّص المحاضرة", "رقّم الصفحات",
-               "ترجم النص", "أزل الخلفية", "اصنع أسئلة اختبار"]
+               "ترجم كلمات النص", "أزل الخلفية", "اصنع أسئلة اختبار"]
     }
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 20) {
                 header
                 requestBox
                 examplesRow
                 if let plan = plan { planCard(plan) }
                 if let errorMessage = errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red)
+                        .foregroundStyle(EnergyPalette.danger)
                         .font(.subheadline)
                 }
                 if let result = result { resultCard(result) }
                 quickLinks
+                if !store.favoriteTools.isEmpty {
+                    toolRow(title: L.t("favorites", lang), ids: store.favoriteTools)
+                }
+                if !store.recentTools.isEmpty {
+                    toolRow(title: L.t("recent", lang), ids: store.recentTools)
+                }
+                categoriesGrid
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 36)
         }
-        .background(Color(.systemGroupedBackground))
+        .energyScreen()
         .navigationTitle("ENERGY")
         .sheet(isPresented: $showPicker) {
             DocumentPicker(types: [.data], allowsMultiple: false) { urls in
@@ -76,32 +83,64 @@ struct ENEHomeView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("ENERGY").font(.largeTitle.bold())
-            Text(L.t("appTagline", lang)).foregroundColor(.secondary)
-            Text(L.t("eneIntro", lang)).font(.subheadline)
-            Text("\(ToolRegistry.all.count) \(L.t("toolsWord", lang))")
-                .font(.caption.bold())
-                .foregroundColor(accent)
+        VStack(spacing: 6) {
+            BrandLogoView(height: 196)
+            Text("ENE")
+                .font(.system(size: 48, weight: .bold, design: .rounded))
+                .foregroundStyle(EnergyPalette.text)
+                .shadow(color: .white.opacity(0.45), radius: 18)
+            Text(L.t("eneSubtitle", lang))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(EnergyPalette.ice)
+                .shadow(color: EnergyPalette.ice.opacity(0.35), radius: 12)
+            EnergyPill(text: "\(ToolRegistry.all.count) \(L.t("toolsWord", lang))",
+                       icon: "sparkles")
+                .padding(.top, 8)
+            Text(L.t("eneIntro", lang))
+                .font(.body)
+                .foregroundStyle(EnergyPalette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+            Label(L.t("eneEmbedded", lang), systemImage: "bolt.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(EnergyPalette.ice)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity)
         .padding(.top, 6)
     }
 
     private var requestBox: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L.t("eneAsk", lang)).font(.headline)
+            Text(L.t("eneAsk", lang)).font(.title3.weight(.bold)).foregroundStyle(EnergyPalette.text)
             TextEditor(text: $request)
-                .frame(minHeight: 96)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator)))
+                .frame(minHeight: 104)
+                .scrollContentBackground(.hidden)
+                .padding(10)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    shape
+                        .fill(.ultraThinMaterial)
+                        .overlay(shape.fill(Color.black.opacity(0.22)))
+                        .overlay(shape.stroke(
+                            LinearGradient(colors: [Color.white.opacity(0.4),
+                                                    Color.white.opacity(0.07)],
+                                           startPoint: .topLeading,
+                                           endPoint: .bottomTrailing),
+                            lineWidth: 1))
+                }
+                .foregroundStyle(EnergyPalette.text)
                 .accessibilityLabel(L.t("eneAsk", lang))
-            Text(L.t("eneHint", lang)).font(.caption).foregroundColor(.secondary)
+            Text(L.t("eneHint", lang)).font(.caption).foregroundStyle(EnergyPalette.muted)
             if let attachment = attachment {
                 HStack(spacing: 10) {
                     Image(systemName: FileKind.icon(for: attachment)).foregroundColor(accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(attachment.lastPathComponent).lineLimit(2)
                         Text(Fmt.size(Fmt.size(of: attachment)))
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption).foregroundStyle(EnergyPalette.muted)
                     }
                     Spacer()
                     Button(role: .destructive) { self.attachment = nil } label: {
@@ -111,20 +150,19 @@ struct ENEHomeView: View {
                     .accessibilityLabel(L.t("removeAttachment", lang))
                 }
                 .padding(10)
-                .background(Color(.secondarySystemGroupedBackground))
-                .cornerRadius(12)
+                .energyGlass(corner: 12)
             }
             HStack(spacing: 10) {
                 Button { showPicker = true } label: {
                     Label(L.t("attach", lang), systemImage: "paperclip")
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.energySecondary)
                 Button { showLibraryPicker = true } label: {
                     Label(L.t("library", lang), systemImage: "books.vertical.fill")
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.energySecondary)
                 Button {
                     speech.toggle(language: lang)
                 } label: {
@@ -132,28 +170,27 @@ struct ENEHomeView: View {
                           systemImage: speech.isRecording ? "stop.circle.fill" : "mic.fill")
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.energySecondary)
             }
             if let speechError = speech.errorMessage {
-                Text(speechError).font(.caption).foregroundColor(.red)
+                Text(speechError).font(.caption).foregroundStyle(EnergyPalette.danger)
             }
             Button { makePlan() } label: {
                 Label(L.t("send", lang), systemImage: "sparkles")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.energyPrimary)
             .controlSize(.large)
             .disabled(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .cornerRadius(18)
+        .padding(18)
+        .energyGlass(corner: 26, strong: true)
     }
 
     private var examplesRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L.t("examples", lang)).font(.headline)
+            SectionTitle(title: L.t("examples", lang))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(examples, id: \.self) { example in
@@ -161,7 +198,7 @@ struct ENEHomeView: View {
                             request = example
                             makePlan()
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.energySecondary)
                         .frame(minHeight: 44)
                     }
                 }
@@ -179,19 +216,15 @@ struct ENEHomeView: View {
             if let tool = tool {
                 Label(tool.localizedTitle(lang), systemImage: tool.icon)
                     .font(.subheadline.bold())
-                if tool.aiMode == "pc" {
-                    Label(L.t("viaPC", lang), systemImage: "desktopcomputer")
-                        .font(.caption.bold()).foregroundColor(.orange)
-                } else if tool.aiMode == "device" {
-                    Label(L.t("onDevice", lang), systemImage: "iphone")
-                        .font(.caption.bold()).foregroundColor(.green)
+                if tool.aiMode == "device" {
+                    EnergyPill(text: L.t("onDevice", lang), icon: "sparkles")
                 }
             }
             let steps = lang == "en" ? plan.guidedStepsEN : plan.guidedStepsAR
             if !steps.isEmpty {
                 Text(L.t("guidedSteps", lang)).font(.subheadline.bold())
                 ForEach(Array(steps.enumerated()), id: \.offset) { pair in
-                    Text("\(pair.offset + 1). \(pair.element)").font(.subheadline)
+                    Text(L.pick(lang, "الخطوة \(pair.offset + 1): \(pair.element)", "Step \(pair.offset + 1): \(pair.element)")).font(.subheadline)
                 }
             }
             if plan.destructive {
@@ -199,7 +232,7 @@ struct ENEHomeView: View {
                     Label(L.t("confirmDelete", lang), systemImage: "trash.fill")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.energyPrimary)
                 .disabled(attachment == nil)
             } else if let tool = tool {
                 HStack(spacing: 10) {
@@ -212,7 +245,7 @@ struct ENEHomeView: View {
                                 .frame(minHeight: 44)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.energyPrimary)
                     .disabled(running)
                     NavigationLink {
                         ToolHostView(tool: tool, presetInputs: attachment.map { [$0] } ?? [])
@@ -220,20 +253,19 @@ struct ENEHomeView: View {
                         Label(L.t("guideMe", lang), systemImage: "list.number")
                             .frame(minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.energySecondary)
                 }
             }
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .cornerRadius(18)
+        .padding(18)
+        .energyGlass(corner: 26, strong: true)
     }
 
     @ViewBuilder
     private func resultCard(_ result: ToolResult) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(result.message, systemImage: "checkmark.circle.fill")
-                .foregroundColor(.green).font(.subheadline.bold())
+                .foregroundStyle(EnergyPalette.success).font(.subheadline.bold())
             if let image = result.image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .frame(maxHeight: 240).cornerRadius(12)
@@ -247,7 +279,7 @@ struct ENEHomeView: View {
                     Label(L.t("copyResult", lang), systemImage: "doc.on.doc.fill")
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.energySecondary)
             }
             ForEach(result.files, id: \.path) { url in
                 Label("\(url.lastPathComponent) — \(Fmt.size(Fmt.size(of: url)))",
@@ -260,7 +292,7 @@ struct ENEHomeView: View {
                 Label(L.t("undoLast", lang), systemImage: "arrow.uturn.backward.circle.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.energySecondary)
             if let plan = plan {
                 let suggestions = lang == "en" ? plan.nextSuggestionsEN : plan.nextSuggestionsAR
                 if !suggestions.isEmpty {
@@ -270,29 +302,79 @@ struct ENEHomeView: View {
                             request = suggestion
                             makePlan()
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.energySecondary)
                         .frame(minHeight: 44)
                     }
                 }
             }
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .cornerRadius(18)
+        .padding(18)
+        .energyGlass(corner: 26, strong: true)
     }
 
     private var quickLinks: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             NavigationLink {
                 LibraryView(folder: Files.library, title: L.t("library", lang))
             } label: {
-                Label(L.t("library", lang), systemImage: "folder.fill").frame(minHeight: 44)
+                Label(L.t("library", lang), systemImage: "folder.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.energyPrimary)
             NavigationLink { CatalogView() } label: {
-                Label(L.t("catalog", lang), systemImage: "list.number").frame(minHeight: 44)
+                Label(L.t("catalog", lang), systemImage: "square.grid.2x2.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.energySecondary)
+        }
+    }
+
+    private func toolRow(title: String, ids: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: title)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(ids.compactMap { ToolRegistry.tool($0) }) { tool in
+                        NavigationLink { ToolHostView(tool: tool) } label: {
+                            ToolCard(tool: tool, accent: accent).frame(width: 176)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private var categoriesGrid: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: L.t("allTools", lang))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12),
+                                GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(ToolCategory.allCases) { category in
+                    NavigationLink { CategoryView(category: category) } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Image(systemName: category.icon)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(EnergyPalette.text)
+                                .energyGlassCircle(size: 46)
+                            Text(category.localizedTitle(lang))
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(EnergyPalette.text)
+                                .multilineTextAlignment(.leading)
+                            Text("\(ToolRegistry.tools(in: category).count) \(L.t("toolsWord", lang))")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(EnergyPalette.muted)
+                                .monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+                        .padding(16)
+                        .energyGlass(corner: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(category.localizedTitle(lang))، \(ToolRegistry.tools(in: category).count) \(L.t("toolsWord", lang))")
+                }
+            }
         }
     }
 
@@ -306,8 +388,8 @@ struct ENEHomeView: View {
         } else {
             plan = nil
             errorMessage = lang == "en"
-                ? "ENE could not understand that yet. Try a shorter request or attach the file."
-                : "لم يفهم ENE الطلب بعد. جرّب طلبًا أقصر أو أرفق الملف."
+                ? "I could not understand that yet. Try a shorter request or attach the file."
+                : "ما فهمت طلبك بعد. جرّب طلبًا أقصر أو أرفق الملف."
         }
     }
 

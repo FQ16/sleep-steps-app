@@ -6,14 +6,14 @@ enum ToolCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .archive: return "ضغط وفك"
-        case .pdf: return "ملفات بي دي إف"
+        case .pdf: return "المستندات"
         case .download: return "تحميل مقاطع"
         case .image: return "صور"
         case .media: return "صوت ومقاطع"
         case .text: return "نصوص"
         case .files: return "ملفات"
         case .quick: return "أدوات سريعة"
-        case .ai: return "ذكاء ENE"
+        case .ai: return "المساعد الشخصي"
         case .calc: return "حاسبات ومحولات"
         }
     }
@@ -44,7 +44,7 @@ extension ToolCategory {
         case .text: return "Text"
         case .files: return "Files"
         case .quick: return "Quick Tools"
-        case .ai: return "ENE Intelligence"
+        case .ai: return "Personal Assistant"
         case .calc: return "Calculators and Converters"
         }
     }
@@ -60,9 +60,19 @@ enum InputKind {
         default: return false
         }
     }
-    var pickerHint: String {
+    var pickerHint: String { localizedPickerHint("ar") }
+    func localizedPickerHint(_ lang: String) -> String {
+        if lang == "en" {
+            switch self {
+            case .onePDF, .manyPDF: return "Choose a document"
+            case .oneImage, .manyImages: return "Choose an image"
+            case .oneVideo, .manyVideos: return "Choose a video"
+            case .oneAudio, .manyAudio: return "Choose an audio file"
+            default: return "Choose a file"
+            }
+        }
         switch self {
-        case .onePDF, .manyPDF: return "اختر ملف بي دي إف"
+        case .onePDF, .manyPDF: return "اختر مستندًا"
         case .oneImage, .manyImages: return "اختر صورة"
         case .oneVideo, .manyVideos: return "اختر مقطعًا"
         case .oneAudio, .manyAudio: return "اختر ملفًا صوتيًا"
@@ -89,6 +99,85 @@ struct ParamDef: Identifiable {
         if !labelEN.isEmpty { return labelEN }
         return ParamLabelsEN.map[label] ?? label
     }
+    func localizedHint(_ lang: String) -> String {
+        guard lang == "en" else { return hint }
+        switch hint {
+        case "بالصيغة: سنة-شهر-يوم": return "Format: year-month-day"
+        case "مثال: محاضرة": return "Example: Lecture"
+        case "استخدم رموز الرقم والتاريخ والاسم الأصلي كما في النمط الجاهز":
+            return "Use the number, date, and original-name tokens as in the ready pattern"
+        default:
+            if hint.hasPrefix("مثال:") {
+                return "Example:" + hint.dropFirst("مثال:".count)
+            }
+            return hint
+        }
+    }
+    /// عرض الخيار بلغة الواجهة، وقيمته الداخلية تبقى كما هي للمحركات
+    func localizedOption(_ option: String, _ lang: String) -> String {
+        ParamOptionsDisplay.map[option]?[lang == "en" ? 1 : 0] ?? option
+    }
+}
+
+/// أسماء عرض خيارات المعلمات: العربية أولًا ثم الإنجليزية،
+/// وأسماء الصيغ تظهر برمزها وحده في سطرها لأنه اسمها الرسمي.
+enum ParamOptionsDisplay {
+    static let map: [String: [String]] = [
+        "أبجدي صاعد": ["أبجدي صاعد", "Alphabetical, ascending"],
+        "أبجدي نازل": ["أبجدي نازل", "Alphabetical, descending"],
+        "أبيض": ["أبيض", "White"], "أحمر": ["أحمر", "Red"],
+        "أخضر": ["أخضر", "Green"], "أزرق": ["أزرق", "Blue"],
+        "أسود": ["أسود", "Black"], "أصفر": ["أصفر", "Yellow"],
+        "أخمسة": ["A5", "A5"], "أربعة": ["A4", "A4"], "قانوني": ["قانوني", "Legal"],
+        "أربعة لثلاثة": ["4:3", "4:3"], "ثلاثة لأربعة": ["3:4", "3:4"],
+        "ستة عشر لتسعة": ["16:9", "16:9"], "تسعة لستة عشر": ["9:16", "9:16"],
+        "مربع": ["مربع", "Square"],
+        "أسفل": ["أسفل", "Bottom"], "أسفل الوسط": ["أسفل الوسط", "Bottom center"],
+        "أسفل اليسار": ["أسفل اليسار", "Bottom left"],
+        "أسفل اليمين": ["أسفل اليمين", "Bottom right"],
+        "أعلى": ["أعلى", "Top"], "أعلى الوسط": ["أعلى الوسط", "Top center"],
+        "وسط": ["وسط", "Center"],
+        "أقوى": ["أقوى", "Strongest"], "قوي": ["قوي", "Strong"],
+        "خفيف": ["خفيف", "Light"], "سريع": ["سريع", "Fast"],
+        "متوسط": ["متوسط", "Medium"], "متوسطة": ["متوسطة", "Medium"],
+        "منخفضة": ["منخفضة", "Low"], "عالية": ["عالية", "High"],
+        "فائقة": ["فائقة", "Ultra"], "بدون ضغط": ["بدون ضغط", "No compression"],
+        "إلى بيانات منظمة": ["إلى بيانات منظمة", "To structured data"],
+        "إلى ست عشري": ["إلى ست عشري", "To hexadecimal"],
+        "من ست عشري": ["من ست عشري", "From hexadecimal"],
+        "إم بي فور": ["MP4", "MP4"], "موف": ["MOV", "MOV"],
+        "جي بي إي جي": ["JPEG", "JPEG"], "بي إن جي": ["PNG", "PNG"],
+        "هيك": ["HEIC", "HEIC"], "تيف": ["TIFF", "TIFF"],
+        "الأسطر": ["الأسطر", "Lines"], "الحروف": ["الحروف", "Characters"],
+        "الكلمات": ["الكلمات", "Words"],
+        "الأطول أولًا": ["الأطول أولًا", "Longest first"],
+        "الأقصر أولًا": ["الأقصر أولًا", "Shortest first"],
+        "الصفحة الأولى": ["الصفحة الأولى", "First page"],
+        "كل الصفحات": ["كل الصفحات", "All pages"],
+        "الضعف": ["الضعف", "Double"], "النصف": ["النصف", "Half"],
+        "ثلاثة أرباع": ["ثلاثة أرباع", "Three quarters"],
+        "مرة ونصف": ["مرة ونصف", "One and a half times"],
+        "بايت": ["بايت", "Bytes"], "كيلوبايت": ["كيلوبايت", "Kilobytes"],
+        "ميجابايت": ["ميجابايت", "Megabytes"], "جيجابايت": ["جيجابايت", "Gigabytes"],
+        "تيرابايت": ["تيرابايت", "Terabytes"],
+        "بداية كل جملة": ["بداية كل جملة", "Start of each sentence"],
+        "بداية كل كلمة": ["بداية كل كلمة", "Start of each word"],
+        "كلها كبيرة": ["كلها كبيرة", "All uppercase"],
+        "كلها صغيرة": ["كلها صغيرة", "All lowercase"],
+        "تحقق فقط": ["تحقق فقط", "Verify only"],
+        "تدوير يسار": ["تدوير يسار", "Rotate left"],
+        "تدوير يمين": ["تدوير يمين", "Rotate right"],
+        "قلب أفقي": ["قلب أفقي", "Flip horizontally"],
+        "قلب عمودي": ["قلب عمودي", "Flip vertically"],
+        "نصف دورة": ["نصف دورة", "Half turn"],
+        "ترميز": ["ترميز", "Encode"], "فك ترميز": ["فك ترميز", "Decode"],
+        "تنسيق": ["تنسيق", "Format"], "ضغط": ["ضغط", "Minify"],
+        "حسب الصورة": ["حسب الصورة", "Match the image"],
+        "خط": ["خط", "Line"], "دائرة": ["دائرة", "Circle"],
+        "مستطيل": ["مستطيل", "Rectangle"], "رسالة": ["رسالة", "Message"],
+        "عرض مرتب": ["عرض مرتب", "Pretty print"],
+        "عكس الترتيب": ["عكس الترتيب", "Reverse the order"],
+    ]
 }
 
 enum ParamLabelsEN {
@@ -104,6 +193,39 @@ enum ParamLabelsEN {
         "سعر الصرف (أدخله بنفسك)": "Exchange rate (enter it yourself)",
         "المبلغ": "Amount", "الرقم": "Number", "التاريخ والوقت": "Date and time",
         "سؤالك": "Your question", "طلبك": "Your request", "المفتاح": "Key",
+        "أرقام": "Numbers", "إضافة اسم كل ملف قبل نصه": "Add each file name before its text",
+        "إلى تاريخ": "To date", "ابحث عن": "Find", "استبدل بـ": "Replace with",
+        "اسم الملف الناتج": "Output file name",
+        "الارتفاع بالنقطة (صفر للنسبة)": "Height in points (0 keeps ratio)",
+        "البدء من": "Start from", "البدء من رقم": "Start at number",
+        "البصمة المتوقعة": "Expected fingerprint", "التباين": "Contrast",
+        "التحويل": "Conversion", "الترتيب الجديد": "New order", "التشبع": "Saturation",
+        "الحجم المستهدف بالكيلوبايت": "Target size in kilobytes", "الحدة": "Sharpness",
+        "الدقة": "Resolution", "السطوع": "Brightness", "الشكل": "Shape",
+        "الصفحات (اتركها فارغة للكل)": "Pages (leave empty for all)",
+        "الصفحات المحذوفة": "Pages to delete", "الصيغة الجديدة": "New format",
+        "العرض بالنقطة (صفر للنسبة)": "Width in points (0 keeps ratio)",
+        "العكس": "Reverse", "الفرز": "Sorting", "الفلتر": "Filter",
+        "القيم بالترتيب، كل قيمة في سطر": "Values in order, one per line",
+        "الكلمة أو العبارة": "Word or phrase", "المؤلف": "Author",
+        "المدة بالثواني": "Duration in seconds", "المسافة بين الصور": "Gap between images",
+        "الموضوع": "Subject", "النسبة إن تركت المقاس صفرًا": "Ratio if size is left at 0",
+        "النطاقات": "Ranges", "النمط": "Pattern",
+        "بعد صفحة رقم (صفر للبداية)": "After page number (0 for start)",
+        "تاريخ الميلاد": "Date of birth", "ترتيب النتيجة أبجديًا": "Sort the result alphabetically",
+        "تصغير المقاس بالنسبة": "Scale size by ratio", "توحيد المسافات": "Normalize spaces",
+        "توحيد علامات الترقيم المكررة": "Normalize repeated punctuation",
+        "جودة الصور": "Image quality", "حجم الجزء بالميجابايت": "Part size in megabytes",
+        "حجم الخط النسبي": "Relative font size", "حذف الأسطر الفارغة": "Remove empty lines",
+        "رمز اللون": "Color code", "رموز خاصة": "Special symbols",
+        "زاوية التدوير": "Rotation angle", "صيغة الصورة": "Image format",
+        "عدد الأعمدة": "Number of columns", "عدد الصفحات": "Number of pages",
+        "عدد اللقطات": "Number of frames", "عنوان المستند": "Document title",
+        "كلمة في اسم الملف": "Word in the file name", "مقاس الصفحة": "Page size",
+        "من تاريخ": "From date", "نسبة القص": "Crop ratio",
+        "نسبة القص من كل جهة": "Crop ratio on each side", "نص التذييل": "Footer text",
+        "نص الرأس": "Header text", "نص الملاحظة": "Note text",
+        "نص قبل التاريخ": "Text before the date",
     ]
 }
 
@@ -136,6 +258,47 @@ struct ToolDef: Identifiable {
         return summary
     }
     func localizedFamily(_ lang: String) -> String { lang == "en" ? familyEN : family }
+    func localizedNote(_ lang: String) -> String {
+        guard lang == "en" else { return note }
+        return ToolNotesEN.map[note] ?? note
+    }
+}
+
+
+/// ترجمة ملاحظات الأدوات الظاهرة في شاشة الأداة
+enum ToolNotesEN {
+    static let map: [String: String] = [
+        "مساعدك الشخصي مدمج في التطبيق ويعمل فورًا على جهازك دون تحميل أي شيء أو إعداد، ولا يغادر نصك الهاتف.":
+            "Your personal assistant is built into the app and works instantly on your device, with nothing to download or set up. Your text never leaves the phone.",
+        "لا نعرض سعرًا جاهزًا حتى لا يكون قديمًا، أدخل سعر اليوم بنفسك.":
+            "We do not show a ready-made rate so it is never stale. Enter today’s rate yourself.",
+        "الضغط يعيد رسم الصفحات صورًا، فيختفي النص القابل للنسخ.":
+            "Compression redraws pages as images, so selectable text disappears.",
+        "الطبقة المخفية تساعد البحث والنسخ، ودقتها حسب وضوح الصفحات.":
+            "The hidden layer helps searching and copying. Its accuracy depends on page clarity.",
+        "تحويل نصي بسيط يحفظ الفقرات، لا يطابق تنسيق الأصل.":
+            "A simple text conversion that keeps paragraphs. It does not match the original layout.",
+        "ينقل النص والفقرات فقط، والصور والجداول المعقدة لا تنتقل.":
+            "Only text and paragraphs carry over. Images and complex tables do not.",
+        "يفصل الأعمدة بالمسافات الكبيرة، وهو تقريبي للجداول البسيطة.":
+            "Columns are split by wide gaps. This is approximate and suits simple tables.",
+        "ينقل النص والفقرات، والتنسيق المعقد تقريبي.":
+            "Text and paragraphs carry over. Complex formatting is approximate.",
+        "يقرأ الورقة الأولى والنصوص والأرقام فقط.":
+            "Reads the first sheet, text, and numbers only.",
+        "ينقل نص كل شريحة في صفحة، دون الصور والخلفيات.":
+            "Each slide’s text goes on its own page, without images or backgrounds.",
+        "بعد التسطيح لا يمكن تعديل التعليقات، ويختفي النص القابل للنسخ.":
+            "After flattening, annotations can no longer be edited and selectable text disappears.",
+        "اترك القيم فارغة أول مرة لعرض أسماء الحقول وترتيبها.":
+            "Leave the values empty the first time to see the field names and their order.",
+        "الدعم يعتمد على وجود رابط وسائط مباشر في الصفحة، ولا نتجاوز حماية أو اشتراكات.":
+            "Support depends on a direct media link on the page. We never bypass protection or subscriptions.",
+        "إن لم يوجد رابط صوت مباشر، حمّل المقطع ثم استخرج صوته بأداة استخراج الصوت.":
+            "If there is no direct audio link, download the video and extract its audio with the Extract Audio tool.",
+        "الناتج بصيغة خاصة بهذا التطبيق، وفكه يكون بأداة فك التشفير هنا.":
+            "The output uses this app’s own format. Decrypt it with the decryption tool here.",
+    ]
 }
 
 private func tx(_ k: String, _ l: String, _ d: String = "", _ h: String = "") -> ParamDef {
@@ -539,7 +702,7 @@ enum ToolRegistry {
                 summary: "اعرض أكبر ملفاتك لتنظيف المساحة", input: .none),
         ToolDef(id: "batchRename", title: "إعادة تسمية دفعات", cat: .files, icon: "pencil.and.list.clipboard",
                 summary: "سمّ ملفات كثيرة بنمط وترقيم وتاريخ", input: .manyFiles,
-                params: [tx("pattern", "النمط", "ملف-{n}", "استخدم {n} للرقم و{date} للتاريخ و{name} للاسم الأصلي"),
+                params: [tx("pattern", "النمط", "ملف-{n}", "استخدم رموز الرقم والتاريخ والاسم الأصلي كما في النمط الجاهز"),
                          nm("start", "البدء من رقم", "1")]),
         ToolDef(id: "encryptFile", title: "تشفير ملف بكلمة مرور", cat: .files, icon: "lock.fill",
                 summary: "اقفل أي ملف بتشفير قوي وكلمة مرور", input: .oneFile,

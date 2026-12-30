@@ -1,22 +1,20 @@
 import Foundation
 
-/// عائلات ذكاء ENE: محلي على الجهاز بالكامل، واختياري عبر كمبيوتر المستخدم
+/// عائلات ذكاء ENE المدمج: يعمل داخل التطبيق فورًا دون تحميل أو ربط أو إعداد
 enum MegaCatalogAI {
     typealias M = MegaCatalog
 
-    static let all: [ToolDef] = localText + localFile + library + pcTools
+    static let all: [ToolDef] = localText + localFile + library
 
     static func ai(_ id: String, _ ar: String, _ en: String, _ summary: String, _ summaryEN: String,
                    family: String, familyEN: String, preset: [String: String],
                    input: InputKind = .text, params: [ParamDef] = [], icon: String = "sparkles",
-                   mode: String = "device", note: String = "") -> ToolDef {
+                   note: String = "") -> ToolDef {
         M.mk(id, ar, en, .ai, icon, summary, summaryEN, input,
              family: family, familyEN: familyEN, params: params, preset: preset,
-             tags: ["ذكاء", "ENE", "AI"], aiMode: mode,
+             tags: ["ذكاء", "ENE", "AI"], aiMode: "device",
              note: note.isEmpty
-                ? (mode == "pc"
-                    ? "يعمل عبر نموذج كمبيوترك الذي تربطه بنفسك، ولا يرسل شيئًا إلا عند ضغطك التنفيذ."
-                    : "يعمل على جهازك بالكامل، ولا يغادر نصك الهاتف.")
+                ? "مساعدك الشخصي مدمج في التطبيق ويعمل فورًا على جهازك دون تحميل أي شيء أو إعداد، ولا يغادر نصك الهاتف."
                 : note)
     }
 
@@ -116,8 +114,8 @@ enum MegaCatalogAI {
             out.append(ai("mega.ai.rewriteLocal.\(i)",
                           "إعادة صياغة محلية بأسلوب \(style.ar)",
                           "Local rewrite in \(style.en) style",
-                          "أعد صياغة ميكانيكية محلية ومراجعة لغوية أساسية، والصياغة الكاملة عبر كمبيوترك",
-                          "Mechanical local rewrite with basic proofreading",
+                          "صياغة مدمجة تنظم نصك وتراجع أساسياته داخل التطبيق فورًا",
+                          "Built-in rewriting that tidies your text and checks the basics instantly",
                           family: "ذكاء نصي محلي", familyEN: "Local text intelligence",
                           preset: ["kind": "aiText", "op": "rewrite", "style": style.code],
                           icon: "pencil.and.scribble"))
@@ -147,7 +145,7 @@ enum MegaCatalogAI {
             out.append(ai("mega.ai.glossary.\(i)",
                           "ترجمة قاموسية محلية \(dir.ar)",
                           "Local dictionary translation \(dir.en)",
-                          "ترجمة كلمة بكلمة من قاموس مدمج للكلمات الشائعة، والترجمة الكاملة عبر كمبيوترك",
+                          "ترجمة كلمة بكلمة من قاموس مدمج للكلمات الشائعة داخل التطبيق",
                           "Word by word translation from a built-in common dictionary",
                           family: "ذكاء نصي محلي", familyEN: "Local text intelligence",
                           preset: ["kind": "aiText", "op": "glossaryTranslate", "dir": dir.code],
@@ -275,103 +273,6 @@ enum MegaCatalogAI {
                           preset: ["kind": "aiLibrary", "op": "meaningDup", "threshold": String(threshold)],
                           input: .none, icon: "doc.on.doc.fill"))
         }
-        return out
-    }
-
-    // MARK: نموذج كمبيوتر المستخدم الاختياري
-
-    static let languages: [(ar: String, en: String, code: String)] = [
-        ("العربية", "Arabic", "Arabic"), ("الإنجليزية", "English", "English"),
-        ("الفرنسية", "French", "French"), ("الألمانية", "German", "German"),
-        ("الإسبانية", "Spanish", "Spanish"), ("التركية", "Turkish", "Turkish"),
-        ("الأردية", "Urdu", "Urdu"), ("الهندية", "Hindi", "Hindi"),
-        ("الصينية", "Chinese", "Chinese"), ("اليابانية", "Japanese", "Japanese"),
-        ("الكورية", "Korean", "Korean"), ("الروسية", "Russian", "Russian"),
-        ("البرتغالية", "Portuguese", "Portuguese"), ("الإيطالية", "Italian", "Italian"),
-        ("الهولندية", "Dutch", "Dutch"), ("الفارسية", "Persian", "Persian"),
-        ("الإندونيسية", "Indonesian", "Indonesian"), ("الماليزية", "Malay", "Malay"),
-    ]
-
-    static var pcTools: [ToolDef] {
-        var out: [ToolDef] = []
-        for (i, from) in languages.enumerated() {
-            for (j, to) in languages.enumerated() where i != j {
-                out.append(ai("mega.ai.translate.\(i).\(j)",
-                              "ترجمة كاملة من \(from.ar) إلى \(to.ar)",
-                              "Full translation from \(from.en) to \(to.en)",
-                              "ترجم نصك ترجمة كاملة عبر نموذج كمبيوترك",
-                              "Translate your text fully through your computer model",
-                              family: "ترجمة عبر كمبيوترك", familyEN: "Translation via your computer",
-                              preset: ["kind": "aiPC", "op": "translate",
-                                       "from": from.code, "to": to.code],
-                              icon: "character.bubble.fill", mode: "pc"))
-            }
-        }
-        let personas: [(ar: String, en: String, code: String)] = [
-            ("مساعد عام", "general assistant", "general"), ("معلم صبور", "patient teacher", "teacher"),
-            ("محرر لغوي", "language editor", "editor"), ("مستشار أعمال", "business advisor", "business"),
-            ("مبرمج", "programmer", "coder"), ("كاتب إبداعي", "creative writer", "writer"),
-            ("محلل بيانات", "data analyst", "analyst"), ("مترجم محترف", "professional translator", "translator"),
-            ("مدرب مذاكرة", "study coach", "coach"), ("مساعد بحث", "research assistant", "researcher"),
-            ("مخطط مشاريع", "project planner", "planner"), ("مراجع قانوني عام", "general legal reviewer", "legal"),
-        ]
-        for (i, persona) in personas.enumerated() {
-            out.append(ai("mega.ai.chat.\(i)",
-                          "محادثة ENE بصفة \(persona.ar)",
-                          "Chat with ENE as a \(persona.en)",
-                          "تحدث مع نموذج كمبيوترك بصفة \(persona.ar)",
-                          "Chat with your computer model as a \(persona.en)",
-                          family: "محادثة عبر كمبيوترك", familyEN: "Chat via your computer",
-                          preset: ["kind": "aiPC", "op": "chat", "persona": persona.code],
-                          icon: "bubble.left.and.bubble.right.fill", mode: "pc"))
-        }
-        let pcOps: [(ar: String, en: String, op: String, style: String)] = [
-            ("إعادة صياغة كاملة رسمية", "Full formal rewrite", "rewrite", "formal"),
-            ("إعادة صياغة كاملة مبسطة", "Full simple rewrite", "rewrite", "simple"),
-            ("إعادة صياغة كاملة أكاديمية", "Full academic rewrite", "rewrite", "academic"),
-            ("إعادة صياغة كاملة تسويقية", "Full marketing rewrite", "rewrite", "marketing"),
-            ("إعادة صياغة كاملة قصصية", "Full storytelling rewrite", "rewrite", "story"),
-            ("تصحيح لغوي كامل", "Full proofreading", "proofread", "full"),
-            ("تلخيص ذكي كامل", "Full smart summary", "summarize", "smart"),
-            ("شرح مبسط كامل", "Full simple explanation", "explain", "simple"),
-            ("شرح معمق", "Deep explanation", "explain", "deep"),
-            ("شرح لطفل", "Explain like a child", "explain", "child"),
-            ("أسئلة اختبار ذكية كاملة", "Full smart exam questions", "questions", "smart"),
-            ("خطة عمل من فكرة", "Action plan from an idea", "plan", "action"),
-            ("بريد إلكتروني احترافي", "Professional email draft", "email", "professional"),
-            ("رسالة رسمية", "Formal letter draft", "letter", "formal"),
-            ("سيرة ذاتية من نقاط", "Resume from bullet points", "resume", "standard"),
-            ("وصف منتج", "Product description", "product", "standard"),
-            ("تحليل نقاط قوة وضعف", "Strengths and weaknesses analysis", "swot", "standard"),
-            ("مقارنة خيارات", "Compare options", "compare", "standard"),
-        ]
-        for (i, op) in pcOps.enumerated() {
-            out.append(ai("mega.ai.pcop.\(i)", op.ar, op.en,
-                          "نفّذ \(op.ar) عبر نموذج كمبيوترك",
-                          "Run \(op.en.lowercased()) through your computer model",
-                          family: "ذكاء كامل عبر كمبيوترك", familyEN: "Full intelligence via your computer",
-                          preset: ["kind": "aiPC", "op": op.op, "style": op.style],
-                          icon: "desktopcomputer", mode: "pc"))
-        }
-        // محادثة عن مستند عبر النموذج
-        out.append(ai("mega.ai.pcDocChat",
-                      "محادثة كاملة عن مستند عبر كمبيوترك",
-                      "Full document chat via your computer",
-                      "نرسل نص المستند وسؤالك إلى نموذج كمبيوترك فقط عند ضغطك التنفيذ",
-                      "Send document text and your question only to your computer model",
-                      family: "محادثة عبر كمبيوترك", familyEN: "Chat via your computer",
-                      preset: ["kind": "aiPC", "op": "docChat"], input: .onePDF,
-                      params: [M.txt("question", "سؤالك", "Your question")],
-                      icon: "desktopcomputer", mode: "pc"))
-        out.append(ai("mega.ai.pcDocTranslate",
-                      "ترجمة مستند كاملة عبر كمبيوترك",
-                      "Full document translation via your computer",
-                      "ترجم نص المستند إلى لغة تختارها في الخيارات",
-                      "Translate the document text to a language you choose",
-                      family: "ترجمة عبر كمبيوترك", familyEN: "Translation via your computer",
-                      preset: ["kind": "aiPC", "op": "docTranslate"], input: .onePDF,
-                      params: [M.txt("language", "لغة الهدف", "Target language", "English")],
-                      icon: "desktopcomputer", mode: "pc"))
         return out
     }
 }
