@@ -2,8 +2,6 @@ name: ENERGY Windows EXE
 on:
   workflow_dispatch:
   push:
-    branches:
-      - energy-windows
     tags:
       - "energy-windows-v*"
 permissions:
