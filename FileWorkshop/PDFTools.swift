@@ -73,11 +73,10 @@ enum PDFTools {
 
     /// مستند نصي مرتب مع ترقيم صفحات، يدعم العربية باتجاهها الطبيعي
     /// إنشاء مستند من نص: الصفحة المرئية صورة مرسومة بخط النظام حتى
-    /// تظهر العربية مشكّلة صحيحة، وفوقها طبقة نص غير مرئية بجدول
-    /// تحويل يونيكود صريح، لأن رسم العربية مباشرة في مستند آيفون
-    /// ينتج حروفًا بلا خريطة يونيكود فلا تُستخرج ولا تُبحث.
-    /// الطبقة غير المرئية تحمل النص بترتيبه المنطقي نفسه، فيقرأه
-    /// الاستخراج والبحث والتظليل كما كتبه المستخدم.
+    /// تظهر العربية مشكّلة صحيحة، وفوقها طبقة نص غير مرئية بخط حقيقي
+    /// مضمّن داخل المستند مع خريطة رسومه وجدول تحويل يونيكود، لأن
+    /// رسم العربية مباشرة في مستند آيفون ينتج حروفًا بلا خريطة
+    /// يونيكود فلا تُستخرج ولا تُبحث.
     static func fromText(title: String, body: String, fontSize: CGFloat) throws -> URL {
         let size = a4
         let margin: CGFloat = 56
@@ -157,40 +156,238 @@ enum PDFTools {
         return dest
     }
 
+    /// خط حقيقي مضمّن داخل المستند المنشأ. الطبقة السابقة أعلنت خطًا
+    /// مركّبًا باسم خط قياسي دون ملف خط ودون خريطة رسوم، فتجاهلها
+    /// محرك قراءة المستندات في النظام ولم يظهر نصها في الاستخراج أو
+    /// البحث رغم جدول التحويل. هنا نضمّن ملف الخط نفسه مع خريطة
+    /// رسومه وعروض حروفه وجدول يونيكود، وهو الأسلوب القياسي الذي
+    /// تقرأه محركات المستندات.
+    private struct EmbeddedFont {
+        let data: Data
+        let unitsPerEm: Int
+        let ascent: Int
+        let descent: Int
+        let bbox: [Int]
+        private let glyphByCodePoint: [UInt32: UInt16]
+        private let advanceByGlyph: [UInt16: Int]
+
+        func glyph(for codePoint: UInt32) -> UInt16 {
+            glyphByCodePoint[codePoint] ?? 0
+        }
+
+        func width1000(forGlyph glyph: UInt16) -> Int {
+            let advance = advanceByGlyph[glyph] ?? unitsPerEm / 2
+            return max(0, Int((Double(advance) * 1000 / Double(max(1, unitsPerEm))).rounded()))
+        }
+
+        static func load() -> EmbeddedFont? {
+            var bundles = [Bundle.main]
+            bundles.append(contentsOf: Bundle.allBundles)
+            bundles.append(contentsOf: Bundle.allFrameworks)
+            for bundle in bundles {
+                if let url = bundle.url(forResource: "ENERGY-Sans", withExtension: "ttf"),
+                   let data = try? Data(contentsOf: url),
+                   let font = EmbeddedFont(data: data) {
+                    return font
+                }
+            }
+            return nil
+        }
+
+        init?(data: Data) {
+            self.data = data
+            let bytes = [UInt8](data)
+            func u16(_ offset: Int) -> Int? {
+                guard offset >= 0, offset + 2 <= bytes.count else { return nil }
+                return Int(bytes[offset]) << 8 | Int(bytes[offset + 1])
+            }
+            func i16(_ offset: Int) -> Int? {
+                guard let value = u16(offset) else { return nil }
+                return value >= 0x8000 ? value - 0x10000 : value
+            }
+            func u32(_ offset: Int) -> Int? {
+                guard offset >= 0, offset + 4 <= bytes.count else { return nil }
+                return Int(bytes[offset]) << 24 | Int(bytes[offset + 1]) << 16
+                    | Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3])
+            }
+            guard bytes.count > 12, let tableCount = u16(4) else { return nil }
+            var tables: [String: (offset: Int, length: Int)] = [:]
+            for index in 0..<tableCount {
+                let record = 12 + index * 16
+                guard record + 16 <= bytes.count,
+                      let offset = u32(record + 8), let length = u32(record + 12)
+                else { continue }
+                let tag = String(bytes: bytes[record..<(record + 4)], encoding: .ascii) ?? ""
+                tables[tag] = (offset, length)
+            }
+            guard let head = tables["head"], let hhea = tables["hhea"],
+                  let maxp = tables["maxp"], let hmtx = tables["hmtx"],
+                  let cmap = tables["cmap"],
+                  let units = u16(head.offset + 18), units > 0,
+                  let xMin = i16(head.offset + 36), let yMin = i16(head.offset + 38),
+                  let xMax = i16(head.offset + 40), let yMax = i16(head.offset + 42),
+                  let ascent = i16(hhea.offset + 4), let descent = i16(hhea.offset + 6),
+                  let metricCount = u16(hhea.offset + 34),
+                  let glyphCount = u16(maxp.offset + 4)
+            else { return nil }
+            unitsPerEm = units
+            self.ascent = ascent * 1000 / units
+            self.descent = descent * 1000 / units
+            bbox = [xMin, yMin, xMax, yMax].map { $0 * 1000 / units }
+
+            var advances: [UInt16: Int] = [:]
+            var lastAdvance = units / 2
+            for glyph in 0..<glyphCount {
+                if glyph < metricCount, let advance = u16(hmtx.offset + glyph * 4) {
+                    lastAdvance = advance
+                }
+                advances[UInt16(glyph)] = lastAdvance
+            }
+            advanceByGlyph = advances
+
+            // اختيار جدول ترميز يونيكود: الصيغة ١٢ أولًا ثم ٤
+            guard let subtableCount = u16(cmap.offset + 2) else { return nil }
+            var format12: Int?
+            var format4: Int?
+            for index in 0..<subtableCount {
+                let record = cmap.offset + 4 + index * 8
+                guard let platform = u16(record), let encoding = u16(record + 2),
+                      let subOffset = u32(record + 4) else { continue }
+                let absolute = cmap.offset + subOffset
+                guard let format = u16(absolute) else { continue }
+                let isUnicode = platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))
+                guard isUnicode else { continue }
+                if format == 12 { format12 = absolute }
+                if format == 4 && format4 == nil { format4 = absolute }
+            }
+            var mapping: [UInt32: UInt16] = [:]
+            if let base = format12, let groupCount = u32(base + 12) {
+                for group in 0..<groupCount {
+                    let record = base + 16 + group * 12
+                    guard let start = u32(record), let end = u32(record + 4),
+                          let startGlyph = u32(record + 8), end >= start,
+                          end - start < 100_000 else { continue }
+                    for codePoint in start...end {
+                        let glyph = startGlyph + (codePoint - start)
+                        if glyph <= 0xFFFF {
+                            mapping[UInt32(codePoint)] = UInt16(glyph)
+                        }
+                    }
+                }
+            } else if let base = format4, let segmentCountX2 = u16(base + 6) {
+                let segmentCount = segmentCountX2 / 2
+                let endCodes = base + 14
+                let startCodes = endCodes + segmentCountX2 + 2
+                let deltas = startCodes + segmentCountX2
+                let rangeOffsets = deltas + segmentCountX2
+                for segment in 0..<segmentCount {
+                    guard let end = u16(endCodes + segment * 2),
+                          let start = u16(startCodes + segment * 2),
+                          let delta = i16(deltas + segment * 2),
+                          let rangeOffset = u16(rangeOffsets + segment * 2),
+                          end >= start, start != 0xFFFF else { continue }
+                    for codePoint in start...end {
+                        var glyph = 0
+                        if rangeOffset == 0 {
+                            glyph = (codePoint + delta) & 0xFFFF
+                        } else {
+                            let glyphIndexOffset = rangeOffsets + segment * 2 + rangeOffset
+                                + (codePoint - start) * 2
+                            if let raw = u16(glyphIndexOffset), raw != 0 {
+                                glyph = (raw + delta) & 0xFFFF
+                            }
+                        }
+                        if glyph != 0 {
+                            mapping[UInt32(codePoint)] = UInt16(glyph)
+                        }
+                    }
+                }
+            }
+            guard !mapping.isEmpty else { return nil }
+            glyphByCodePoint = mapping
+        }
+    }
+
+    /// ترتيب الرسوم البصري لسطر واحد: كلمات العربية تُعكس حروفها
+    /// وترتيبها في فقرة عربية، وتبقى الكلمات اللاتينية والأرقام
+    /// باتجاهها، فيعيد الاستخراج النص بترتيبه المنطقي.
+    private static func visualOrder(_ line: String) -> String {
+        func isArabicWord(_ word: Substring) -> Bool {
+            word.unicodeScalars.contains {
+                (0x0600...0x06FF).contains($0.value)
+                    || (0x0750...0x077F).contains($0.value)
+                    || (0x08A0...0x08FF).contains($0.value)
+                    || (0xFB50...0xFDFF).contains($0.value)
+                    || (0xFE70...0xFEFF).contains($0.value)
+            }
+        }
+        let words = line.split(separator: " ", omittingEmptySubsequences: false)
+        let baseRTL = words.first { $0.contains(where: { $0.isLetter }) }
+            .map { isArabicWord($0) } ?? false
+        let sequence = baseRTL ? Array(words.reversed()) : Array(words)
+        return sequence.map { word in
+            isArabicWord(word) ? String(word.reversed()) : String(word)
+        }.joined(separator: " ")
+    }
+
     /// تجميع مستند يدويًا: صورة الصفحة وطبقة نص غير مرئية فوقها
-    /// بخط مركّب وجدول تحويل يونيكود يطابق كل رمز بحرفه نفسه.
+    /// بخط حقيقي مضمّن وخريطة رسوم وعروض وجدول تحويل يونيكود.
     private static func assembleTextPDF(
         pages: [[(text: String, y: CGFloat, size: CGFloat, bold: Bool)]],
         images: [Data], pageSize: CGSize, margin: CGFloat, title: String
     ) throws -> Data {
-        // رموز النص كلها بوحدات يونيكود ذات البايتين
-        var usedCodes = Set<UInt16>()
+        let font = EmbeddedFont.load()
+        // رموز مرقمة تسلسليًا لكل حرف مستخدم، والرمز صفر لغير الموجود
+        var cidByCodePoint: [UInt32: Int] = [:]
+        var codePoints: [UInt32] = []
         for lines in pages {
             for line in lines {
-                for unit in line.text.utf16 { usedCodes.insert(unit) }
+                for scalar in line.text.unicodeScalars where cidByCodePoint[scalar.value] == nil {
+                    cidByCodePoint[scalar.value] = codePoints.count + 1
+                    codePoints.append(scalar.value)
+                }
             }
         }
-        usedCodes.insert(0x20)
-        let sortedCodes = usedCodes.sorted()
+        if cidByCodePoint[0x20] == nil {
+            cidByCodePoint[0x20] = codePoints.count + 1
+            codePoints.append(0x20)
+        }
+        func unicodeHex(_ codePoint: UInt32) -> String {
+            if codePoint <= 0xFFFF { return String(format: "%04X", codePoint) }
+            let value = codePoint - 0x10000
+            return String(format: "%04X%04X", 0xD800 + (value >> 10), 0xDC00 + (value & 0x3FF))
+        }
         var cmap = "/CIDInit /ProcSet findresource begin\n"
         cmap += "12 dict begin\nbegincmap\n"
         cmap += "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
         cmap += "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
         cmap += "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
-        for chunkStart in stride(from: 0, to: sortedCodes.count, by: 100) {
-            let chunk = sortedCodes[chunkStart..<min(chunkStart + 100, sortedCodes.count)]
+        for chunkStart in stride(from: 0, to: codePoints.count, by: 100) {
+            let chunk = codePoints[chunkStart..<min(chunkStart + 100, codePoints.count)]
             cmap += "\(chunk.count) beginbfchar\n"
-            for code in chunk {
-                cmap += String(format: "<%04X> <%04X>\n", code, code)
+            for codePoint in chunk {
+                cmap += String(format: "<%04X> <%@>\n", cidByCodePoint[codePoint] ?? 0,
+                               unicodeHex(codePoint))
             }
             cmap += "endbfchar\n"
         }
         cmap += "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend"
         let cmapData = Data(cmap.utf8)
 
+        // خريطة الرمز إلى رسم الخط وعروض الحروف
+        var cidToGID = Data(count: (codePoints.count + 1) * 2)
+        var widthEntries: [String] = []
+        for (index, codePoint) in codePoints.enumerated() {
+            let cid = index + 1
+            let glyph = font?.glyph(for: codePoint) ?? 0
+            cidToGID[cid * 2] = UInt8(glyph >> 8)
+            cidToGID[cid * 2 + 1] = UInt8(glyph & 0xFF)
+            widthEntries.append("\(cid) [\(font?.width1000(forGlyph: glyph) ?? 500)]")
+        }
+
         // أجسام المستند: ١ الفهرس، ٢ الصفحات، ٣ الخط، ٤ الخط الفرعي،
         // ٥ واصف الخط، ٦ جدول التحويل، ٧ معلومات المستند،
-        // ثم لكل صفحة: صفحة ومحتوى وصورة
+        // ٨ خريطة الرسوم، ٩ ملف الخط، ثم لكل صفحة: صفحة ومحتوى وصورة
         var objects: [Data] = []
         func streamObject(dict: String, stream: Data) -> Data {
             var data = Data("<< \(dict) /Length \(stream.count) >>\nstream\n".utf8)
@@ -198,16 +395,26 @@ enum PDFTools {
             data.append(Data("\nendstream".utf8))
             return data
         }
-        let pageObjectIDs = pages.indices.map { 8 + $0 * 3 }
+        let pageObjectIDs = pages.indices.map { 10 + $0 * 3 }
         let kids = pageObjectIDs.map { "\($0) 0 R" }.joined(separator: " ")
         objects.append(Data("<< /Type /Catalog /Pages 2 0 R /Lang (ar) >>".utf8))
         objects.append(Data("<< /Type /Pages /Kids [\(kids)] /Count \(pages.count) >>".utf8))
-        objects.append(Data("<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 6 0 R >>".utf8))
-        objects.append(Data("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 5 0 R /DW 500 >>".utf8))
-        objects.append(Data("<< /Type /FontDescriptor /FontName /Helvetica /Flags 4 /FontBBox [0 -200 1000 900] /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>".utf8))
+        objects.append(Data("<< /Type /Font /Subtype /Type0 /BaseFont /ENERGYSans /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 6 0 R >>".utf8))
+        objects.append(Data(("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ENERGYSans "
+            + "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
+            + "/FontDescriptor 5 0 R /DW 500 /W [\(widthEntries.joined(separator: " "))] "
+            + "/CIDToGIDMap 8 0 R >>").utf8))
+        let bbox = (font?.bbox ?? [0, -200, 1000, 900]).map(String.init).joined(separator: " ")
+        objects.append(Data(("<< /Type /FontDescriptor /FontName /ENERGYSans /Flags 4 "
+            + "/FontBBox [\(bbox)] /Ascent \(font?.ascent ?? 800) "
+            + "/Descent \(font?.descent ?? -200) /CapHeight 700 /StemV 80 "
+            + "/FontFile2 9 0 R >>").utf8))
         objects.append(streamObject(dict: "", stream: cmapData))
         let titleHex = title.utf16.map { String(format: "%04X", $0) }.joined()
         objects.append(Data("<< /Title <FEFF\(titleHex)> /Creator (ENERGY) >>".utf8))
+        objects.append(streamObject(dict: "", stream: cidToGID))
+        objects.append(streamObject(dict: "/Length1 \(font?.data.count ?? 0)",
+                                    stream: font?.data ?? Data()))
 
         for (index, lines) in pages.enumerated() {
             let contentID = pageObjectIDs[index] + 1
@@ -219,14 +426,20 @@ enum PDFTools {
             objects.append(Data(pageObject.utf8))
             var content = "q \(Int(pageSize.width)) 0 0 \(Int(pageSize.height)) 0 0 cm /Im0 Do Q\n"
             for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
-                let hex = line.text.utf16.map { String(format: "%04X", $0) }.joined()
+                let visual = visualOrder(line.text)
+                let hex = visual.unicodeScalars.map {
+                    String(format: "%04X", cidByCodePoint[$0.value] ?? 0)
+                }.joined()
                 // تمديد أفقي يجعل عرض التحديد قريبًا من عرض السطر المرئي
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: line.bold ? UIFont.boldSystemFont(ofSize: line.size)
                                      : UIFont.systemFont(ofSize: line.size),
                 ]
                 let measured = (line.text as NSString).size(withAttributes: attrs).width
-                let natural = CGFloat(line.text.utf16.count) * 0.5 * line.size
+                let natural = line.text.unicodeScalars.reduce(CGFloat(0)) { sum, scalar in
+                    let glyph = font?.glyph(for: scalar.value) ?? 0
+                    return sum + CGFloat(font?.width1000(forGlyph: glyph) ?? 500) / 1000 * line.size
+                }
                 let stretch = natural > 0 ? max(20, min(400, measured / natural * 100)) : 100
                 let baseline = pageSize.height - line.y - line.size
                 content += String(
@@ -493,7 +706,13 @@ enum PDFTools {
     ]
 
     static func normalizedExtractedText(_ raw: String) -> String {
-        raw.components(separatedBy: "\n").map { normalizeExtractedLine($0) }
+        // رموز اتجاه قد يضيفها الاستخراج حول المقاطع العربية واللاتينية
+        let cleaned = String(raw.unicodeScalars.filter {
+            !(0x202A...0x202E).contains($0.value)
+                && !(0x2066...0x2069).contains($0.value)
+                && $0.value != 0x200E && $0.value != 0x200F
+        })
+        return cleaned.components(separatedBy: "\n").map { normalizeExtractedLine($0) }
             .joined(separator: "\n")
     }
 

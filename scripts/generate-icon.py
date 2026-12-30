@@ -51,6 +51,21 @@ def materialize_brand_assets(here, app_dir):
             with open(target, "wb") as handle:
                 handle.write(data)
             print("brand", name, len(data))
+    # خط المستندات المضمّن محفوظ نصيًا للسبب نفسه، ويُفك إلى جذر
+    # التطبيق حتى يصل موردًا في الحزمة ويُضمّن داخل المستندات المنشأة.
+    encoded_font = os.path.join(assets_dir, "ENERGY-Sans.ttf.b64")
+    if os.path.isfile(encoded_font):
+        with open(encoded_font, "rb") as handle:
+            font_data = base64.b64decode(handle.read())
+        font_target = os.path.join(app_dir, "ENERGY-Sans.ttf")
+        existing_font = None
+        if os.path.isfile(font_target):
+            with open(font_target, "rb") as handle:
+                existing_font = handle.read()
+        if existing_font != font_data:
+            with open(font_target, "wb") as handle:
+                handle.write(font_data)
+            print("font", "ENERGY-Sans.ttf", len(font_data))
 
 SLOTS = {
     "icon-20@2x.png": 40, "icon-20@3x.png": 60,
