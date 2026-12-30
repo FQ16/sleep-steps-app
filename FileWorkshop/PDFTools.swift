@@ -72,10 +72,17 @@ enum PDFTools {
     }
 
     /// مستند نصي مرتب مع ترقيم صفحات، يدعم العربية باتجاهها الطبيعي
+    /// إنشاء مستند من نص: الصفحة المرئية صورة مرسومة بخط النظام حتى
+    /// تظهر العربية مشكّلة صحيحة، وفوقها طبقة نص غير مرئية بجدول
+    /// تحويل يونيكود صريح، لأن رسم العربية مباشرة في مستند آيفون
+    /// ينتج حروفًا بلا خريطة يونيكود فلا تُستخرج ولا تُبحث.
+    /// الطبقة غير المرئية تحمل النص بترتيبه المنطقي نفسه، فيقرأه
+    /// الاستخراج والبحث والتظليل كما كتبه المستخدم.
     static func fromText(title: String, body: String, fontSize: CGFloat) throws -> URL {
         let size = a4
         let margin: CGFloat = 56
-        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: size))
+        let lineWidth = size.width - margin * 2
+        let lineHeight = fontSize * 1.55
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.boldSystemFont(ofSize: fontSize + 8),
             .foregroundColor: UIColor.black,
@@ -84,50 +91,174 @@ enum PDFTools {
             .font: UIFont.systemFont(ofSize: fontSize),
             .foregroundColor: UIColor.black,
         ]
-        let data = renderer.pdfData { ctx in
-            var y = margin
-            ctx.beginPage()
-            if !title.isEmpty {
-                (title as NSString).draw(in: CGRect(x: margin, y: y, width: size.width - margin * 2, height: fontSize + 24),
-                                         withAttributes: titleAttrs)
-                y += fontSize + 36
-            }
-            // تقسيم النص أسطرًا تلائم عرض الصفحة حتى لا تقص الفقرات الطويلة
-            let lineWidth = size.width - margin * 2
-            let lineHeight = fontSize * 1.55
-            func wrappedLines(_ paragraph: String) -> [String] {
-                if paragraph.isEmpty { return [" "] }
-                var lines: [String] = []
-                var current = ""
-                for word in paragraph.split(separator: " ") {
-                    let candidate = current.isEmpty ? String(word) : current + " " + word
-                    let width = (candidate as NSString).size(withAttributes: bodyAttrs).width
-                    if width > lineWidth && !current.isEmpty {
-                        lines.append(current)
-                        current = String(word)
-                    } else {
-                        current = candidate
-                    }
+        func wrappedLines(_ paragraph: String) -> [String] {
+            if paragraph.isEmpty { return [" "] }
+            var lines: [String] = []
+            var current = ""
+            for word in paragraph.split(separator: " ") {
+                let candidate = current.isEmpty ? String(word) : current + " " + word
+                let width = (candidate as NSString).size(withAttributes: bodyAttrs).width
+                if width > lineWidth && !current.isEmpty {
+                    lines.append(current)
+                    current = String(word)
+                } else {
+                    current = candidate
                 }
-                if !current.isEmpty { lines.append(current) }
-                return lines.isEmpty ? [" "] : lines
             }
-            for para in body.components(separatedBy: "\n") {
-                for line in wrappedLines(para) {
-                    if y + lineHeight > size.height - margin {
-                        ctx.beginPage()
-                        y = margin
-                    }
-                    (line as NSString).draw(in: CGRect(x: margin, y: y, width: lineWidth, height: lineHeight),
-                                            withAttributes: bodyAttrs)
-                    y += lineHeight
-                }
-                y += fontSize * 0.35
-            }
+            if !current.isEmpty { lines.append(current) }
+            return lines.isEmpty ? [" "] : lines
         }
+        // تخطيط الأسطر على الصفحات: النص وإحداثيه وحجمه وكونه عنوانًا
+        typealias PlacedLine = (text: String, y: CGFloat, size: CGFloat, bold: Bool)
+        var pages: [[PlacedLine]] = [[]]
+        var y = margin
+        if !title.isEmpty {
+            pages[0].append((title, y, fontSize + 8, true))
+            y += fontSize + 36
+        }
+        for para in body.components(separatedBy: "\n") {
+            for line in wrappedLines(para) {
+                if y + lineHeight > size.height - margin {
+                    pages.append([])
+                    y = margin
+                }
+                pages[pages.count - 1].append((line, y, fontSize, false))
+                y += lineHeight
+            }
+            y += fontSize * 0.35
+        }
+        // رسم كل صفحة صورة واضحة
+        var pageImages: [Data] = []
+        for lines in pages {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            format.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: size, format: format)
+            let image = renderer.image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                for line in lines {
+                    let attrs = line.bold ? titleAttrs : bodyAttrs
+                    (line.text as NSString).draw(
+                        in: CGRect(x: margin, y: line.y, width: lineWidth,
+                                   height: line.size * 1.55),
+                        withAttributes: attrs)
+                }
+            }
+            guard let jpeg = image.jpegData(compressionQuality: 0.92) else {
+                throw FWError.msg("فشل إنشاء المستند")
+            }
+            pageImages.append(jpeg)
+        }
+        let data = try assembleTextPDF(pages: pages, images: pageImages,
+                                       pageSize: size, margin: margin, title: title)
         let dest = Files.outputURL(base: title.isEmpty ? "مستند" : title, suffix: "", ext: "pdf")
         try Files.write(data, to: dest)
         return dest
+    }
+
+    /// تجميع مستند يدويًا: صورة الصفحة وطبقة نص غير مرئية فوقها
+    /// بخط مركّب وجدول تحويل يونيكود يطابق كل رمز بحرفه نفسه.
+    private static func assembleTextPDF(
+        pages: [[(text: String, y: CGFloat, size: CGFloat, bold: Bool)]],
+        images: [Data], pageSize: CGSize, margin: CGFloat, title: String
+    ) throws -> Data {
+        // رموز النص كلها بوحدات يونيكود ذات البايتين
+        var usedCodes = Set<UInt16>()
+        for lines in pages {
+            for line in lines {
+                for unit in line.text.utf16 { usedCodes.insert(unit) }
+            }
+        }
+        usedCodes.insert(0x20)
+        let sortedCodes = usedCodes.sorted()
+        var cmap = "/CIDInit /ProcSet findresource begin\n"
+        cmap += "12 dict begin\nbegincmap\n"
+        cmap += "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        cmap += "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+        cmap += "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        for chunkStart in stride(from: 0, to: sortedCodes.count, by: 100) {
+            let chunk = sortedCodes[chunkStart..<min(chunkStart + 100, sortedCodes.count)]
+            cmap += "\(chunk.count) beginbfchar\n"
+            for code in chunk {
+                cmap += String(format: "<%04X> <%04X>\n", code, code)
+            }
+            cmap += "endbfchar\n"
+        }
+        cmap += "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend"
+        let cmapData = Data(cmap.utf8)
+
+        // أجسام المستند: ١ الفهرس، ٢ الصفحات، ٣ الخط، ٤ الخط الفرعي،
+        // ٥ واصف الخط، ٦ جدول التحويل، ٧ معلومات المستند،
+        // ثم لكل صفحة: صفحة ومحتوى وصورة
+        var objects: [Data] = []
+        func streamObject(dict: String, stream: Data) -> Data {
+            var data = Data("<< \(dict) /Length \(stream.count) >>\nstream\n".utf8)
+            data.append(stream)
+            data.append(Data("\nendstream".utf8))
+            return data
+        }
+        let pageObjectIDs = pages.indices.map { 8 + $0 * 3 }
+        let kids = pageObjectIDs.map { "\($0) 0 R" }.joined(separator: " ")
+        objects.append(Data("<< /Type /Catalog /Pages 2 0 R /Lang (ar) >>".utf8))
+        objects.append(Data("<< /Type /Pages /Kids [\(kids)] /Count \(pages.count) >>".utf8))
+        objects.append(Data("<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 6 0 R >>".utf8))
+        objects.append(Data("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 5 0 R /DW 500 >>".utf8))
+        objects.append(Data("<< /Type /FontDescriptor /FontName /Helvetica /Flags 4 /FontBBox [0 -200 1000 900] /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>".utf8))
+        objects.append(streamObject(dict: "", stream: cmapData))
+        let titleHex = title.utf16.map { String(format: "%04X", $0) }.joined()
+        objects.append(Data("<< /Title <FEFF\(titleHex)> /Creator (ENERGY) >>".utf8))
+
+        for (index, lines) in pages.enumerated() {
+            let contentID = pageObjectIDs[index] + 1
+            let imageID = pageObjectIDs[index] + 2
+            objects.append(Data(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 \(Int(pageSize.width)) \(Int(pageSize.height))] "
+                + "/Resources << /Font << /F1 3 0 R >> /XObject << /Im0 \(imageID) 0 R >> >> "
+                + "/Contents \(contentID) 0 R >>".utf8))
+            var content = "q \(Int(pageSize.width)) 0 0 \(Int(pageSize.height)) 0 0 cm /Im0 Do Q\n"
+            for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                let hex = line.text.utf16.map { String(format: "%04X", $0) }.joined()
+                // تمديد أفقي يجعل عرض التحديد قريبًا من عرض السطر المرئي
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: line.bold ? UIFont.boldSystemFont(ofSize: line.size)
+                                     : UIFont.systemFont(ofSize: line.size),
+                ]
+                let measured = (line.text as NSString).size(withAttributes: attrs).width
+                let natural = CGFloat(line.text.utf16.count) * 0.5 * line.size
+                let stretch = natural > 0 ? max(20, min(400, measured / natural * 100)) : 100
+                let baseline = pageSize.height - line.y - line.size
+                content += String(
+                    format: "BT /F1 %.1f Tf 3 Tr %.1f Tz 1 0 0 1 %.1f %.1f Tm <%@> Tj ET\n",
+                    Double(line.size), Double(stretch), Double(margin), Double(baseline), hex)
+            }
+            objects.append(streamObject(dict: "", stream: Data(content.utf8)))
+            let pixelWidth = Int(pageSize.width * 3)
+            let pixelHeight = Int(pageSize.height * 3)
+            objects.append(streamObject(
+                dict: "/Type /XObject /Subtype /Image /Width \(pixelWidth) /Height \(pixelHeight) "
+                    + "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",
+                stream: images[index]))
+        }
+
+        var out = Data("%PDF-1.4\n".utf8)
+        out.append(Data([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]))
+        var offsets: [Int] = []
+        for (index, object) in objects.enumerated() {
+            offsets.append(out.count)
+            out.append(Data("\(index + 1) 0 obj\n".utf8))
+            out.append(object)
+            out.append(Data("\nendobj\n".utf8))
+        }
+        let xref = out.count
+        var trailer = "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
+        for offset in offsets {
+            trailer += String(format: "%010d 00000 n \n", offset)
+        }
+        trailer += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R /Info 7 0 R >>\n"
+        trailer += "startxref\n\(xref)\n%%EOF"
+        out.append(Data(trailer.utf8))
+        return out
     }
 
     static func blankDocument(pages: Int) -> PDFDocument {
@@ -850,7 +981,17 @@ enum PDFTools {
         if doc.isLocked && !doc.unlock(withPassword: pdfPassword(password)) {
             throw FWError.msg("كلمة المرور غير صحيحة")
         }
-        return try save(doc, base: url.lastPathComponent, suffix: "مفتوح")
+        // حفظ المستند نفسه بعد فتحه يبقي تشفيره، فننقل صفحاته إلى
+        // مستند جديد غير مشفر حتى يفتح الناتج دون كلمة مرور.
+        let out = PDFDocument()
+        for i in 0..<doc.pageCount {
+            if let page = doc.page(at: i)?.copy() as? PDFPage {
+                out.insert(page, at: out.pageCount)
+            }
+        }
+        if out.pageCount == 0 { throw FWError.msg("تعذر فك حماية المستند") }
+        out.documentAttributes = doc.documentAttributes
+        return try save(out, base: url.lastPathComponent, suffix: "مفتوح")
     }
 
     static func repair(_ url: URL) throws -> URL {
