@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import PDFKit
+import CoreText
 
 enum PDFTools {
     static let a4 = CGSize(width: 595, height: 842)
@@ -71,21 +72,23 @@ enum PDFTools {
         return try save(doc, base: urls[0].lastPathComponent, suffix: "مستند")
     }
 
-    /// مستند نصي مرتب مع ترقيم صفحات، يدعم العربية باتجاهها الطبيعي
-    /// إنشاء مستند من نص: الصفحة المرئية صورة مرسومة بخط النظام حتى
-    /// تظهر العربية مشكّلة صحيحة، وفوقها طبقة نص غير مرئية بخط حقيقي
-    /// مضمّن داخل المستند مع خريطة رسومه وجدول تحويل يونيكود، لأن
-    /// رسم العربية مباشرة في مستند آيفون ينتج حروفًا بلا خريطة
-    /// يونيكود فلا تُستخرج ولا تُبحث.
+    /// مستند نصي مرتب يدعم العربية باتجاهها الطبيعي.
+    ///
+    /// تغيير جذري بعد فشل التجميع اليدوي على محرك قراءة النظام:
+    /// الصفحة تُرسم الآن بمحرك رسم النظام نفسه الذي يقرأ المستند
+    /// لاحقًا، فيكتب هو بنية المستند وخطه وخريطة يونيكود، لا نحن.
+    /// ولأن أساليب رسم النص تختلف في ما تحفظه من خريطة، الإنشاء
+    /// متعدد الأساليب مع تحقق ذاتي: كل ناتج يُفتح بمحرك النظام
+    /// نفسه ويُستخرج نصه ويُبحث فيه عن كلمات من النص الأصلي،
+    /// وإن فشل أسلوب جُرّب التالي تلقائيًا. لا يخرج مستند صامت
+    /// أبدًا: إن فشلت الأساليب كلها فالخطأ واضح ولا ملف يُكتب.
+    private typealias PlacedLine = (text: String, y: CGFloat, size: CGFloat, bold: Bool)
+
     static func fromText(title: String, body: String, fontSize: CGFloat) throws -> URL {
         let size = a4
         let margin: CGFloat = 56
         let lineWidth = size.width - margin * 2
         let lineHeight = fontSize * 1.55
-        let titleAttrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.boldSystemFont(ofSize: fontSize + 8),
-            .foregroundColor: UIColor.black,
-        ]
         let bodyAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: fontSize),
             .foregroundColor: UIColor.black,
@@ -107,8 +110,6 @@ enum PDFTools {
             if !current.isEmpty { lines.append(current) }
             return lines.isEmpty ? [" "] : lines
         }
-        // تخطيط الأسطر على الصفحات: النص وإحداثيه وحجمه وكونه عنوانًا
-        typealias PlacedLine = (text: String, y: CGFloat, size: CGFloat, bold: Bool)
         var pages: [[PlacedLine]] = [[]]
         var y = margin
         if !title.isEmpty {
@@ -126,22 +127,315 @@ enum PDFTools {
             }
             y += fontSize * 0.35
         }
-        // رسم كل صفحة صورة واضحة
+
+        let probes = probeWords(title: title, body: body)
+        var failures: [String] = []
+        let methods: [(String, () throws -> Data)] = [
+            ("نص النظام", {
+                renderWithSystemEngine(pages: pages, pageSize: size, margin: margin,
+                                       style: .attributedLines)
+            }),
+            ("محرك تخطيط النص", {
+                renderWithSystemEngine(pages: pages, pageSize: size, margin: margin,
+                                       style: .textKit)
+            }),
+            ("كلمة كلمة", {
+                renderWithSystemEngine(pages: pages, pageSize: size, margin: margin,
+                                       style: .wordByWord)
+            }),
+            ("إطار النص الأساسي", {
+                renderWithSystemEngine(pages: pages, pageSize: size, margin: margin,
+                                       style: .coreTextFrame)
+            }),
+            ("الخط المضمّن بمحرك النظام", {
+                renderWithSystemEngine(pages: pages, pageSize: size, margin: margin,
+                                       style: .embeddedFont)
+            }),
+            ("سطر النص الأساسي", {
+                renderWithSystemEngine(pages: pages, pageSize: size, margin: margin,
+                                       style: .coreTextLine)
+            }),
+            ("تعليقات نصية", {
+                try renderWithAnnotations(pages: pages, pageSize: size, margin: margin)
+            }),
+            ("التجميع اليدوي", {
+                try renderManual(pages: pages, pageSize: size, margin: margin, title: title)
+            }),
+        ]
+        for (name, make) in methods {
+            do {
+                let data = try make()
+                if let problem = verificationProblem(data: data, expectedPages: pages.count,
+                                                     probes: probes) {
+                    failures.append("\(name): \(problem)")
+                    continue
+                }
+                let dest = Files.outputURL(base: title.isEmpty ? "مستند" : title,
+                                           suffix: "", ext: "pdf")
+                try Files.write(data, to: dest)
+                return dest
+            } catch {
+                failures.append("\(name): \(error.localizedDescription)")
+            }
+        }
+        throw FWError.msg("تعذر إنشاء مستند بنص قابل للاستخراج والبحث، فلم نخرج مستندًا صامتًا. "
+            + failures.joined(separator: "؛ "))
+    }
+
+    /// كلمات مميزة من النص نفسه نتحقق بوجودها بعد الإنشاء
+    private static func probeWords(title: String, body: String) -> [String] {
+        var seen = Set<String>()
+        var words: [String] = []
+        for token in (body + " " + title).split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+            let word = String(token)
+            if word.count >= 3, seen.insert(word).inserted { words.append(word) }
+        }
+        if words.count <= 8 { return words }
+        // عيّنة موزعة على النص كله لا أوله فقط
+        var sample: [String] = []
+        for index in 0..<8 {
+            sample.append(words[index * (words.count - 1) / 7])
+        }
+        return Array(Set(sample))
+    }
+
+    /// تحقق ذاتي بمحرك قراءة النظام نفسه: عدد الصفحات، واستخراج
+    /// كلمات النص، والبحث عنها وتحديد مواضعها. يرجع وصف المشكلة
+    /// أو لا شيء إن نجح الناتج كاملًا.
+    private static func verificationProblem(data: Data, expectedPages: Int,
+                                            probes: [String]) -> String? {
+        guard let doc = PDFDocument(data: data) else { return "لا يفتحه محرك النظام" }
+        guard doc.pageCount == expectedPages else {
+            return "صفحاته \(doc.pageCount) لا \(expectedPages)"
+        }
+        if probes.isEmpty { return nil }
+        var raw = ""
+        var normalized = ""
+        for index in 0..<doc.pageCount {
+            let pageText = doc.page(at: index)?.string ?? ""
+            raw += pageText + "\n"
+            normalized += normalizedExtractedText(pageText) + "\n"
+        }
+        let needed = max(1, (probes.count + 1) / 2)
+        let extracted = probes.filter { word in
+            normalized.contains(word)
+                || searchVariants(word).contains { raw.contains($0) }
+        }.count
+        guard extracted >= needed else {
+            return "الاستخراج وجد \(extracted) من \(probes.count) كلمة"
+        }
+        let searchable = probes.filter { !findSelections(doc, term: $0).isEmpty }.count
+        guard searchable >= needed else {
+            return "البحث وجد \(searchable) من \(probes.count) كلمة"
+        }
+        return nil
+    }
+
+    private enum SystemRenderStyle {
+        case attributedLines, textKit, wordByWord, coreTextFrame, embeddedFont, coreTextLine
+    }
+
+    private static func isRightToLeft(_ text: String) -> Bool {
+        for scalar in text.unicodeScalars {
+            if (0x0590...0x08FF).contains(scalar.value)
+                || (0xFB50...0xFDFF).contains(scalar.value)
+                || (0xFE70...0xFEFF).contains(scalar.value) { return true }
+            if (0x0041...0x005A).contains(scalar.value)
+                || (0x0061...0x007A).contains(scalar.value) { return false }
+        }
+        return false
+    }
+
+    private static var embeddedFontRegistered = false
+
+    private static func embeddedUIFont(size: CGFloat, bold: Bool) -> UIFont {
+        if !embeddedFontRegistered {
+            embeddedFontRegistered = true
+            if let data = EmbeddedFontData.decode(),
+               let provider = CGDataProvider(data: data as CFData),
+               let cgFont = CGFont(provider) {
+                CTFontManagerRegisterGraphicsFont(cgFont, nil)
+            }
+        }
+        return UIFont(name: "ENERGY-Sans-Regular", size: size)
+            ?? (bold ? UIFont.boldSystemFont(ofSize: size) : UIFont.systemFont(ofSize: size))
+    }
+
+    private static func lineAttributes(_ line: PlacedLine,
+                                       embedded: Bool) -> [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        let rtl = isRightToLeft(line.text)
+        paragraph.alignment = rtl ? .right : .left
+        paragraph.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
+        paragraph.lineBreakMode = .byClipping
+        let font: UIFont
+        if embedded {
+            font = embeddedUIFont(size: line.size, bold: line.bold)
+        } else {
+            font = line.bold ? UIFont.boldSystemFont(ofSize: line.size)
+                             : UIFont.systemFont(ofSize: line.size)
+        }
+        return [.font: font, .foregroundColor: UIColor.black, .paragraphStyle: paragraph]
+    }
+
+    /// رسم الصفحات بمحرك رسم النظام: هو من يكتب بنية المستند
+    /// وخطه وخريطة يونيكود، فتقرأه أدوات النظام كما كتبته.
+    private static func renderWithSystemEngine(pages: [[PlacedLine]], pageSize: CGSize,
+                                               margin: CGFloat,
+                                               style: SystemRenderStyle) -> Data {
+        let lineWidth = pageSize.width - margin * 2
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize))
+        return renderer.pdfData { ctx in
+            for lines in pages {
+                ctx.beginPage()
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: pageSize))
+                for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                    let rect = CGRect(x: margin, y: line.y, width: lineWidth,
+                                      height: line.size * 1.55)
+                    let embedded = style == .embeddedFont
+                    let attrs = lineAttributes(line, embedded: embedded)
+                    switch style {
+                    case .attributedLines, .embeddedFont:
+                        (line.text as NSString).draw(in: rect, withAttributes: attrs)
+                    case .textKit:
+                        let storage = NSTextStorage(string: line.text, attributes: attrs)
+                        let layout = NSLayoutManager()
+                        let container = NSTextContainer(size: rect.size)
+                        container.lineFragmentPadding = 0
+                        container.maximumNumberOfLines = 1
+                        storage.addLayoutManager(layout)
+                        layout.addTextContainer(container)
+                        layout.drawGlyphs(forGlyphRange: layout.glyphRange(for: container),
+                                          at: rect.origin)
+                    case .wordByWord:
+                        drawWordByWord(line, rect: rect, attrs: attrs)
+                    case .coreTextFrame:
+                        drawCoreTextFrame(line, rect: rect, attrs: attrs, cg: ctx.cgContext)
+                    case .coreTextLine:
+                        drawCoreTextLine(line, rect: rect, attrs: attrs, cg: ctx.cgContext)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func drawWordByWord(_ line: PlacedLine, rect: CGRect,
+                                       attrs: [NSAttributedString.Key: Any]) {
+        let words = line.text.split(separator: " ").map(String.init)
+        let spaceWidth = (" " as NSString).size(withAttributes: attrs).width
+        let widths = words.map { ($0 as NSString).size(withAttributes: attrs).width }
+        let total = widths.reduce(0, +) + spaceWidth * CGFloat(max(0, words.count - 1))
+        var x = isRightToLeft(line.text) ? rect.maxX - total : rect.minX
+        // الكلمات العربية تُرسم بترتيبها المنطقي من اليمين، وكل كلمة
+        // وحدة نص مستقلة في المستند فيسهل استخراجها والبحث عنها.
+        let ordered: [(String, CGFloat)] = isRightToLeft(line.text)
+            ? Array(zip(words, widths).reversed())
+            : Array(zip(words, widths))
+        for (word, width) in ordered {
+            (word as NSString).draw(
+                in: CGRect(x: x, y: rect.minY, width: width + 2, height: rect.height),
+                withAttributes: attrs)
+            x += width + spaceWidth
+        }
+    }
+
+    private static func drawCoreTextFrame(_ line: PlacedLine, rect: CGRect,
+                                          attrs: [NSAttributedString.Key: Any],
+                                          cg: CGContext) {
+        let attributed = NSAttributedString(string: line.text, attributes: attrs)
+        let framesetter = CTFramesetterCreateWithAttributedString(attributed)
+        let path = CGPath(rect: CGRect(origin: .zero, size: rect.size), transform: nil)
+        let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0),
+                                             path, nil)
+        cg.saveGState()
+        cg.translateBy(x: rect.minX, y: rect.maxY)
+        cg.scaleBy(x: 1, y: -1)
+        cg.textMatrix = .identity
+        CTFrameDraw(frame, cg)
+        cg.restoreGState()
+    }
+
+    private static func drawCoreTextLine(_ line: PlacedLine, rect: CGRect,
+                                         attrs: [NSAttributedString.Key: Any],
+                                         cg: CGContext) {
+        let attributed = NSAttributedString(string: line.text, attributes: attrs)
+        let ctLine = CTLineCreateWithAttributedString(attributed)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(ctLine, &ascent, &descent, nil))
+        let x = isRightToLeft(line.text) ? rect.maxX - width : rect.minX
+        cg.saveGState()
+        cg.translateBy(x: x, y: rect.minY + ascent)
+        cg.scaleBy(x: 1, y: -1)
+        cg.textMatrix = .identity
+        cg.textPosition = .zero
+        CTLineDraw(ctLine, cg)
+        cg.restoreGState()
+    }
+
+    /// صفحات مرسومة بمحرك النظام تحمل تعليقات نصية بمحتوى الأسطر،
+    /// أسلوب احتياطي إن لم تحفظ أساليب الرسم خريطة النص.
+    private static func renderWithAnnotations(pages: [[PlacedLine]], pageSize: CGSize,
+                                              margin: CGFloat) throws -> Data {
+        let lineWidth = pageSize.width - margin * 2
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize))
+        let base = renderer.pdfData { ctx in
+            for lines in pages {
+                ctx.beginPage()
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: pageSize))
+                for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                    (line.text as NSString).draw(
+                        in: CGRect(x: margin, y: line.y, width: lineWidth,
+                                   height: line.size * 1.55),
+                        withAttributes: lineAttributes(line, embedded: false))
+                }
+            }
+        }
+        guard let doc = PDFDocument(data: base) else {
+            throw FWError.msg("تعذر تجهيز صفحات المستند")
+        }
+        for (index, lines) in pages.enumerated() {
+            guard let page = doc.page(at: index) else { continue }
+            for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                let rect = CGRect(x: margin,
+                                  y: pageSize.height - line.y - line.size * 1.55,
+                                  width: lineWidth, height: line.size * 1.55)
+                let annotation = PDFAnnotation(bounds: rect, forType: .freeText,
+                                               withProperties: nil)
+                annotation.contents = line.text
+                annotation.font = UIFont.systemFont(ofSize: line.size)
+                annotation.fontColor = UIColor.clear
+                annotation.color = UIColor.clear
+                page.addAnnotation(annotation)
+            }
+        }
+        guard let data = doc.dataRepresentation() else {
+            throw FWError.msg("تعذر تجهيز صفحات المستند")
+        }
+        return data
+    }
+
+    /// التجميع اليدوي السابق صار آخر احتياط، ولا يخرج إلا إن نجح
+    /// تحققه الذاتي بمحرك النظام كغيره.
+    private static func renderManual(pages: [[PlacedLine]], pageSize: CGSize,
+                                     margin: CGFloat, title: String) throws -> Data {
         var pageImages: [Data] = []
         for lines in pages {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 3
             format.opaque = true
-            let renderer = UIGraphicsImageRenderer(size: size, format: format)
+            let renderer = UIGraphicsImageRenderer(size: pageSize, format: format)
             let image = renderer.image { ctx in
                 UIColor.white.setFill()
-                ctx.fill(CGRect(origin: .zero, size: size))
+                ctx.fill(CGRect(origin: .zero, size: pageSize))
                 for line in lines {
-                    let attrs = line.bold ? titleAttrs : bodyAttrs
                     (line.text as NSString).draw(
-                        in: CGRect(x: margin, y: line.y, width: lineWidth,
+                        in: CGRect(x: margin, y: line.y,
+                                   width: pageSize.width - margin * 2,
                                    height: line.size * 1.55),
-                        withAttributes: attrs)
+                        withAttributes: lineAttributes(line, embedded: false))
                 }
             }
             guard let jpeg = image.jpegData(compressionQuality: 0.92) else {
@@ -149,11 +443,8 @@ enum PDFTools {
             }
             pageImages.append(jpeg)
         }
-        let data = try assembleTextPDF(pages: pages, images: pageImages,
-                                       pageSize: size, margin: margin, title: title)
-        let dest = Files.outputURL(base: title.isEmpty ? "مستند" : title, suffix: "", ext: "pdf")
-        try Files.write(data, to: dest)
-        return dest
+        return try assembleTextPDF(pages: pages, images: pageImages,
+                                   pageSize: pageSize, margin: margin, title: title)
     }
 
     /// خط حقيقي مضمّن داخل المستند المنشأ. الطبقة السابقة أعلنت خطًا
