@@ -8,6 +8,11 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        - name: Remove inherited old app folders
+          run: |
+              rm -rf SleepSteps SleepStepsTests QamarWidget QamarWatch SleepSteps.xcodeproj Energy
+              echo "Remaining top-level files:"
+              ls -la
       - name: Generate app icon
         run: python3 scripts/generate-icon.py
       - name: Install XcodeGen
