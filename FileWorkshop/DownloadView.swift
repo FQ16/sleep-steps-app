@@ -31,17 +31,18 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         resumeData = nil
         progress = 0
         isDownloading = true
-        statusText = L.pick(language, "يبدأ التحميل", "Download starting")
+        statusText = L.pick(self.language, "يبدأ التحميل", "Download starting")
         task = session.downloadTask(with: url)
         task?.resume()
     }
 
     func cancelKeepingResume() {
+        let currentLanguage = language
         task?.cancel(byProducingResumeData: { [weak self] data in
             Task { @MainActor in
                 self?.resumeData = data
                 self?.isDownloading = false
-                self?.statusText = data == nil ? L.pick(language, "أوقفنا التحميل", "Download stopped") : L.pick(language, "أوقفنا التحميل ويمكنك استئنافه", "Download stopped. You can resume it.")
+                self?.statusText = data == nil ? L.pick(currentLanguage, "أوقفنا التحميل", "Download stopped") : L.pick(currentLanguage, "أوقفنا التحميل ويمكنك استئنافه", "Download stopped. You can resume it.")
             }
         })
     }
@@ -50,7 +51,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         guard let data = resumeData else { return }
         resumeData = nil
         isDownloading = true
-        statusText = L.pick(language, "يستأنف التحميل", "Resuming the download")
+        statusText = L.pick(self.language, "يستأنف التحميل", "Resuming the download")
         task = session.downloadTask(withResumeData: data)
         task?.resume()
     }
@@ -61,9 +62,9 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         Task { @MainActor in
             if totalBytesExpectedToWrite > 0 {
                 self.progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-                self.statusText = L.pick(language, "حمّلنا \(Fmt.size(totalBytesWritten)) من \(Fmt.size(totalBytesExpectedToWrite))", "Downloaded \(Fmt.size(totalBytesWritten)) of \(Fmt.size(totalBytesExpectedToWrite))")
+                self.statusText = L.pick(self.language, "حمّلنا \(Fmt.size(totalBytesWritten)) من \(Fmt.size(totalBytesExpectedToWrite))", "Downloaded \(Fmt.size(totalBytesWritten)) of \(Fmt.size(totalBytesExpectedToWrite))")
             } else {
-                self.statusText = L.pick(language, "حمّلنا \(Fmt.size(totalBytesWritten))", "Downloaded \(Fmt.size(totalBytesWritten))")
+                self.statusText = L.pick(self.language, "حمّلنا \(Fmt.size(totalBytesWritten))", "Downloaded \(Fmt.size(totalBytesWritten))")
             }
         }
     }
@@ -80,10 +81,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             let dest = Files.outputURL(base: self.targetName, suffix: "محمل", ext: self.targetExt)
             do {
                 try FileManager.default.moveItem(at: tempCopy, to: dest)
-                self.statusText = L.pick(language, "اكتمل التحميل", "Download complete")
+                self.statusText = L.pick(self.language, "اكتمل التحميل", "Download complete")
                 self.onFinish?(dest, nil)
             } catch {
-                self.onFinish?(nil, L.pick(language, "تعذر حفظ الملف المحمل", "The downloaded file could not be saved"))
+                self.onFinish?(nil, L.pick(self.language, "تعذر حفظ الملف المحمل", "The downloaded file could not be saved"))
             }
         }
     }
@@ -97,9 +98,9 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             self.isDownloading = false
             if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                 self.resumeData = data
-                self.statusText = L.pick(language, "انقطع التحميل ويمكنك استئنافه", "The download was interrupted. You can resume it.")
+                self.statusText = L.pick(self.language, "انقطع التحميل ويمكنك استئنافه", "The download was interrupted. You can resume it.")
             }
-            self.onFinish?(nil, L.pick(language, "تعذر التحميل: \(error.localizedDescription)", "Download failed: \(error.localizedDescription)"))
+            self.onFinish?(nil, L.pick(self.language, "تعذر التحميل: \(error.localizedDescription)", "Download failed: \(error.localizedDescription)"))
         }
     }
 }

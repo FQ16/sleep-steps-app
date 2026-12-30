@@ -242,7 +242,7 @@ struct LibraryView: View {
 
     private func rowContent(_ item: LibraryItem) -> some View {
         let url = item.url
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             if selecting && !item.isFolder {
                 Image(systemName: selected.contains(url.path) ? "checkmark.circle.fill" : "circle")
                     .foregroundColor(selected.contains(url.path)
