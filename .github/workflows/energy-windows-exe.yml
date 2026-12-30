@@ -1,0 +1,67 @@
+name: ENERGY Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "energy-windows-v*"
+permissions:
+  contents: write
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt
+          python -m pip install -r windows/build/requirements-build.txt
+      - name: Restore brand assets from encoded copies
+        shell: pwsh
+        run: python windows/build/restore_assets.py
+      - name: Run updater and core tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m unittest discover -s windows/tests -v 2>&1 | Tee-Object -FilePath windows-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build single ENERGY.exe
+        shell: pwsh
+        run: |
+          python windows/build/build_exe.py 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item windows/dist/ENERGY.exe | Select-Object Name, Length
+      - name: Self-test the built EXE on real Windows
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $proc = Start-Process -FilePath windows/dist/ENERGY.exe -ArgumentList "--self-test","energy-self-test.json","energy-self-test.png" -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
+          Get-Content energy-self-test.json
+      - name: Upload EXE and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ENERGY-Windows-EXE
+          path: |
+            windows/dist/ENERGY.exe
+            windows/dist/ENERGY.exe.sha256
+            energy-self-test.json
+            energy-self-test.png
+            windows-tests.log
+            build.log
+          if-no-files-found: warn
+      - name: Publish release for in-app updater
+        if: startsWith(github.ref, 'refs/tags/energy-windows-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME windows/dist/ENERGY.exe windows/dist/ENERGY.exe.sha256 --title "ENERGY Windows $env:GITHUB_REF_NAME" --notes "Single-file ENERGY for Windows. The in-app updater downloads this build and verifies its checksum before applying."
