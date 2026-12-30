@@ -11,7 +11,8 @@ def resource_root():
     return Path(__file__).resolve().parent.parent
 
 ASSETS = resource_root() / "assets"
-ARABIC_FONT = ASSETS / "NotoSansArabic-Regular.ttf"
+# خط مدمج عربي ولاتيني ورموز، فلا تظهر النصوص الإنجليزية مربعات
+ARABIC_FONT = ASSETS / "ENERGY-Sans.ttf"
 
 def font_path():
     if ARABIC_FONT.exists():

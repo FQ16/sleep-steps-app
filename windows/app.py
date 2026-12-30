@@ -53,6 +53,13 @@ ASSISTANT_NAME = "ENE"
 VERSION = "2.3.0"
 PAGE_SIZE = 60
 ASSETS = resource_root() / "assets"
+# خط واحد مدمج يحوي العربية واللاتينية والرموز معًا؛ الخط العربي
+# وحده كان يرسم كل نص إنجليزي مربعات على ويندوز الحقيقي. البدائل
+# بعده لما لا يحويه، كرموز تعبيرية في أسماء ملفات المستخدم.
+FONT_FILE = "ENERGY-Sans.ttf"
+FONT_FALLBACKS = ["Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji",
+                  "Tahoma", "Arial", "sans-serif"]
+FONT_REQUIRED_CHARS = "ENERGYeneمساعدكالشخصي0123456789●★←→✓•·«»…—"
 
 THEMES = {
     "داكن": ("#05080e", "#0d1522", "#f4f8fc", "#8fd8f2"),
@@ -367,17 +374,26 @@ class MainWindow(QMainWindow):
         worker.failed.connect(failed)
         worker.start()
 
+    def _font(self, size, weight=QFont.Normal):
+        font = QFont()
+        font.setFamilies([self.font_family, *FONT_FALLBACKS])
+        font.setPointSize(size)
+        font.setWeight(weight)
+        return font
+
     def _load_font(self):
-        font_path = ASSETS / "NotoSansArabic-Regular.ttf"
         self.font_family = "Segoe UI"
-        if font_path.exists():
-            font_id = QFontDatabase.addApplicationFont(str(font_path))
-            families = QFontDatabase.applicationFontFamilies(font_id)
-            if families:
-                self.font_family = families[0]
+        for name in (FONT_FILE, "NotoSansArabic-Regular.ttf"):
+            font_path = ASSETS / name
+            if font_path.exists():
+                font_id = QFontDatabase.addApplicationFont(str(font_path))
+                families = QFontDatabase.applicationFontFamilies(font_id)
+                if families:
+                    self.font_family = families[0]
+                    break
         app = QApplication.instance()
         if app:
-            app.setFont(QFont(self.font_family, 11))
+            app.setFont(self._font(11))
 
     def t(self, key):
         return tr(self.lang, key)
@@ -419,7 +435,7 @@ class MainWindow(QMainWindow):
         self.app_title.setObjectName("appTitle")
         self.app_title.setAlignment(Qt.AlignCenter)
         self.app_title.setLayoutDirection(Qt.LeftToRight)
-        title_font = QFont(self.font_family, 25, QFont.Bold)
+        title_font = self._font(25, QFont.Bold)
         title_font.setLetterSpacing(QFont.AbsoluteSpacing, 7)
         self.app_title.setFont(title_font)
         self.app_title.setAccessibleName(APP_NAME)
@@ -567,7 +583,7 @@ class MainWindow(QMainWindow):
         self.ene_title = QLabel(ASSISTANT_NAME)
         self.ene_title.setObjectName("eneTitle")
         self.ene_title.setLayoutDirection(Qt.LeftToRight)
-        ene_font = QFont(self.font_family, 46, QFont.Bold)
+        ene_font = self._font(46, QFont.Bold)
         ene_font.setLetterSpacing(QFont.AbsoluteSpacing, 12)
         self.ene_title.setFont(ene_font)
         hero_text.addWidget(self.ene_title)
@@ -990,12 +1006,12 @@ class MainWindow(QMainWindow):
                 name_label.setLayoutDirection(Qt.LeftToRight)
                 name_label.setAlignment(
                     Qt.AlignRight if self.lang == "ar" else Qt.AlignLeft)
-                name_font = QFont(self.font_family, 15, QFont.Bold)
+                name_font = self._font(15, QFont.Bold)
                 name_font.setLetterSpacing(QFont.AbsoluteSpacing, 3)
                 name_label.setFont(name_font)
                 sub_label = QLabel(self.t("assistant_subtitle"))
                 sub_label.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
-                sub_font = QFont(self.font_family, 12)
+                sub_font = self._font(12)
                 sub_font.setPointSizeF(11.5)
                 sub_label.setFont(sub_font)
                 for lbl in (name_label, sub_label):
@@ -1070,10 +1086,10 @@ class MainWindow(QMainWindow):
         sheet = f"""
             QMainWindow {{ background: {bg}; }}
             QDialog {{ background: qlineargradient(x1:0,y1:0,x2:0.4,y2:1,stop:0 {_rgba(surface, 1)},stop:1 {bg}); color: {text};
-                font-family: "{self.font_family}", "Segoe UI", sans-serif;
+                font-family: "{self.font_family}", "Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji", Tahoma, Arial, sans-serif;
                 font-size: {base}px; }}
             QWidget {{ color: {text};
-                font-family: "{self.font_family}", "Segoe UI", sans-serif;
+                font-family: "{self.font_family}", "Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji", Tahoma, Arial, sans-serif;
                 font-size: {base}px; }}
             #transparent, #transparentScroll, #bannerSurface, #hero {{
                 background: transparent; border: none; }}
@@ -2059,6 +2075,13 @@ def self_test(out_json, shot_png):
         assert checks["arabic_search"] > 0
         checks["english_search"] = len(_search("merge pdf"))
         assert checks["english_search"] > 0
+        from PySide6.QtGui import QRawFont as _QRawFont
+        _raw = _QRawFont.fromFont(window._font(12))
+        checks["font_family"] = window.font_family
+        checks["font_missing_chars"] = [
+            c for c in FONT_REQUIRED_CHARS
+            if not _raw.supportsCharacter(ord(c))]
+        assert not checks["font_missing_chars"], checks["font_missing_chars"]
 
         def run(tool_id, **overrides):
             tool = tool_by_id(tool_id)

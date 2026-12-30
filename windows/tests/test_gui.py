@@ -57,6 +57,20 @@ class TestGui(unittest.TestCase):
         self.assertLessEqual(window.grid.count(), PAGE_SIZE)
         window.close()
 
+    def test_font_covers_arabic_latin_and_symbols(self):
+        # عيب ويندوز الحقيقي: الخط العربي وحده رسم الإنجليزية مربعات
+        from PySide6.QtGui import QRawFont
+        from app import FONT_FILE, FONT_REQUIRED_CHARS, ASSETS
+        self.assertTrue((ASSETS / FONT_FILE).exists())
+        window = self.make_window()
+        raw = QRawFont.fromFont(window._font(12))
+        missing = [c for c in FONT_REQUIRED_CHARS
+                   if not raw.supportsCharacter(ord(c))]
+        self.assertEqual(missing, [])
+        self.assertEqual(window.app_title.text(), "ENERGY")
+        self.assertEqual(window.ene_title.text(), "ENE")
+        window.close()
+
     def test_ai_home_is_first_screen(self):
         window = self.make_window()
         self.assertIs(window.stack.currentWidget(), window.ai_page)

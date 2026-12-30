@@ -40,6 +40,46 @@ class Base(unittest.TestCase):
         Image.new("RGB", size, color).save(p)
         return str(p)
 
+class TestFont(unittest.TestCase):
+    def test_bundled_font_covers_arabic_latin_and_symbols(self):
+        # عيب ويندوز الحقيقي: الخط العربي وحده رسم الإنجليزية مربعات.
+        # نقرأ خريطة الحروف مباشرة بمكتبة قياسية، بلا واجهة ولا خطوط نظام.
+        import struct
+        font = _energy_root() / "assets" / "ENERGY-Sans.ttf"
+        self.assertTrue(font.exists(), font)
+        data = font.read_bytes()
+        tables = {}
+        for i in range(struct.unpack(">H", data[4:6])[0]):
+            off = 12 + i * 16
+            tag = data[off:off + 4].decode("latin1")
+            tables[tag] = struct.unpack(">II", data[off + 8:off + 16])
+        cmap_off, _ = tables["cmap"]
+        covered = set()
+        for i in range(struct.unpack(">H", data[cmap_off + 2:cmap_off + 4])[0]):
+            sub = cmap_off + struct.unpack(
+                ">I", data[cmap_off + 8 + i * 8:cmap_off + 12 + i * 8])[0]
+            fmt = struct.unpack(">H", data[sub:sub + 2])[0]
+            if fmt == 12:
+                groups = struct.unpack(">I", data[sub + 12:sub + 16])[0]
+                for g in range(groups):
+                    start, end, _glyph = struct.unpack(
+                        ">III", data[sub + 16 + g * 12:sub + 28 + g * 12])
+                    covered.update(range(start, end + 1))
+            elif fmt == 4:
+                seg_count = struct.unpack(">H", data[sub + 6:sub + 8])[0] // 2
+                ends = struct.unpack(
+                    f">{seg_count}H", data[sub + 14:sub + 14 + seg_count * 2])
+                starts_off = sub + 16 + seg_count * 2
+                starts = struct.unpack(
+                    f">{seg_count}H", data[starts_off:starts_off + seg_count * 2])
+                for start, end in zip(starts, ends):
+                    if end != 0xFFFF:
+                        covered.update(range(start, end + 1))
+        required = "ENERGYeneABCxyzمساعدكالشخصي0123456789●★←→✓•·«»…—\\/:_-"
+        missing = [c for c in required if ord(c) not in covered]
+        self.assertEqual(missing, [])
+
+
 class TestPdf(Base):
     def test_merge_split_extract(self):
         a, b = self.make_pdf("a.pdf", 2), self.make_pdf("b.pdf", 3)
