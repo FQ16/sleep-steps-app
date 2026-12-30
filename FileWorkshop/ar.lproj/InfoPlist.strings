@@ -1,0 +1,8 @@
+"CFBundleDisplayName" = "ورشة الملفات";
+"CFBundleName" = "ورشة الملفات";
+"NSCameraUsageDescription" = "نحتاج الكاميرا لمسح المستندات وقراءة رموز الاستجابة السريعة داخل التطبيق فقط.";
+"NSPhotoLibraryUsageDescription" = "نحتاج الوصول لصورك لتختار صورًا ومقاطع تعمل عليها داخل التطبيق.";
+"NSPhotoLibraryAddUsageDescription" = "نحفظ النتائج التي تختارها في مكتبة صورك.";
+"NSMicrophoneUsageDescription" = "نحتاج الميكروفون لتسجيل صوتك داخل التطبيق وتحويله إلى نص عند طلبك.";
+"NSSpeechRecognitionUsageDescription" = "نحوّل تسجيلك الصوتي إلى نص عندما تطلب ذلك.";
+"NSFaceIDUsageDescription" = "نستخدم بصمة الوجه أو الإصبع لقفل التطبيق وحماية ملفاتك إن فعّلت القفل.";

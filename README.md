@@ -1,43 +1,68 @@
-# قمر | Qamar 🌙
+# ورشة الملفات — نسخة آيفون
 
-تطبيق iOS لمتابعة النوم والنشاط وصحة القلب من بيانات تطبيق الصحة وساعة آبل، بتصميم زجاجي ليلي و٢١ ثيم ألوان ولون مخصص، عربي/إنجليزي، مع ويدجت وتطبيق ساعة مرافق.
+تطبيق عربي كامل من اليمين لليسار يجمع أدوات الملفات على الجهاز نفسه:
+ضغط وفك، ملفات بي دي إف، تحميل مقاطع، صور، صوت ومقاطع، نصوص، ملفات، وأدوات سريعة.
+الكود والتصميم والأيقونة أصلية بالكامل، ولا توجد أي مكتبات خارجية.
 
-An iOS app for sleep, activity and heart health from Apple Health and Apple Watch data, with a glassy night design, 21 color themes plus a custom color, Arabic/English, a home-screen widget and a watch companion.
+## البناء
 
-## المميزات | Features
+يبنى التطبيق على خدمة بناء خارجية بسير عمل يتوقع مشروعًا مولّدًا باسم ثابت،
+لذلك يحمل `project.yml` اسم المشروع والمخطط المطلوبين للسير،
+بينما اسم المنتج الفعلي هو `FileWorkshop` ومعرف الحزمة `com.ayoub.fileworkshop`،
+وإصدار التسويق `1.0.0` ورقم البناء `1`، والحد الأدنى للنظام هو الإصدار السابع عشر.
+الاختبارات تعمل على المحاكي قبل بناء نسخة الإصدار غير الموقعة وتغليفها.
 
-- أكثر من ٤٤٠ ميزة مرقّمة داخل التطبيق: نوم ومراحله ودرجته وتحليل إيجابيات/سلبيات/نصائح، خطوات وسعرات وحلقات نشاط، مناطق نبض القلب الخمس مع تحديد عمرك لحسابها بدقة، بدء تمرين واختيار الرياضة، تقويم حراري وسلاسل وتحديات ورؤى.
-- 440+ numbered in-app features: sleep stages, score and positives/negatives/tips analysis, steps, calories and activity rings, five heart-rate zones with manual age for accurate bounds, workout start with sport choice, heatmap calendar, streaks, challenges and insights.
-- إعداد أول مرة للعامة: العمر والأهداف واللغة والمظهر والثيم وشرح الصلاحيات. قيم افتراضية مناسبة لعامة الناس وحالات فارغة واضحة.
-- First-time setup for everyone: age, goals, language, appearance, theme and permissions explained, with sensible defaults and clear empty states.
-- سحب بالإصبع بين القوائم، شريط تنقل زجاجي عائم، خطوط قابلة للتكبير وتباين واضح.
-- Swipe between menus, a floating glass tab bar, scalable fonts and clear contrast.
+توليد الأيقونة الأصلية بمقاس ألف وأربعة وعشرين وكل مقاسات الكتالوج:
 
-## الخصوصية والتشفير | Privacy & encryption
+```sh
+python3 scripts/generate-icon.py
+```
 
-- **كل شي على جهازك**: لا شبكة، لا خوادم، لا حسابات، لا تخزين سحابي، لا تتبّع، لا إعلانات، ولا مكتبات تحليلات. البيانات من تطبيق الصحة على الجهاز، والحسابات محليًا.
-- **Everything stays on your device**: no network, no servers, no accounts, no cloud storage, no tracking, no ads, no analytics libraries. Data comes from the Health app on-device and calculations are local.
-- بيانات الويدجت المشتركة مشفرة **AES-GCM** بمفتاح عشوائي محفوظ بحماية ملفات iOS الكاملة، وإعداداتك محمية بتشفير جهازك. قفل اختياري بالبصمة/الوجه وإخفاء المحتوى في مبدّل التطبيقات، وصفحة خصوصية داخل التطبيق.
-- Shared widget data is **AES-GCM** encrypted with a random key under complete iOS file protection, and settings are protected by device encryption. Optional Face ID/Touch ID lock, app-switcher hiding, and an in-app privacy page.
-- بيانات HealthKit نفسها تحميها Apple بتشفير الجهاز وصلاحيات الصحة. الدرجات والتحليلات تقديرات إرشادية عامة وليست تشخيصًا أو علاجًا طبيًا.
-- HealthKit data itself is protected by Apple. Scores and analyses are general guidance, not medical diagnosis or treatment.
+يكتب السكربت الصور في مجلد كتالوج الأصول داخل مصادر التطبيق
+بالأسماء نفسها التي يسميها ملف وصف الكتالوج، إضافة إلى نسخ حرة
+في جذر المصادر لأن بعض أدوات التوقيع تحذف ملف الأصول المجمع.
 
-## لقطات ووصف | Screenshots & description
+## البنية
 
-الواجهة: خلفية ليلية متدرجة بنجوم وهلال، بطاقات زجاجية، حلقات درجات، وشريط قوائم كبسولة زجاجي. التبويبات: اليوم، النوم، القلب، الجسم، النشاط، السجل، الإعدادات. (لقطات الشاشة تُضاف مع إصدار النشر.)
+- `FileWorkshop/Models.swift` — سجل الأدوات الذي يغذي الواجهة والبحث والمفضلة والكتالوج المرقم.
+- `FileWorkshop/ToolEngine.swift` — تشغيل كل أداة غير خاصة بشاشة.
+- `FileWorkshop/PDFTools.swift` — عمليات المستندات عبر مكتبة النظام.
+- `FileWorkshop/ZipTools.swift` — تنفيذ أصلي للأرشيف المضغوط والتار وتقسيم الملفات.
+- `FileWorkshop/OfficeTools.swift` — توليد وقراءة ملفات المكتب الحديثة يدويًا.
+- `FileWorkshop/ImageTools.swift` — الصور والفلاتر والتعرف على النص.
+- `FileWorkshop/MediaTools.swift` — قص ودمج وتحويل الصوت والمقاطع.
+- `FileWorkshop/CryptoTools.swift` — تشفير الملفات والملاحظات الآمنة.
+- `FileWorkshop/DownloadTools.swift` و`FileWorkshop/DownloadView.swift` — قسم التحميل، وهو وحده يستخدم الشبكة.
+- `FileWorkshop/Store.swift` — الإعدادات والمفضلة والسجل والتوقيعات والوصفات والنسخ الاحتياطي.
+- `FileWorkshopTests/` — اختبارات بملفات مولّدة برمجيًا.
 
-A night-gradient interface with stars and a crescent, glass cards, score rings and a glass capsule tab bar. Tabs: Today, Sleep, Heart, Body, Activity, History, Settings. (Screenshots to be added with the release build.)
+## قرارات مهمة
 
-## حالة المشروع | Project status
+- لا توجد إضافة مشاركة ولا مجموعات تطبيق، حتى لا ينكسر التوقيع بشهادة بلس.
+  الاستيراد من التطبيقات الأخرى يكون بخيار «فتح في ورشة الملفات»
+  الذي ينسخ الملف إلى مكتبة التطبيق ويقترح أدوات حسب نوعه،
+  أو بمنتقي المستندات والصور داخل كل أداة.
+- ملفات المستخدم في مجلد مستندات التطبيق: مكتبة بمجلدات وبحث وفرز وتصفية،
+  وسلة محذوفات قابلة للاستعادة، وتسمية نواتج ذكية تحمل وصف العملية والتاريخ.
+- كل أداة ظاهرة تعمل وتنتج نتيجة أو تعرض تقريرًا، وما تعذر تنفيذه بثبات لا يظهر أصلًا.
+- قسم تحميل المقاطع يجلب صفحة الرابط الذي يلصقه المستخدم ويستخرج روابط الوسائط
+  المباشرة الظاهرة فيها، ثم يحمّل باستئناف وتقدم. لا تجاوز لحماية أو اشتراك أو تسجيل دخول،
+  والبث المجزأ وحده لا يمكن تحميله، ويوضح التطبيق ذلك صراحة.
+- الأرشيف المضغوط المحمي بكلمة مرور غير معروض: تشفيره المتوافق مع بقية البرامج
+  غير منفذ، والبديل داخل التطبيق هو تشفير أي ملف بكلمة مرور بصيغة موثقة أدناه.
+- تحويلات المكتب نصية صادقة الحدود: تنقل النص والفقرات والجداول البسيطة،
+  ولا تدّعي مطابقة التنسيق المعقد، ويذكر كل تحويل حدوده داخل التطبيق.
 
-قيد التطوير النشط استعدادًا للنشر العام. البناء عبر GitHub Actions (XcodeGen + اختبارات وحدة + IPA غير موقّع)، والتوقيع بشهادة المطوّر/بلس التي تدعم HealthKit وApp Groups والويدجت وتطبيق الساعة.
+## صيغة الملف المشفر
 
-Actively developed toward public release. Built with GitHub Actions (XcodeGen, unit tests, unsigned IPA); signing requires a profile supporting HealthKit, App Groups, the widget and the watch companion.
+الملف الناتج بامتداد خاص بالتطبيق وبنيته: ستة أحرف تعريف،
+ثم ستة عشر بايت ملحًا عشوائيًا، ثم بيانات تشفير مدمجة تحمل رقمًا فريدًا وبصمة تحقق.
+المفتاح يشتق من كلمة المرور والملح بتكرار التجزئة عشرين ألف مرة،
+والتشفير نفسه من مكتبة النظام بمفتاح متماثل وبصمة تحقق تمنع فتح ملف معدّل.
+الملاحظات الآمنة تستخدم الصيغة نفسها داخل مجلد دعم التطبيق.
 
-## الترخيص | License
+## النسخ الاحتياطي
 
-جميع الحقوق محفوظة © XPLZ. لا يُسمح بنسخ الكود أو توزيعه أو استخدامه تجاريًا دون إذن كتابي مسبق. انظر [LICENSE](LICENSE).
-
-All rights reserved © XPLZ. No copying, distribution or commercial use without prior written permission. See [LICENSE](LICENSE).
-
-تم تصميمه وتطويره من قبل XPLZ • Designed & developed by XPLZ
+تصدير الإعدادات والتوقيعات ينتج ملفًا واحدًا فيه الثيم والمفضلة والوصفات
+والتوقيعات مرمّزة، واستيراده يعيدها كلها. الملفات نفسها تبقى في المكتبة
+ويمكن حفظها في ملفات الجهاز من داخل المكتبة.

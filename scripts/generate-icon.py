@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""LunaSteps icon (stdlib only): night gradient, golden crescent, footprint steps, glass shine.
-Unique filename per asset-catalog slot so actool emits every size incl. 60pt@3x (180)."""
-import math, struct, zlib, os
+"""أيقونة أصلية لتطبيق ورشة الملفات: مجلد مفتوح تخرج منه أوراق وأدوات.
+تولّد كل مقاسات كتالوج الأصول بنفس أسماء Contents.json تمامًا،
+إضافة إلى نسخ حرة في جذر التطبيق لأن بعض أدوات التوقيع تحذف Assets.car.
+الاستخدام: python3 scripts/generate-icon.py
+"""
+import os
+from PIL import Image, ImageDraw
 
-SLOTS = {  # filename -> pixel size
+SLOTS = {
     "icon-20@2x.png": 40, "icon-20@3x.png": 60,
     "icon-29@2x.png": 58, "icon-29@3x.png": 87,
     "icon-40@2x.png": 80, "icon-40@3x.png": 120,
@@ -15,64 +19,91 @@ SLOTS = {  # filename -> pixel size
     "icon-83.5@2x-ipad.png": 167, "icon-1024.png": 1024,
 }
 
+
+def lerp(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
 def render(size):
-    s = size / 1024.0
-    rows = []
-    for y in range(size):
-        row = bytearray(); t = y / size
-        for x in range(size):
-            # diagonal night gradient indigo -> teal
-            u = (x + y) / (2 * size)
-            r = int(24 + 30 * u); g = int(18 + 70 * u); b = int(90 + 90 * (1 - u))
-            # soft glow behind moon
-            dglow = math.hypot(x - 430 * s, y - 380 * s)
-            if dglow < 420 * s:
-                f = (1 - dglow / (420 * s)) * 0.35
-                r = int(r + (120 - r) * f); g = int(g + (90 - g) * f); b = int(b + (200 - b) * f)
-            # crescent moon
-            d1 = math.hypot(x - 430 * s, y - 380 * s)
-            d2 = math.hypot(x - 545 * s, y - 320 * s)
-            if d1 < 235 * s and d2 > 205 * s:
-                shade = 0.85 + 0.15 * (1 - d1 / (235 * s))
-                r, g, b = int(255 * shade), int(214 * shade), int(110 * shade)
-            # stars
-            if size >= 120 and (x * 73856093 ^ y * 19349663) % 8191 < 3 and y < 620 * s:
-                r, g, b = 235, 242, 255
-            # footprint steps ascending (ellipses)
-            for cx, cy, rx, ry, col in [
-                (250, 820, 62, 92, (64, 210, 255)), (420, 760, 62, 92, (80, 225, 200)),
-                (590, 700, 62, 92, (120, 235, 160)), (760, 640, 62, 92, (170, 240, 130))]:
-                if ((x - cx * s) / (rx * s)) ** 2 + ((y - cy * s) / (ry * s)) ** 2 < 1:
-                    r, g, b = col
-            # glass shine diagonal
-            if x + y < size * 0.55:
-                f = 0.16 * (1 - (x + y) / (size * 0.55))
-                r = int(r + (255 - r) * f); g = int(g + (255 - g) * f); b = int(b + (255 - b) * f)
-            row += bytes((min(255, r), min(255, g), min(255, b)))
-        rows.append(b'\x00' + bytes(row))
-    raw = b''.join(rows)
-    def chunk(typ, data):
-        return struct.pack('>I', len(data)) + typ + data + struct.pack('>I', zlib.crc32(typ + data) & 0xffffffff)
-    return (b'\x89PNG\r\n\x1a\n'
-            + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0))
-            + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+    ss = 4  # تنعيم الحواف برسم أكبر ثم تصغير
+    n = size * ss
+    img = Image.new("RGB", (n, n))
+    d = ImageDraw.Draw(img, "RGBA")
+    # خلفية متدرجة قطرية: أخضر زمردي غامق إلى سماوي
+    top, bottom = (6, 78, 72), (8, 145, 178)
+    for y in range(n):
+        d.line([(0, y), (n, y)], fill=lerp(top, bottom, y / n))
+    s = n / 1024.0
 
-out = os.path.join(os.path.dirname(__file__), '..', 'SleepSteps',
-                   'Assets.xcassets', 'AppIcon.appiconset')
-os.makedirs(out, exist_ok=True)
-cache = {}
-for name, size in SLOTS.items():
-    if size not in cache: cache[size] = render(size)
-    open(os.path.join(out, name), 'wb').write(cache[size])
-    print('wrote', name, size)
+    def R(x0, y0, x1, y1, r, fill):
+        d.rounded_rectangle([x0 * s, y0 * s, x1 * s, y1 * s], radius=r * s, fill=fill)
 
-# Loose icon files at bundle root: some signing tools strip Assets.car,
-# and 3x devices need AppIcon60x60@3x.png present as a real file.
-import shutil
-app_dir = os.path.join(os.path.dirname(__file__), '..', 'SleepSteps')
-for src, dst in [("icon-60@2x.png", "AppIcon60x60@2x.png"),
-                 ("icon-60@3x.png", "AppIcon60x60@3x.png"),
-                 ("icon-76@2x-ipad.png", "AppIcon76x76@2x~ipad.png"),
-                 ("icon-83.5@2x-ipad.png", "AppIcon83.5x83.5@2x~ipad.png")]:
-    shutil.copyfile(os.path.join(out, src), os.path.join(app_dir, dst))
-    print('loose', dst)
+    # هالة ضوئية خلف المجلد
+    d.ellipse([170 * s, 150 * s, 854 * s, 830 * s], fill=(255, 255, 255, 26))
+    # ورقة خلفية مائلة يمينًا
+    sheet = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sheet)
+    sd.rounded_rectangle([470 * s, 215 * s, 790 * s, 640 * s], radius=34 * s, fill=(224, 242, 254, 255))
+    for i, w in enumerate([230, 260, 190]):
+        y = 320 + i * 78
+        sd.rounded_rectangle([530 * s, y * s, (530 + w) * s, (y + 30) * s], radius=12 * s, fill=(56, 150, 190, 255))
+    sheet = sheet.rotate(-9, resample=Image.BICUBIC, center=(630 * s, 430 * s))
+    img.paste(sheet, (0, 0), sheet)
+    d = ImageDraw.Draw(img, "RGBA")
+    # ورقة أمامية بيضاء
+    sheet2 = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    sd2 = ImageDraw.Draw(sheet2)
+    sd2.rounded_rectangle([255 * s, 240 * s, 610 * s, 670 * s], radius=34 * s, fill=(255, 255, 255, 255))
+    sd2.rounded_rectangle([320 * s, 330 * s, 545 * s, 372 * s], radius=16 * s, fill=(16, 150, 130, 255))
+    for i, w in enumerate([225, 180, 205]):
+        y = 430 + i * 72
+        sd2.rounded_rectangle([320 * s, y * s, (320 + w) * s, (y + 28) * s], radius=11 * s, fill=(148, 184, 196, 255))
+    sheet2 = sheet2.rotate(6, resample=Image.BICUBIC, center=(430 * s, 460 * s))
+    img.paste(sheet2, (0, 0), sheet2)
+    d = ImageDraw.Draw(img, "RGBA")
+    # جسم المجلد الأمامي
+    R(150, 520, 874, 850, 56, (245, 176, 65, 255))
+    R(150, 520, 874, 610, 56, (252, 199, 102, 255))
+    d.rectangle([150 * s, 580 * s, 874 * s, 640 * s], fill=(252, 199, 102, 255))
+    # لسان المجلد
+    R(150, 470, 470, 560, 40, (217, 138, 33, 255))
+    # شريط سفلي أغمق للعمق
+    R(150, 770, 874, 850, 56, (222, 146, 40, 255))
+    d.rectangle([150 * s, 770 * s, 874 * s, 812 * s], fill=(222, 146, 40, 255))
+    # مفتاح ربط دائري الشعار فوق المجلد
+    cx, cy, rad = 700, 700, 118
+    d.ellipse([(cx - rad) * s, (cy - rad) * s, (cx + rad) * s, (cy + rad) * s], fill=(255, 255, 255, 255))
+    d.ellipse([(cx - rad + 16) * s, (cy - rad + 16) * s, (cx + rad - 16) * s, (cy + rad - 16) * s],
+              fill=(13, 122, 110, 255))
+    # علامة صح عريضة داخل الدائرة
+    d.line([(cx - 52) * s, cy * s, (cx - 14) * s, (cy + 42) * s], fill=(255, 255, 255, 255), width=int(34 * s))
+    d.line([(cx - 14) * s, (cy + 42) * s, (cx + 58) * s, (cy - 46) * s], fill=(255, 255, 255, 255), width=int(34 * s))
+    for px, py in [(cx - 52, cy), (cx - 14, cy + 42), (cx + 58, cy - 46)]:
+        d.ellipse([(px - 17) * s, (py - 17) * s, (px + 17) * s, (py + 17) * s], fill=(255, 255, 255, 255))
+    # لمعة علوية خفيفة
+    d.polygon([(0, 0), (n * 0.72, 0), (0, n * 0.5)], fill=(255, 255, 255, 22))
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.join(here, "..", "FileWorkshop", "Assets.xcassets", "AppIcon.appiconset")
+    os.makedirs(out, exist_ok=True)
+    cache = {}
+    for name, size in SLOTS.items():
+        if size not in cache:
+            cache[size] = render(size)
+        cache[size].save(os.path.join(out, name))
+        print("wrote", name, size)
+    import shutil
+    app_dir = os.path.join(here, "..", "FileWorkshop")
+    for src, dst in [("icon-60@2x.png", "AppIcon60x60@2x.png"),
+                     ("icon-60@3x.png", "AppIcon60x60@3x.png"),
+                     ("icon-76@2x-ipad.png", "AppIcon76x76@2x~ipad.png"),
+                     ("icon-83.5@2x-ipad.png", "AppIcon83.5x83.5@2x~ipad.png")]:
+        shutil.copyfile(os.path.join(out, src), os.path.join(app_dir, dst))
+        print("loose", dst)
+
+
+if __name__ == "__main__":
+    main()
