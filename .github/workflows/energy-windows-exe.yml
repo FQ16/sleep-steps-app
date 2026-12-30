@@ -2,6 +2,8 @@ name: ENERGY Windows EXE
 on:
   workflow_dispatch:
   push:
+    branches:
+      - energy-windows
     tags:
       - "energy-windows-v*"
 permissions:
@@ -24,10 +26,18 @@ jobs:
       - name: Restore brand assets from encoded copies
         shell: pwsh
         run: python windows/build/restore_assets.py
+      - name: Fetch bundled media engine before tests
+        shell: pwsh
+        run: |
+          python windows/build/build_exe.py --fetch-ffmpeg-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path windows/bin/ffmpeg.exe)) { exit 1 }
+          windows/bin/ffmpeg.exe -version | Select-Object -First 1
       - name: Run updater and core tests
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: windows
         run: |
           python -m unittest discover -s windows/tests -v 2>&1 | Tee-Object -FilePath windows-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -41,6 +51,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: windows
         run: |
           $proc = Start-Process -FilePath windows/dist/ENERGY.exe -ArgumentList "--self-test","energy-self-test.json","energy-self-test.png" -Wait -PassThru -NoNewWindow
           if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
