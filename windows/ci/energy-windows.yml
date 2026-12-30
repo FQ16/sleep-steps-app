@@ -17,6 +17,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r windows/requirements.txt
+      - name: Fetch bundled media engine before tests
+        shell: pwsh
+        run: |
+          python windows/build/build_exe.py --fetch-ffmpeg-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path windows/bin/ffmpeg.exe)) { exit 1 }
+          windows/bin/ffmpeg.exe -version | Select-Object -First 1
       - name: Run UI smoke on real Windows
         shell: pwsh
         env:

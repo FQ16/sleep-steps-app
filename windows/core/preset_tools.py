@@ -468,10 +468,14 @@ def read_document_text(file):
     if ext == ".xlsx":
         from openpyxl import load_workbook
         wb = load_workbook(str(src), read_only=True, data_only=True)
-        lines = []
-        for ws in wb.worksheets:
-            for row in ws.iter_rows(values_only=True):
-                lines.append("\t".join("" if c is None else str(c) for c in row))
+        try:
+            lines = []
+            for ws in wb.worksheets:
+                for row in ws.iter_rows(values_only=True):
+                    lines.append("\t".join("" if c is None else str(c) for c in row))
+        finally:
+            # إغلاق المصنف يحرر ملف xlsx؛ بدونه يمنع ويندوز حذفه
+            wb.close()
         return "\n".join(lines)
     if ext == ".pptx":
         from pptx import Presentation

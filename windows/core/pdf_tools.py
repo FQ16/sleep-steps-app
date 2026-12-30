@@ -128,19 +128,28 @@ def word_to_pdf(file, out_dir):
 def excel_to_pdf(file, out_dir):
     from openpyxl import load_workbook
     wb = load_workbook(str(require_file(file)), data_only=True, read_only=True)
+    try:
+        # قراءة كل شيء أولًا ثم إغلاق المصنف؛ وضع القراءة فقط يبقي
+        # ملف xlsx مفتوحًا، وعلى ويندوز يمنع ذلك حذف الملف أو نقله
+        # (WinError 32) ما دام المصنف غير مغلق.
+        sheets = []
+        for ws in wb.worksheets:
+            rows = [["" if c is None else str(c) for c in row]
+                    for row in ws.iter_rows(values_only=True)]
+            rows = [r for r in rows if any(r)]
+            if rows:
+                sheets.append((ws.title, rows))
+    finally:
+        wb.close()
     doc = pymupdf.open()
     total = 0
-    for ws in wb.worksheets:
-        rows = [["" if c is None else str(c) for c in row] for row in ws.iter_rows(values_only=True)]
-        rows = [r for r in rows if any(r)]
-        if not rows:
-            continue
+    for title, rows in sheets:
         total += len(rows)
         cols = max(len(r) for r in rows)
         per = 30
         for i in range(0, len(rows), per):
             page = doc.new_page(width=842, height=595)
-            _insert(page, (812, 32), ws.title, size=13)
+            _insert(page, (812, 32), title, size=13)
             cw = 782 / cols; y = 62
             for row in rows[i:i + per]:
                 for j, cell in enumerate(row):

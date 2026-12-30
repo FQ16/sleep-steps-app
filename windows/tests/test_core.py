@@ -96,8 +96,13 @@ class TestPdf(Base):
         self.assertTrue(Path(pdf.word_to_pdf(str(wp), str(self.out))["outputs"][0]).exists())
         from openpyxl import Workbook
         wb = Workbook(); wb.active.append(["أ", "ب"]); wb.active.append([1, 2])
-        xp = self.dir / "x.xlsx"; wb.save(str(xp))
+        xp = self.dir / "x.xlsx"; wb.save(str(xp)); wb.close()
         self.assertTrue(Path(pdf.excel_to_pdf(str(xp), str(self.out))["outputs"][0]).exists())
+        from core.preset_tools import read_document_text
+        self.assertIn("أ", read_document_text(str(xp)))
+        # على ويندوز يفشل هذا الحذف بـ WinError 32 إن بقي المصنف مفتوحًا
+        xp.unlink()
+        self.assertFalse(xp.exists())
         from pptx import Presentation
         prs = Presentation(); slide = prs.slides.add_slide(prs.slide_layouts[6])
         box = slide.shapes.add_textbox(0, 0, 3000000, 500000)

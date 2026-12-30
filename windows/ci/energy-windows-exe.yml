@@ -1,6 +1,7 @@
 name: ENERGY Windows EXE
 
-# يبني ملف ويندوز التنفيذي الواحد على ويندوز حقيقي، يختبر الملف
+# يبني ملف ويندوز التنفيذي الواحد على ويندوز حقيقي، يجلب محرك
+# الوسائط المضمّن قبل الاختبارات حتى يكتمل عدد الأدوات، يختبر الملف
 # نفسه، ويرفعه مع بصمته ناتجًا. عند دفع وسم إصدار ينشره إصدارًا
 # رسميًا يصل إليه المحدّث الداخلي في التطبيق.
 on:
@@ -30,6 +31,13 @@ jobs:
       - name: Restore brand assets from encoded copies
         shell: pwsh
         run: python windows/build/restore_assets.py
+      - name: Fetch bundled media engine before tests
+        shell: pwsh
+        run: |
+          python windows/build/build_exe.py --fetch-ffmpeg-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path windows/bin/ffmpeg.exe)) { exit 1 }
+          windows/bin/ffmpeg.exe -version | Select-Object -First 1
       - name: Run updater and core tests
         shell: pwsh
         env:
