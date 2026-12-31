@@ -1309,7 +1309,12 @@ enum PDFTools {
     static func renderPageImage(_ page: PDFPage, scale: CGFloat) -> UIImage {
         let bounds = page.bounds(for: .mediaBox)
         let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        // مقياس صريح واحد: مقياس الشاشة الافتراضي كان يجعل أبعاد
+        // البكسلات تختلف عن مقاس الصورة المطلوب بلا داعٍ
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
         return renderer.image { ctx in
             UIColor.white.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
@@ -2569,7 +2574,49 @@ enum PDFTools {
     /// هذا معيار ما يراه المستخدم، لا نوع تعليق قد يسقط عند
     /// الحفظ أو يعود بصيغة لا تطابق فحصنا.
     private static func pageShowsHighlight(_ page: PDFPage) -> Bool {
-        let image = renderPageImage(page, scale: 1)
+        // رسم الصفحة وحده لا يشمل التعليقات، بينما عارض المستندات
+        // يعرضها للمستخدم، فنرسم تعليقات التظليل الصفراء فوق
+        // الصورة كما تظهر له فعلًا قبل فحص البكسلات
+        let bounds = page.bounds(for: .mediaBox)
+        let scale: CGFloat = 2
+        let base = renderPageImage(page, scale: scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: base.size,
+                                               format: format)
+        let image = renderer.image { ctx in
+            base.draw(at: .zero)
+            for annotation in page.annotations
+            where annotation.shouldDisplay {
+                guard ["Highlight", "Square", "FreeText"]
+                    .contains(annotation.type) else { continue }
+                let color = annotation.type == "Square"
+                    ? (annotation.interiorColor ?? annotation.color)
+                    : annotation.color
+                var red: CGFloat = 0
+                var green: CGFloat = 0
+                var blue: CGFloat = 0
+                var alpha: CGFloat = 0
+                guard color.getRed(&red, green: &green, blue: &blue,
+                                   alpha: &alpha),
+                      alpha > 0.05, red > 0.7, green > 0.55,
+                      blue < red - 0.25 else { continue }
+                let rect = annotation.bounds
+                guard rect.width >= 2, rect.height >= 2 else { continue }
+                let drawn = CGRect(
+                    x: (rect.minX - bounds.minX) * scale,
+                    y: base.size.height
+                        - (rect.maxY - bounds.minY) * scale,
+                    width: rect.width * scale,
+                    height: rect.height * scale)
+                ctx.cgContext.setBlendMode(.multiply)
+                UIColor(red: 1, green: 0.85, blue: 0, alpha: 1)
+                    .setFill()
+                UIRectFill(drawn)
+                ctx.cgContext.setBlendMode(.normal)
+            }
+        }
         guard let cg = image.cgImage else { return false }
         let width = cg.width
         let height = cg.height
@@ -2588,15 +2635,18 @@ enum PDFTools {
             let red = Int(pixels[offset])
             let green = Int(pixels[offset + 1])
             let blue = Int(pixels[offset + 2])
-            // أصفر شفاف فوق أبيض أو فوق نص: أحمر وأخضر عاليان
-            // وأزرق أوطأ منهما بفارق واضح
-            if red > 200, green > 180, blue < red - 40, blue < green - 25 {
+            // أصفر التظليل فوق أبيض أو فوق نص: أحمر وأخضر عاليان
+            // وأزرق أوطأ منهما بفارق واضح لا تصنعه الصفحة العادية
+            if red > 180, green > 150, blue < red - 50,
+               blue < green - 30 {
                 yellow += 1
-                if yellow >= 40 { return true }
+                // ستون بكسلًا بمقياس مضاعف تعادل رقعة مرئية
+                // حقيقية، لا بقعة نقطتين لا يراها أحد
+                if yellow >= 60 { return true }
             }
-            offset += 16
+            offset += 4
         }
-        return yellow >= 40
+        return yellow >= 60
     }
 
     static func highlight(_ url: URL, term: String) throws -> (URL, String) {
@@ -2614,6 +2664,28 @@ enum PDFTools {
                 spots.append((doc.index(for: page), sel.bounds(for: page)))
             }
         }
+        // تحديد بلا حروف مرسومة، ككلمة في طبقة نص خفية، يرجع
+        // بحدود صفرية عند أصل الصفحة، فكانت الأساليب كلها ترسم
+        // بقعة نقطتين خارج الصفحة أو عند حافتها ولا يظهر أصفر
+        // أبدًا. الموضع الصالح وحده يبقى، وغيره يسقط إلى
+        // الاحتياطات التالية بدل أن يحجبها
+        func sanitized(
+            _ list: [(index: Int, rect: CGRect)]
+        ) -> [(index: Int, rect: CGRect)] {
+            list.compactMap { spot in
+                guard spot.index >= 0, spot.index < doc.pageCount,
+                      let page = doc.page(at: spot.index)
+                else { return nil }
+                let bounds = page.bounds(for: .mediaBox)
+                let rect = spot.rect.intersection(bounds)
+                guard rect.width >= 4, rect.height >= 4,
+                      rect.minX.isFinite, rect.minY.isFinite
+                else { return nil }
+                return (spot.index, rect.insetBy(dx: -3, dy: -2)
+                    .intersection(bounds))
+            }
+        }
+        spots = sanitized(spots)
         if spots.isEmpty {
             // احتياط قراءة الصور بكل المرشحات وبمقياسين، لا أول
             // مرشح فقط كما كان، فكلمة يقرأها مرشح ثانٍ لا تضيع
@@ -2638,6 +2710,21 @@ enum PDFTools {
                     }
                 }
             }
+        }
+        spots = sanitized(spots)
+        if spots.isEmpty {
+            // حدود تعليق يحمل الكلمة موضع حقيقي يراه المستخدم،
+            // قبل اللجوء إلى شريط طبقة النص العام
+            for index in 0..<doc.pageCount {
+                guard let page = doc.page(at: index) else { continue }
+                for annotation in page.annotations {
+                    guard let contents = annotation.contents,
+                          canonicalArabicContains(contents, term: term)
+                    else { continue }
+                    spots.append((index, annotation.bounds))
+                }
+            }
+            spots = sanitized(spots)
         }
         let pageTexts = (0..<doc.pageCount).map { index in
             doc.page(at: index).map { pageExtractedText($0) } ?? ""
@@ -2702,24 +2789,24 @@ enum PDFTools {
                         annotation = PDFAnnotation(
                             bounds: rect, forType: .square,
                             withProperties: nil)
-                        annotation.interiorColor = UIColor.systemYellow
-                            .withAlphaComponent(0.45)
-                        annotation.color = UIColor.systemYellow
-                            .withAlphaComponent(0.45)
+                        annotation.interiorColor = UIColor(
+                            red: 1, green: 0.85, blue: 0, alpha: 0.55)
+                        annotation.color = UIColor(
+                            red: 1, green: 0.85, blue: 0, alpha: 0.55)
                     case "freeText":
                         annotation = PDFAnnotation(
                             bounds: rect, forType: .freeText,
                             withProperties: nil)
                         annotation.font = UIFont.systemFont(ofSize: 6)
                         annotation.fontColor = UIColor.clear
-                        annotation.color = UIColor.systemYellow
-                            .withAlphaComponent(0.55)
+                        annotation.color = UIColor(
+                            red: 1, green: 0.85, blue: 0, alpha: 0.85)
                     default:
                         annotation = PDFAnnotation(
                             bounds: rect, forType: .highlight,
                             withProperties: nil)
-                        annotation.color = UIColor.systemYellow
-                            .withAlphaComponent(0.55)
+                        annotation.color = UIColor(
+                            red: 1, green: 0.85, blue: 0, alpha: 0.85)
                     }
                     annotation.contents = term
                     page.addAnnotation(annotation)
@@ -2750,8 +2837,15 @@ enum PDFTools {
                         y: size.height - rect.maxY,
                         width: max(2, rect.width),
                         height: max(2, rect.height))
-                    UIColor.systemYellow.withAlphaComponent(alpha).setFill()
+                    // مزج مضاعف بأصفر صريح: الأبيض يصفرّ بوضوح
+                    // والحروف السوداء تبقى سوداء مقروءة، كقلم
+                    // التظليل الحقيقي، لا شفافية باهتة قد تختفي
+                    let cg = UIGraphicsGetCurrentContext()
+                    cg?.setBlendMode(.multiply)
+                    UIColor(red: 1, green: 0.85, blue: 0,
+                            alpha: max(alpha, 0.9)).setFill()
                     UIRectFill(drawn)
+                    cg?.setBlendMode(.normal)
                 }
             }
             guard let out = PDFDocument(data: baked) else { return nil }
@@ -2775,8 +2869,12 @@ enum PDFTools {
                 guard let page = doc.page(at: index) else { return nil }
                 let bounds = page.bounds(for: .mediaBox)
                 let base = renderPageImage(page, scale: 2)
-                let renderer = UIGraphicsImageRenderer(size: base.size)
-                let painted = renderer.image { _ in
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                format.opaque = true
+                let renderer = UIGraphicsImageRenderer(
+                    size: base.size, format: format)
+                let painted = renderer.image { ctx in
                     base.draw(at: .zero)
                     let sx = bounds.width > 0
                         ? base.size.width / bounds.width : 1
@@ -2789,9 +2887,11 @@ enum PDFTools {
                                 - (spot.rect.maxY - bounds.minY) * sy,
                             width: max(2, spot.rect.width * sx),
                             height: max(2, spot.rect.height * sy))
-                        UIColor.systemYellow.withAlphaComponent(0.5)
+                        ctx.cgContext.setBlendMode(.multiply)
+                        UIColor(red: 1, green: 0.85, blue: 0, alpha: 1)
                             .setFill()
-                        UIRectFill(rect)
+                        UIRectFill(rect.insetBy(dx: -4, dy: -3))
+                        ctx.cgContext.setBlendMode(.normal)
                     }
                 }
                 guard let imagePage = PDFPage(image: painted) else {
