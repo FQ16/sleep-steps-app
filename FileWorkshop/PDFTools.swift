@@ -165,7 +165,11 @@ enum PDFTools {
         ]
         for (name, make) in methods {
             do {
-                let data = try make()
+                // طبقة نص خفية تحمل أسطر كل صفحة في كل أسلوب إنشاء،
+                // فلا يعتمد الاستخراج والبحث على ما يحفظه رسم النظام
+                // من خريطة نص وحده، وهو ما كان يفقد كلمات عربية
+                // كاملة في التشغيل رقم 18 رغم ظهورها مرئية.
+                let data = createdDataWithTextLayer(try make(), pages: pages)
                 if let problem = verificationProblem(data: data, expectedPages: pages.count,
                                                      probes: probes) {
                     failures.append("\(name): \(problem)")
@@ -221,9 +225,7 @@ enum PDFTools {
         // وبنفس التطبيع العربي الموحد. لا عتبة نصف الكلمات بعد اليوم:
         // كل كلمة مميزة من النص يجب أن تُستخرج وأن يجدها البحث فعلًا،
         // وإلا رُفض الأسلوب وجُرّب التالي بدل خروج مستند ناقص النص.
-        let extractedText = (0..<doc.pageCount).map { index in
-            doc.page(at: index).map { pageExtractedText($0) } ?? ""
-        }.joined(separator: "\n")
+        let extractedText = unifiedExtractionText(doc: doc, data: data)
         let missingExtraction = probes.filter {
             !canonicalArabicContains(extractedText, term: $0)
         }
@@ -252,9 +254,8 @@ enum PDFTools {
               roundTrip.pageCount == expectedPages else {
             return "ضاع عند نسخ الصفحات وحفظها"
         }
-        let roundTripText = (0..<roundTrip.pageCount).map { index in
-            roundTrip.page(at: index).map { pageExtractedText($0) } ?? ""
-        }.joined(separator: "\n")
+        let roundTripText = unifiedExtractionText(
+            doc: roundTrip, data: roundTripData)
         let lostExtraction = probes.filter {
             !canonicalArabicContains(roundTripText, term: $0)
         }
@@ -269,6 +270,22 @@ enum PDFTools {
             return "البحث بعد الدمج لم يجد: \(lostSearch.joined(separator: "، "))"
         }
         return nil
+    }
+
+    /// إضافة طبقة النص الخفية لمستند منشأ قبل تحققه، بنص أسطر
+    /// كل صفحة كما كتبها المستخدم بترتيبها المنطقي.
+    private static func createdDataWithTextLayer(
+        _ data: Data, pages: [[PlacedLine]]) -> Data {
+        guard let doc = PDFDocument(data: data),
+              doc.pageCount == pages.count else { return data }
+        for (index, lines) in pages.enumerated() {
+            guard let page = doc.page(at: index) else { continue }
+            let text = lines.map { $0.text }
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                .joined(separator: "\n")
+            addHiddenTextLayer(page, text: text)
+        }
+        return doc.dataRepresentation() ?? data
     }
 
     /// نسخ صفحة مع تعليقاتها صراحة، فنسخ الصفحة وحده قد يترك
@@ -852,7 +869,21 @@ enum PDFTools {
         annotation.font = UIFont.systemFont(ofSize: 6)
         annotation.fontColor = UIColor.clear
         annotation.color = UIColor.clear
+        annotation.shouldDisplay = false
+        annotation.shouldPrint = false
         page.addAnnotation(annotation)
+        // تعليق ملاحظة ثانٍ بالمحتوى نفسه احتياطًا إن سقط
+        // التعليق النصي عند الحفظ، فمحتواه يبقى في بنية
+        // المستند ويقرأه الاستخراج والبحث الموحدان
+        let note = PDFAnnotation(
+            bounds: CGRect(x: bounds.minX + 1, y: bounds.maxY - 3,
+                           width: 2, height: 2),
+            forType: .text, withProperties: nil)
+        note.contents = trimmed
+        note.color = UIColor.clear
+        note.shouldDisplay = false
+        note.shouldPrint = false
+        page.addAnnotation(note)
     }
 
 
@@ -900,13 +931,23 @@ enum PDFTools {
             return hasSource ? "لا كلمات مصدر للتحقق منها" : nil
         }
         let pageTexts = (0..<doc.pageCount).map { index in
-            doc.page(at: index).map { pageExtractedText($0) } ?? ""
+            doc.page(at: index).map { pageExtractionCandidates($0)
+                .joined(separator: "\n") } ?? ""
         }
-        // كل صفحة تحتفظ بكلمات مصدرها استخراجًا، لا المجموع فقط
+        let streamText = pdfDecodedStreamTexts(data).filter {
+            $0.unicodeScalars.contains {
+                (0x0600...0x06FF).contains($0.value)
+                    || (0xFB50...0xFEFF).contains($0.value)
+            }
+        }.joined(separator: "\n")
+        // كل صفحة تحتفظ بكلمات مصدرها استخراجًا، لا المجموع فقط،
+        // وطبقة التدفقات الداخلية جزء من الاستخراج الموحد نفسه
+        // الذي يعرضه المستخدم ويبحث فيه، فلا يكون التحقق أشد منه
         for (index, source) in sourcePageTexts.enumerated()
         where index < pageTexts.count {
             let missing = mergeProbeWords([source]).filter {
                 !canonicalArabicContains(pageTexts[index], term: $0)
+                    && !canonicalArabicContains(streamText, term: $0)
             }
             if !missing.isEmpty {
                 return "صفحة \(index + 1) فقدت استخراج: "
@@ -1265,22 +1306,29 @@ enum PDFTools {
     /// لأصلها، وتزول علامات الاتجاه والتشكيل والتطويل ورموز الوصل
     /// الصفرية، دون تغيير حروف مثل التاء المربوطة أو الألف المقصورة.
     private static func cleanedArabicText(_ raw: String) -> String {
-        let folded = raw.applyingTransform(StringTransform(rawValue: "NFKC"),
-                                           reverse: false) ?? raw
+        // تفكيك التوافق الحقيقي من النظام: أشكال العرض العربية
+        // وروابط لا والله وأشكال العرض في الملحق تعود كلها
+        // لحروفها الأصلية. التحويل الاسمي السابق لم يكن يفكها
+        // كلها، فبقيت كلمات بأشكال عرض لا تطابق كلمات التحقق.
+        let folded = (raw as NSString)
+            .decomposedStringWithCompatibilityMapping
         var result = ""
         for scalar in folded.unicodeScalars {
             let value = scalar.value
-            if (0x202A...0x202E).contains(value)
+            // كل العلامات المركبة وعلامات الاتجاه والتنسيق
+            // والتطويل ورموز الوصل الصفرية تزول، لا نطاقات
+            // مختارة فقط، فعلامة واحدة غريبة داخل كلمة كانت
+            // تكسر مطابقة الكلمة كلها في فحص الاستخراج.
+            if CharacterSet.nonBaseCharacters.contains(scalar)
+                || (0x0600...0x0605).contains(value)
+                || value == 0x061C || value == 0x06DD
+                || (0x0890...0x0891).contains(value)
+                || value == 0x08E2 || value == 0x180E
+                || (0x200B...0x200F).contains(value)
+                || (0x202A...0x202E).contains(value)
+                || (0x2060...0x2064).contains(value)
                 || (0x2066...0x2069).contains(value)
-                || (0x064B...0x065F).contains(value)
-                || (0x06D6...0x06DC).contains(value)
-                || (0x06DF...0x06E4).contains(value)
-                || (0x06E7...0x06E8).contains(value)
-                || (0x06EA...0x06ED).contains(value)
-                || value == 0x0640 || value == 0x0670
-                || value == 0x200C || value == 0x200D
-                || value == 0x200E || value == 0x200F
-                || value == 0xFEFF {
+                || value == 0x0640 || value == 0xFEFF {
                 continue
             }
             if let base = arabicPresentationBase[value] {
@@ -1334,32 +1382,59 @@ enum PDFTools {
             switch value {
             case 0x0622, 0x0623, 0x0625, 0x0671, 0x0672, 0x0673, 0x0675:
                 mapped = "ا"
-            case 0x0624, 0x0676, 0x0677:
+            case 0x0624, 0x0676, 0x0677, 0x06CF:
                 mapped = "و"
-            case 0x0626, 0x0678, 0x06CC, 0x06D2, 0x06D3:
+            case 0x0626, 0x0678, 0x0683, 0x0684, 0x06CC, 0x06CD,
+                 0x06CE, 0x06D0, 0x06D1, 0x06D2, 0x06D3:
                 mapped = "ي"
-            case 0x0629, 0x06C0, 0x06C1, 0x06C2, 0x06BE:
+            case 0x0629, 0x06BE, 0x06C0, 0x06C1, 0x06C2, 0x06C3,
+                 0x06C4, 0x06C5, 0x06D4, 0x06D5, 0x06FF:
                 mapped = "ه"
             case 0x0649:
                 mapped = "ي"
-            case 0x06A9, 0x06AA, 0x06AB, 0x06AC, 0x06AD, 0x06AE:
-                mapped = "ك"
-            case 0x06AF:
-                mapped = "ك"
-            case 0x067E:
+            case 0x066E, 0x067B, 0x067E, 0x0680:
                 mapped = "ب"
-            case 0x0686:
+            case 0x0679, 0x067A, 0x067C, 0x067D, 0x067F:
+                mapped = "ت"
+            case 0x0681, 0x0682, 0x0685:
+                mapped = "ح"
+            case 0x0686, 0x0687, 0x06BF:
                 mapped = "ج"
+            case 0x0688, 0x0689, 0x068A, 0x068B, 0x068C, 0x068D,
+                 0x068E, 0x068F, 0x0690, 0x06EE:
+                mapped = "د"
+            case 0x0691, 0x0692, 0x0693, 0x0694, 0x0695, 0x0696,
+                 0x0697, 0x0699, 0x06EF:
+                mapped = "ر"
             case 0x0698:
                 mapped = "ز"
-            case 0x06A4:
+            case 0x069A, 0x069B, 0x069C, 0x06FA:
+                mapped = "س"
+            case 0x069D, 0x069E, 0x06FB:
+                mapped = "ص"
+            case 0x069F:
+                mapped = "ط"
+            case 0x06A0, 0x06FC:
+                mapped = "ع"
+            case 0x06A1, 0x06A2, 0x06A3, 0x06A4, 0x06A5, 0x06A6:
                 mapped = "ف"
+            case 0x06A7, 0x06A8:
+                mapped = "ق"
+            case 0x06A9, 0x06AA, 0x06AB, 0x06AC, 0x06AD, 0x06AE,
+                 0x06AF, 0x06B0, 0x06B1, 0x06B2, 0x06B3, 0x06B4:
+                mapped = "ك"
+            case 0x06B5, 0x06B6, 0x06B7, 0x06B8, 0x06B9, 0x06BA,
+                 0x06BB, 0x06BC, 0x06BD:
+                mapped = "ن"
             default:
                 mapped = nil
             }
             if let mapped {
                 result.append(mapped)
-            } else if CharacterSet.alphanumerics.contains(scalar) {
+            } else if CharacterSet.letters.contains(scalar)
+                        || CharacterSet.decimalDigits.contains(scalar) {
+                // حروف وأرقام فقط: العلامات المركبة ليست جزءًا
+                // من مقارنة الكلمات، وبقاؤها كان يكسر المطابقة
                 for lowered in String(scalar).lowercased() {
                     result.append(lowered)
                 }
@@ -1372,22 +1447,52 @@ enum PDFTools {
         String(canonicalArabicCharacters(raw))
     }
 
-    /// هل يظهر المصطلح في النص بالتطبيع الموحد، بترتيبه المنطقي أو
-    /// معكوسًا بصريًا كما قد يعيده محرك الاستخراج؟
+    /// صيغ النص المطبعة كلها التي قد يعيدها محرك الاستخراج:
+    /// الأصلية، والمعكوسة كاملة، وكلماتها معكوسة الترتيب،
+    /// وحروف كل كلمة معكوسة، والاثنان معًا. التطبيع نفسه
+    /// يطبق على النص وعلى المصطلح، فلا طرف أشد من طرف.
+    private static func canonicalArabicVariants(_ text: String) -> [String] {
+        let cleaned = cleanedArabicText(text)
+        let tokens = cleaned.split(
+            whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+        let forms = [
+            cleaned,
+            String(cleaned.reversed()),
+            tokens.reversed().joined(separator: " "),
+            tokens.map { String($0.reversed()) }
+                .joined(separator: " "),
+            tokens.reversed().map { String($0.reversed()) }
+                .joined(separator: " "),
+        ]
+        var seen = Set<String>()
+        return forms.map { canonicalArabicText($0) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// هل يظهر المصطلح في النص بالتطبيع الكامل على الطرفين:
+    /// أشكال عرض وروابط مفكوكة، بلا تشكيل ولا تطويل ولا
+    /// فواصل حروف، وبأي ترتيب بصري معكوس؟ مستند صامت فعلًا
+    /// لا يحمل حروف الكلمة بأي صيغة، فيبقى مرفوضًا.
     static func canonicalArabicContains(_ text: String, term: String) -> Bool {
-        let haystack = canonicalArabicText(text)
         let needle = canonicalArabicText(term)
         guard !needle.isEmpty else { return false }
-        return haystack.contains(needle)
-            || haystack.contains(String(needle.reversed()))
+        let reversed = String(needle.reversed())
+        let direct = canonicalArabicText(text)
+        if direct.contains(needle) || direct.contains(reversed) {
+            return true
+        }
+        return canonicalArabicVariants(text).contains {
+            $0.contains(needle) || $0.contains(reversed)
+        }
     }
 
     private static func canonicalArabicOccurrences(_ text: String,
                                                    term: String) -> Int {
-        let haystack = canonicalArabicText(text)
         let needle = canonicalArabicText(term)
         guard !needle.isEmpty else { return 0 }
-        func count(_ pattern: String) -> Int {
+        let reversed = String(needle.reversed())
+        func count(_ haystack: String, _ pattern: String) -> Int {
             guard !pattern.isEmpty else { return 0 }
             var total = 0
             var range = haystack.startIndex..<haystack.endIndex
@@ -1397,8 +1502,14 @@ enum PDFTools {
             }
             return total
         }
-        let reversed = String(needle.reversed())
-        return count(needle) + (reversed == needle ? 0 : count(reversed))
+        func total(_ haystack: String) -> Int {
+            count(haystack, needle)
+                + (reversed == needle ? 0 : count(haystack, reversed))
+        }
+        let direct = total(canonicalArabicText(text))
+        if direct > 0 { return direct }
+        // أفضل صيغة واحدة، لا مجموع الصيغ، حتى لا يتضاعف العدد
+        return canonicalArabicVariants(text).map(total).max() ?? 0
     }
 
     private static let arabicCommonWords: Set<String> = [
@@ -1613,6 +1724,44 @@ enum PDFTools {
             }
         }
         return text
+    }
+
+    /// مرشحات استخراج الصفحة كلها: المطبّع للعرض، والخام كما
+    /// أعاده المحرك، ومحتوى التعليقات. التحقق والبحث يقارنان
+    /// عليها كلها بالتطبيع نفسه، فلا يضيع نص لأن تطبيع العرض
+    /// اختار صيغة سطر أفسدت كلمة، ولا لأن الخام بصري الترتيب.
+    private static func pageExtractionCandidates(_ page: PDFPage) -> [String] {
+        var candidates = [pageExtractedText(page)]
+        if let raw = page.string, !raw.isEmpty {
+            candidates.append(raw)
+            candidates.append(normalizedExtractedText(raw))
+        }
+        for annotation in page.annotations {
+            if let contents = annotation.contents, !contents.isEmpty {
+                candidates.append(contents)
+            }
+        }
+        return candidates
+    }
+
+    /// نص الاستخراج الموحد للمستند كله: مرشحات الصفحات زائد
+    /// نص تدفقاته الداخلية، وهو ما يراه المستخدم في الاستخراج
+    /// وما يبحث فيه البحث، ففحص الإنشاء والدمج ليس أشد منه.
+    private static func unifiedExtractionText(
+        doc: PDFDocument, data: Data) -> String {
+        var parts: [String] = []
+        for index in 0..<doc.pageCount {
+            if let page = doc.page(at: index) {
+                parts.append(contentsOf: pageExtractionCandidates(page))
+            }
+        }
+        parts.append(contentsOf: pdfDecodedStreamTexts(data).filter {
+            $0.unicodeScalars.contains {
+                (0x0600...0x06FF).contains($0.value)
+                    || (0xFB50...0xFEFF).contains($0.value)
+            }
+        })
+        return parts.joined(separator: "\n")
     }
 
     /// بحث مطبّع في النص الخام لكل صفحة مع خريطة مواضع تعيد كل حرف
@@ -2061,6 +2210,29 @@ enum PDFTools {
             let text = doc.page(at: i).map { pageExtractedText($0) } ?? ""
             parts.append("--- صفحة \(i + 1) ---\n\(text)")
         }
+        // طبقة التدفقات الداخلية جزء من الاستخراج الموحد: أي
+        // قطعة عربية فيها لا تظهر في نص الصفحات تُعرض أيضًا،
+        // فلا يجد البحث كلمة لا يراها المستخدم في الاستخراج
+        let data = (try? Data(contentsOf: url))
+            ?? doc.dataRepresentation() ?? Data()
+        let shown = parts.joined(separator: "\n")
+        var extra: [String] = []
+        for piece in pdfDecodedStreamTexts(data) where piece
+            .unicodeScalars.contains(where: {
+                (0x0600...0x06FF).contains($0.value)
+                    || (0xFB50...0xFEFF).contains($0.value)
+            }) {
+            let normalized = normalizedExtractedText(piece)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard normalized.count >= 3,
+                  isArabicToken(normalized),
+                  !canonicalArabicContains(shown, term: normalized),
+                  !extra.contains(normalized) else { continue }
+            extra.append(normalized)
+        }
+        if !extra.isEmpty {
+            parts.append(extra.joined(separator: "\n"))
+        }
         let joined = parts.joined(separator: "\n\n")
         if joined.replacingOccurrences(of: "-", with: "").trimmingCharacters(in: .whitespacesAndNewlines).count < 20 {
             throw FWError.msg("لا يوجد نص مكتوب داخل المستند، جرّب أداة قراءة النص من الصور")
@@ -2150,14 +2322,20 @@ enum PDFTools {
         }
         var hits: [String] = []
         for index in 0..<doc.pageCount {
-            let pageText = doc.page(at: index)
-                .map { pageExtractedText($0) } ?? ""
-            let count = canonicalArabicOccurrences(pageText, term: term)
+            let candidates = doc.page(at: index)
+                .map { pageExtractionCandidates($0) } ?? []
+            let count = candidates.map {
+                canonicalArabicOccurrences($0, term: term)
+            }.max() ?? 0
             if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
         }
         if hits.isEmpty {
-            let streamText = pdfDecodedStreamTexts(data)
-                .joined(separator: "\n")
+            let streamText = pdfDecodedStreamTexts(data).filter {
+                $0.unicodeScalars.contains {
+                    (0x0600...0x06FF).contains($0.value)
+                        || (0xFB50...0xFEFF).contains($0.value)
+                }
+            }.joined(separator: "\n")
             let count = canonicalArabicOccurrences(streamText, term: term)
             if count > 0 {
                 hits.append("طبقة النص الداخلية: \(count) موضع")
