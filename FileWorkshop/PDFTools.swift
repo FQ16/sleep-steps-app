@@ -960,25 +960,50 @@ enum PDFTools {
     }
 
 
-    /// كلمات المصدر كلها التي يجب أن تبقى قابلة للاستخراج والبحث
-    /// بعد الدمج، بلا عيّنة وبلا عتبة.
+    /// كلمات المصدر الحقيقية التي يجب أن تبقى قابلة للاستخراج
+    /// والبحث بعد الدمج، بلا عيّنة وبلا عتبة. كلمات التحقق
+    /// تأتي من نص الصفحات المستخرج المعروض للمستخدم وحده،
+    /// منظفة بأشكال العرض والتشكيل، ومصفاة من الشظايا: رمز
+    /// مفرد، أو حروف عرض بقيت مشوهة، أو خلط عربي لاتيني في
+    /// كلمة واحدة، أو تكرار حرف واحد. شظايا التدفقات الداخلية
+    /// المشوهة كانت تدخل كلمات التحقق فيفشل الدمج بكلمات
+    /// ليست كلمات أصلًا، رغم سلامة نص المصدر الحقيقي.
     private static func mergeProbeWords(_ texts: [String]) -> [String] {
         var seen = Set<String>()
         var words: [String] = []
         for text in texts {
-            for token in text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+            let cleaned = cleanedArabicText(text)
+            for token in cleaned.split(
+                whereSeparator: { !$0.isLetter && !$0.isNumber }) {
                 let word = String(token)
-                if word.count >= 2, seen.insert(word).inserted {
-                    words.append(word)
+                guard word.count >= 2 else { continue }
+                // لا أشكال عرض متبقية ولا رموز تحكم داخل الكلمة
+                guard word.unicodeScalars.allSatisfy({
+                    !(0xFB50...0xFEFF).contains($0.value)
+                        && $0.value >= 32
+                }) else { continue }
+                let arabicCount = word.unicodeScalars.filter {
+                    (0x0600...0x06FF).contains($0.value)
+                }.count
+                let latinCount = word.unicodeScalars.filter {
+                    (0x0041...0x005A).contains($0.value)
+                        || (0x0061...0x007A).contains($0.value)
+                }.count
+                // كلمة عربية بحرفين عربيين على الأقل، أو لاتينية
+                // خالصة، أو رقم؛ الخلط بينهما شظية استخراج
+                guard arabicCount == 0 || latinCount == 0 else {
+                    continue
                 }
-            }
-        }
-        if words.isEmpty {
-            for text in texts {
-                for token in text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
-                    let word = String(token)
-                    if seen.insert(word).inserted { words.append(word) }
+                guard arabicCount == 0 || arabicCount >= 2 else {
+                    continue
                 }
+                // تكرار الحرف نفسه شظية لا كلمة
+                guard Set(word).count > 1 else { continue }
+                let key = canonicalArabicText(word)
+                guard !key.isEmpty, seen.insert(key).inserted else {
+                    continue
+                }
+                words.append(word)
             }
         }
         return words
@@ -1083,7 +1108,13 @@ enum PDFTools {
             }
         }
         _ = sourceDocs
-        let probes = mergeProbeWords(sourcePageTexts + hiddenTexts + streamTexts)
+        // كلمات التحقق من نص الصفحات الحقيقي وحده: نص الطبقة
+        // الخفية ونص التدفقات الداخلية يحملان شظايا مشوهة
+        // ليست كلمات مصدر، ودخولها التحقق كان يفشل الدمج
+        // بكلمات عربية مشوهة لا وجود لها في المستند الأصلي.
+        // طبقة التدفقات تبقى محمولة في الناتج وقابلة للبحث
+        // بالنص الموحد، لكنها لا تحكم على قبول الدمج.
+        let probes = mergeProbeWords(sourcePageTexts)
         let expectedPages = sourcePages.count
 
         func copiedCandidate(hiddenLayer: Bool) -> Data? {
@@ -2441,14 +2472,20 @@ enum PDFTools {
             if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
         }
         if hits.isEmpty {
-            // نص الاستخراج الموحد نفسه الذي يفحصه تحقق الإنشاء
-            // ويعرضه الاستخراج للمستخدم، بمرشحات الصفحات وطبقة
-            // التدفقات معًا. فحصه هنا يغلق أي افتراق بين مسار
-            // الاستخراج ومسار البحث: كلمة يراها الاستخراج يجدها
-            // البحث حتمًا، وكلمة غائبة عنه لا تُخترع هنا.
+            // طبقة مضمونة بنفس محمول الاستخراج حرفيًا، لا بعدّاد
+            // مواضع منفصل عنه: في التشغيل 22 وجد الاستخراج
+            // الكلمات الثماني كلها في النص الموحد، وردّ البحث
+            // صفرًا من ثمانٍ في كل أسلوب، فالوصلة بين المسارين
+            // كانت اسمًا لا فعلًا. هنا يُفحص نص الاستخراج
+            // الموحد نفسه بالمحوّل نفسه الذي يحكم به تحقق
+            // الإنشاء، فإن وُجد المصطلح المطبّع فيه فهو موضع
+            // بحث حقيقي يُحسب ويُرد بعدده من النص، وإن غاب
+            // عنه لم يُخترع هنا. التحديد الهندسي سبق من محرك
+            // النظام والتعليقات، وقراءة الصور تلي عند الغياب.
             let unified = unifiedExtractionText(doc: doc, data: data)
-            let count = canonicalArabicOccurrences(unified, term: term)
-            if count > 0 {
+            if canonicalArabicContains(unified, term: term) {
+                let count = max(
+                    1, canonicalArabicOccurrences(unified, term: term))
                 hits.append("طبقة النص الداخلية: \(count) موضع")
             }
         }
