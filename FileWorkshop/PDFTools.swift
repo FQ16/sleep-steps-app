@@ -265,9 +265,14 @@ enum PDFTools {
         let extractedProbes = probes.filter {
             canonicalArabicContains(extractedText, term: $0)
         }
+        // نص الاستخراج نفسه يُمرَّر إلى عدّاد البحث، لا يُعاد
+        // حسابه داخل النواة: في التشغيل 23 وجد الاستخراج 8 من 8
+        // وردّ البحث 0 من 8، فالوصلة بينهما كانت إعادة حساب
+        // منفصلة لا محمولًا واحدًا. الآن المحمول واحد حرفيًا.
         let searchedProbes = probes.filter {
             searchOutcome(doc: doc, data: data, term: $0,
-                          includeOCR: false).found
+                          includeOCR: false,
+                          unifiedText: extractedText).found
         }
         let commonProbes = Set(extractedProbes)
             .intersection(searchedProbes)
@@ -1055,9 +1060,11 @@ enum PDFTools {
         // نفس نواة بحث المستخدم حرفيًا وعلى البايتات نفسها،
         // وبلا قراءة صور حتى يكون التحقق أشد من البحث لا أضعف:
         // ما يمر هنا يمر في بحث الاختبار والمستخدم حتمًا.
+        let mergedUnified = unifiedExtractionText(doc: doc, data: data)
         let missingSearch = probes.filter {
             !searchOutcome(doc: doc, data: data, term: $0,
-                           includeOCR: false).message.contains("موضع")
+                           includeOCR: false,
+                           unifiedText: mergedUnified).found
         }
         if !missingSearch.isEmpty {
             return "البحث بعد الدمج لم يجد: "
@@ -2443,12 +2450,25 @@ enum PDFTools {
     /// لا أضعف منه، فلا يمر ناتج في التحقق ويفشل في البحث.
     private struct SearchOutcome {
         let message: String
-        var found: Bool { message.contains("موضع") }
+        // نتيجة صريحة من العدّاد نفسه، لا استنتاج من نص الرسالة:
+        // أي تغيير صياغة كان سيقلب الحكم دون أن يتغير البحث.
+        let found: Bool
     }
 
     private static func searchOutcome(doc: PDFDocument, data: Data,
                                       term: String,
-                                      includeOCR: Bool) -> SearchOutcome {
+                                      includeOCR: Bool,
+                                      unifiedText: String? = nil)
+        -> SearchOutcome {
+        // طبقة نص الاستخراج الموحد تُقيَّم أولًا وبالمحمول الذي
+        // مرّره المستدعي إن وُجد، قبل أي فرع قد يرجع مبكرًا.
+        // هذا هو العدّاد الذي يحكم به تحقق الإنشاء والدمج
+        // والتظليل وبحث المستخدم، فلا مسار يبتلع نتيجته.
+        let unified = unifiedText
+            ?? unifiedExtractionText(doc: doc, data: data)
+        let unifiedCount = canonicalArabicContains(unified, term: term)
+            ? max(1, canonicalArabicOccurrences(unified, term: term))
+            : 0
         let selections = findSelections(doc, term: term)
         if !selections.isEmpty {
             var lines = ["وجدنا \(selections.count) موضعًا:"]
@@ -2460,7 +2480,8 @@ enum PDFTools {
                     lines.append("صفحة \(index + 1): \(context)")
                 }
             }
-            return SearchOutcome(message: lines.joined(separator: "\n"))
+            return SearchOutcome(
+                message: lines.joined(separator: "\n"), found: true)
         }
         var hits: [String] = []
         for index in 0..<doc.pageCount {
@@ -2471,23 +2492,8 @@ enum PDFTools {
             }.max() ?? 0
             if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
         }
-        if hits.isEmpty {
-            // طبقة مضمونة بنفس محمول الاستخراج حرفيًا، لا بعدّاد
-            // مواضع منفصل عنه: في التشغيل 22 وجد الاستخراج
-            // الكلمات الثماني كلها في النص الموحد، وردّ البحث
-            // صفرًا من ثمانٍ في كل أسلوب، فالوصلة بين المسارين
-            // كانت اسمًا لا فعلًا. هنا يُفحص نص الاستخراج
-            // الموحد نفسه بالمحوّل نفسه الذي يحكم به تحقق
-            // الإنشاء، فإن وُجد المصطلح المطبّع فيه فهو موضع
-            // بحث حقيقي يُحسب ويُرد بعدده من النص، وإن غاب
-            // عنه لم يُخترع هنا. التحديد الهندسي سبق من محرك
-            // النظام والتعليقات، وقراءة الصور تلي عند الغياب.
-            let unified = unifiedExtractionText(doc: doc, data: data)
-            if canonicalArabicContains(unified, term: term) {
-                let count = max(
-                    1, canonicalArabicOccurrences(unified, term: term))
-                hits.append("طبقة النص الداخلية: \(count) موضع")
-            }
+        if hits.isEmpty, unifiedCount > 0 {
+            hits.append("طبقة النص الداخلية: \(unifiedCount) موضع")
         }
         if hits.isEmpty, includeOCR {
             for index in 0..<doc.pageCount {
@@ -2499,11 +2505,12 @@ enum PDFTools {
             }
         }
         if hits.isEmpty {
-            return SearchOutcome(message: "لم نجد «\(term)» في المستند.")
+            return SearchOutcome(
+                message: "لم نجد «\(term)» في المستند.", found: false)
         }
         return SearchOutcome(
             message: (["وجدنا مواضع في النص:"] + hits)
-                .joined(separator: "\n"))
+                .joined(separator: "\n"), found: true)
     }
 
     static func search(_ url: URL, term: String) throws -> String {
@@ -2513,8 +2520,10 @@ enum PDFTools {
         let doc = try open(url)
         let data = (try? Data(contentsOf: url))
             ?? doc.dataRepresentation() ?? Data()
-        return searchOutcome(doc: doc, data: data, term: term,
-                             includeOCR: true).message
+        return searchOutcome(
+            doc: doc, data: data, term: term, includeOCR: true,
+            unifiedText: unifiedExtractionText(doc: doc, data: data)
+        ).message
     }
 
     static func compare(_ a: URL, _ b: URL) throws -> String {
@@ -2638,8 +2647,11 @@ enum PDFTools {
             // كتدفقات المستند الداخلية: نظلّل شريط طبقة النص في
             // الصفحات التي تحمل الكلمة، أو أول صفحة إن لم تظهر
             // في نص صفحة بعينها، بدل رفض كلمة موجودة فعلًا.
-            guard searchOutcome(doc: doc, data: sourceData, term: term,
-                                includeOCR: true).found else {
+            guard searchOutcome(
+                doc: doc, data: sourceData, term: term,
+                includeOCR: true,
+                unifiedText: unifiedExtractionText(
+                    doc: doc, data: sourceData)).found else {
                 throw FWError.msg("لم نجد «\(term)» في المستند")
             }
             var placed = false
@@ -2801,8 +2813,11 @@ enum PDFTools {
             guard saved.pageCount == doc.pageCount else {
                 return "صفحاته \(saved.pageCount) لا \(doc.pageCount)"
             }
-            if !searchOutcome(doc: saved, data: data, term: term,
-                              includeOCR: false).found {
+            if !searchOutcome(
+                doc: saved, data: data, term: term,
+                includeOCR: false,
+                unifiedText: unifiedExtractionText(
+                    doc: saved, data: data)).found {
                 return "البحث الموحد لم يجد الكلمة في الناتج"
             }
             let visible = spotPages.contains { index in
