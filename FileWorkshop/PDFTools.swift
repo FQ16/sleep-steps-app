@@ -869,7 +869,11 @@ enum PDFTools {
         annotation.font = UIFont.systemFont(ofSize: 6)
         annotation.fontColor = UIColor.clear
         annotation.color = UIColor.clear
-        annotation.shouldDisplay = false
+        // العرض مفعّل رغم شفافية الألوان: إخفاء العرض كان يجعل
+        // كاتب النظام يسقط التعليق كله عند الحفظ، فلا تصل طبقة
+        // النص إلى الملف أصلًا ولا يراها الاستخراج ولا البحث
+        // في التشغيل رقم 19. الشفافية وحدها تخفيه عن العين.
+        annotation.shouldDisplay = true
         annotation.shouldPrint = false
         page.addAnnotation(annotation)
         // تعليق ملاحظة ثانٍ بالمحتوى نفسه احتياطًا إن سقط
@@ -881,7 +885,7 @@ enum PDFTools {
             forType: .text, withProperties: nil)
         note.contents = trimmed
         note.color = UIColor.clear
-        note.shouldDisplay = false
+        note.shouldDisplay = true
         note.shouldPrint = false
         page.addAnnotation(note)
     }
@@ -1879,12 +1883,7 @@ enum PDFTools {
             }
             if contentEnd > contentStart {
                 let raw = Data(bytes[contentStart..<contentEnd])
-                if let inflated = try? (raw as NSData)
-                    .decompressed(using: .zlib) as Data {
-                    streams.append(inflated)
-                } else {
-                    streams.append(raw)
-                }
+                streams.append(inflatePDFStream(raw) ?? raw)
             }
             searchFrom = end + 9
         }
@@ -1900,6 +1899,36 @@ enum PDFTools {
         // محتوى التعليقات والبيانات الوصفية خارج التدفقات
         pieces.append(contentsOf: pdfStringPieces(bytes, cmap: [:]))
         return pieces.filter { !$0.isEmpty }
+    }
+
+    /// فك تدفق مضغوط بصيغة المستندات: تدفقاتها تحمل ترويسة
+    /// ضغط وبصمة ختامية، بينما فك النظام بصيغته المسماة ينتظر
+    /// البيانات المضغوطة الخام بلا ترويسة، فكان الفك يفشل
+    /// دائمًا ويبقى محتوى التدفقات والتعليقات المضغوطة غير
+    /// مقروء للبحث. نجرب الخام أولًا، ثم نزع الترويسة والبصمة.
+    private static func inflatePDFStream(_ raw: Data) -> Data? {
+        if let inflated = try? (raw as NSData)
+            .decompressed(using: .zlib) as Data, !inflated.isEmpty {
+            return inflated
+        }
+        let bytes = [UInt8](raw)
+        guard bytes.count > 6 else { return nil }
+        // ترويسة ضغط قياسية: بايت أول 0x78 عادة، وبصمة أربعة
+        // بايتات في الآخر. نزعها يترك البيانات الخام التي
+        // يفكها النظام.
+        if bytes[0] == 0x78 {
+            let stripped = Data(bytes[2..<(bytes.count - 4)])
+            if let inflated = try? (stripped as NSData)
+                .decompressed(using: .zlib) as Data, !inflated.isEmpty {
+                return inflated
+            }
+            let headerOnly = Data(bytes[2...])
+            if let inflated = try? (headerOnly as NSData)
+                .decompressed(using: .zlib) as Data, !inflated.isEmpty {
+                return inflated
+            }
+        }
+        return nil
     }
 
     private static func findBytes(_ needle: [UInt8], in haystack: [UInt8],
@@ -2330,13 +2359,13 @@ enum PDFTools {
             if count > 0 { hits.append("صفحة \(index + 1): \(count) موضع") }
         }
         if hits.isEmpty {
-            let streamText = pdfDecodedStreamTexts(data).filter {
-                $0.unicodeScalars.contains {
-                    (0x0600...0x06FF).contains($0.value)
-                        || (0xFB50...0xFEFF).contains($0.value)
-                }
-            }.joined(separator: "\n")
-            let count = canonicalArabicOccurrences(streamText, term: term)
+            // نص الاستخراج الموحد نفسه الذي يفحصه تحقق الإنشاء
+            // ويعرضه الاستخراج للمستخدم، بمرشحات الصفحات وطبقة
+            // التدفقات معًا. فحصه هنا يغلق أي افتراق بين مسار
+            // الاستخراج ومسار البحث: كلمة يراها الاستخراج يجدها
+            // البحث حتمًا، وكلمة غائبة عنه لا تُخترع هنا.
+            let unified = unifiedExtractionText(doc: doc, data: data)
+            let count = canonicalArabicOccurrences(unified, term: term)
             if count > 0 {
                 hits.append("طبقة النص الداخلية: \(count) موضع")
             }
