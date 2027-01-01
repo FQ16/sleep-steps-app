@@ -276,8 +276,14 @@ enum PDFTools {
         }
         let commonProbes = Set(extractedProbes)
             .intersection(searchedProbes)
+        // البحث يجب أن يجد كلمات التحقق كلها، لا كلمة واحدة:
+        // قبول صيغة وجد بحثها 3 من 8 في التشغيل 21 أنتج
+        // مستندًا لا يجد بحث المستخدم فيه «هدف» في التشغيل 25،
+        // رغم مرور تحقق الإنشاء. الصيغ تُجرَّب كلها بالترتيب،
+        // فصيغة طبقة التعليقات أو طبقة الكلمات التي تحمل النص
+        // كاملًا هي المقبولة، لا أول صيغة ناقصة.
         guard extractedProbes.count >= 2,
-              searchedProbes.count >= 1,
+              searchedProbes.count == probes.count,
               !commonProbes.isEmpty else {
             let missingExtraction = probes.filter {
                 !extractedProbes.contains($0)
@@ -362,14 +368,93 @@ enum PDFTools {
         }
     }
 
-    /// نسخ صفحة مع تعليقاتها صراحة، فنسخ الصفحة وحده قد يترك
-    /// التعليقات النصية التي تحمل طبقة النص خلفه في بعض الأساليب.
+    /// إعادة بناء تعليق جديد بأنواع آمنة صريحة، بدل نسخ التعليق
+    /// نفسه: نسخ تعليقات محرك النظام يحمل قاموسها الداخلي كما
+    /// هو، وقيمة نصية في موضع يتوقع بيانات كانت ترسل رسالة
+    /// البايتات إلى نص وتنهار عند تسلسل الناتج في التشغيل 25.
+    /// هنا لا يمر إلا نوع معروف وحدود صالحة ومحتوى نصي ولون
+    /// وخط، وكل قيمة تُفحص نوعها قبل وضعها.
+    private static func rebuiltAnnotation(
+        _ annotation: PDFAnnotation) -> PDFAnnotation? {
+        let bounds = annotation.bounds
+        guard bounds.width.isFinite, bounds.height.isFinite,
+              bounds.minX.isFinite, bounds.minY.isFinite,
+              bounds.width > 0, bounds.height > 0 else { return nil }
+        let subtype: PDFAnnotationSubtype
+        switch annotation.type {
+        case "FreeText": subtype = .freeText
+        case "Text": subtype = .text
+        case "Highlight": subtype = .highlight
+        case "Square": subtype = .square
+        case "Circle": subtype = .circle
+        case "Line": subtype = .line
+        case "Underline": subtype = .underline
+        case "StrikeOut": subtype = .strikeOut
+        default: return nil
+        }
+        let rebuilt = PDFAnnotation(bounds: bounds, forType: subtype,
+                                    withProperties: nil)
+        if let contents = annotation.contents, !contents.isEmpty {
+            rebuilt.contents = contents
+        }
+        rebuilt.color = annotation.color
+        if subtype == .square, let interior = annotation.interiorColor {
+            rebuilt.interiorColor = interior
+        }
+        if subtype == .freeText {
+            rebuilt.font = annotation.font
+                ?? UIFont.systemFont(ofSize: 6)
+            rebuilt.fontColor = annotation.fontColor ?? UIColor.clear
+        }
+        if subtype == .highlight {
+            rebuilt.quadPoints = highlightQuadPoints(bounds)
+        }
+        rebuilt.shouldDisplay = annotation.shouldDisplay
+        rebuilt.shouldPrint = annotation.shouldPrint
+        return rebuilt
+    }
+
+    /// نقاط تظليل صريحة بترتيب محرك النظام، نسبية لأصل حدود
+    /// التعليق، فلا يعتمد التظليل على حدود صفرية أو قاموس
+    /// داخلي ناقص عند التسلسل.
+    private static func highlightQuadPoints(
+        _ bounds: CGRect) -> [NSValue] {
+        [
+            NSValue(cgPoint: CGPoint(x: 0, y: bounds.height)),
+            NSValue(cgPoint: CGPoint(x: bounds.width, y: bounds.height)),
+            NSValue(cgPoint: CGPoint(x: 0, y: 0)),
+            NSValue(cgPoint: CGPoint(x: bounds.width, y: 0)),
+        ]
+    }
+
+    /// خصائص مستند منقاة الأنواع: نصوص وتواريخ فقط. قاموس
+    /// الخصائص قيمه غير محددة النوع، وإعادة إسناده كما جاء
+    /// قد تحمل قيمة بنوع لا يتوقعه كاتب النظام فينهار التسلسل.
+    private static func sanitizedDocumentAttributes(
+        _ attributes: [PDFDocumentAttribute: Any]?)
+        -> [PDFDocumentAttribute: Any] {
+        var clean: [PDFDocumentAttribute: Any] = [:]
+        for (key, value) in attributes ?? [:] {
+            if let text = value as? String {
+                if !text.isEmpty { clean[key] = text }
+            } else if let date = value as? Date {
+                clean[key] = date
+            }
+            // أي نوع آخر يسقط ولا يصل إلى كاتب النظام
+        }
+        return clean
+    }
+
+    /// نسخ صفحة مع تعليقاتها معاد بناؤها بأنواع آمنة، فنسخ
+    /// الصفحة وحده قد يترك التعليقات النصية التي تحمل طبقة
+    /// النص خلفه، ونسخ التعليق نفسه قد يحمل قاموسًا داخليًا
+    /// مختلط الأنواع ينهار عند تسلسل الناتج.
     private static func copiedPage(_ page: PDFPage) -> PDFPage {
         let copy = (page.copy() as? PDFPage) ?? page
         if copy.annotations.count < page.annotations.count {
             for annotation in page.annotations {
-                if let annotationCopy = annotation.copy() as? PDFAnnotation {
-                    copy.addAnnotation(annotationCopy)
+                if let rebuilt = rebuiltAnnotation(annotation) {
+                    copy.addAnnotation(rebuilt)
                 }
             }
         }
@@ -396,8 +481,9 @@ enum PDFTools {
     private static func embeddedUIFont(size: CGFloat, bold: Bool) -> UIFont {
         if !embeddedFontRegistered {
             embeddedFontRegistered = true
-            if let data = EmbeddedFontData.decode(),
-               let provider = CGDataProvider(data: data as CFData),
+            if let data = EmbeddedFontData.decode(), !data.isEmpty,
+               let provider = CGDataProvider(
+                   data: NSData(data: data) as CFData),
                let cgFont = CGFont(provider) {
                 CTFontManagerRegisterGraphicsFont(cgFont, nil)
             }
@@ -1103,9 +1189,20 @@ enum PDFTools {
                     // صفحة ممسوحة: قراءة الصورة مصدر طبقة النص
                     text = ocrTextCandidates(sourcePage).joined(separator: "\n")
                 }
+                // كلمات نظيفة من تدفقات المصدر لا تظهر في استخراج
+                // الصفحة تدخل نص المصدر وطبقته الخفية، فكلمة مثل
+                // «هدف» موجودة في بنية المصدر لا تضيع من الدمج
+                // لمجرد غيابها عن استخراج صفحة بعينها، كما حدث
+                // في التشغيل 25 ففشل بحث المدمج عنها.
+                let streamWords = mergeProbeWords([arabicStream])
+                    .filter { !canonicalArabicContains(text, term: $0) }
+                if !streamWords.isEmpty {
+                    let extra = streamWords.joined(separator: " ")
+                    text = text.isEmpty ? extra : text + "\n" + extra
+                }
                 sourcePageTexts.append(text)
                 var hidden = text
-                if i == 0, !arabicStream.isEmpty,
+                if !arabicStream.isEmpty,
                    !canonicalArabicContains(hidden, term: arabicStream) {
                     hidden = hidden.isEmpty
                         ? String(arabicStream.prefix(20000))
@@ -2032,24 +2129,27 @@ enum PDFTools {
     /// دائمًا ويبقى محتوى التدفقات والتعليقات المضغوطة غير
     /// مقروء للبحث. نجرب الخام أولًا، ثم نزع الترويسة والبصمة.
     private static func inflatePDFStream(_ raw: Data) -> Data? {
-        if let inflated = try? (raw as NSData)
-            .decompressed(using: .zlib) as Data, !inflated.isEmpty {
+        // تحويل صريح من بيانات إلى بيانات، بفحص فراغ قبل الفك،
+        // فلا يصل نص أو قيمة مختلطة النوع إلى فك الضغط أبدًا
+        func inflate(_ data: Data) -> Data? {
+            guard !data.isEmpty,
+                  let inflated = try? NSData(data: data)
+                    .decompressed(using: .zlib) as Data,
+                  !inflated.isEmpty else { return nil }
             return inflated
         }
+        if let inflated = inflate(raw) { return inflated }
         let bytes = [UInt8](raw)
         guard bytes.count > 6 else { return nil }
         // ترويسة ضغط قياسية: بايت أول 0x78 عادة، وبصمة أربعة
         // بايتات في الآخر. نزعها يترك البيانات الخام التي
         // يفكها النظام.
         if bytes[0] == 0x78 {
-            let stripped = Data(bytes[2..<(bytes.count - 4)])
-            if let inflated = try? (stripped as NSData)
-                .decompressed(using: .zlib) as Data, !inflated.isEmpty {
+            if let inflated = inflate(
+                Data(bytes[2..<(bytes.count - 4)])) {
                 return inflated
             }
-            let headerOnly = Data(bytes[2...])
-            if let inflated = try? (headerOnly as NSData)
-                .decompressed(using: .zlib) as Data, !inflated.isEmpty {
+            if let inflated = inflate(Data(bytes[2...])) {
                 return inflated
             }
         }
@@ -2809,6 +2909,10 @@ enum PDFTools {
                             red: 1, green: 0.85, blue: 0, alpha: 0.85)
                     }
                     annotation.contents = term
+                    if annotationKind == "highlight" {
+                        annotation.quadPoints =
+                            highlightQuadPoints(rect)
+                    }
                     page.addAnnotation(annotation)
                 }
             }
@@ -3209,7 +3313,8 @@ enum PDFTools {
             }
         }
         if out.pageCount == 0 { throw FWError.msg("تعذر فك حماية المستند") }
-        out.documentAttributes = doc.documentAttributes
+        out.documentAttributes =
+            sanitizedDocumentAttributes(doc.documentAttributes)
         return try save(out, base: url.lastPathComponent, suffix: "مفتوح")
     }
 
@@ -3256,7 +3361,7 @@ enum PDFTools {
 
     static func editMetadata(_ url: URL, title: String, author: String, subject: String) throws -> URL {
         let doc = try open(url)
-        var attrs = doc.documentAttributes ?? [:]
+        var attrs = sanitizedDocumentAttributes(doc.documentAttributes)
         if !title.isEmpty { attrs[PDFDocumentAttribute.titleAttribute] = title }
         if !author.isEmpty { attrs[PDFDocumentAttribute.authorAttribute] = author }
         if !subject.isEmpty { attrs[PDFDocumentAttribute.subjectAttribute] = subject }
