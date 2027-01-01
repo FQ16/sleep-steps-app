@@ -156,9 +156,6 @@ enum PDFTools {
                 renderWithSystemEngine(pages: pages, pageSize: size, margin: margin,
                                        style: .coreTextLine)
             }),
-            ("تعليقات نصية", {
-                try renderWithAnnotations(pages: pages, pageSize: size, margin: margin)
-            }),
             ("التجميع اليدوي", {
                 try renderManual(pages: pages, pageSize: size, margin: margin, title: title)
             }),
@@ -167,8 +164,8 @@ enum PDFTools {
             do {
                 // كل أسلوب يُجرَّب بصيغه كلها ويُقبل أول ناتج يجتاز
                 // التحقق، لا صيغة واحدة مفروضة: الناتج الأصلي كما
-                // هو بلا إعادة كتابة، ثم طبقة تعليقات، ثم طبقة
-                // كلمات داخل محتوى الصفحة نفسه. إعادة كتابة كل
+                // هو بلا إعادة كتابة، ثم طبقة كلمات داخل محتوى
+                // الصفحة نفسه، بلا تعليقات إطلاقًا. إعادة كتابة كل
                 // ناتج بمحرك النظام قسرًا كانت تسقط طبقة النص
                 // والتعليقات معًا في التشغيلات 19 و20، ففشلت
                 // الأساليب كلها رغم سلامة بعض نواتجها الأصلية
@@ -181,10 +178,12 @@ enum PDFTools {
                         }
                         .joined(separator: "\n")
                 }
+                // لا صيغة تعليقات إطلاقًا: التعليق النصي المحمول
+                // أعاد انهيار رسالة البايتات إلى نص عند التسلسل
+                // في التشغيل 28 رغم إعادة بنائه. حمل النص هنا
+                // طبقة كلمات مرسومة داخل محتوى الصفحة فقط.
                 let variants: [(String, Data)] = [
                     ("أصلي", original),
-                    ("طبقة تعليقات",
-                     createdDataWithTextLayer(original, pages: pages)),
                     ("طبقة كلمات",
                      invisibleWordLayerData(original, pageTexts: pageTexts)
                         ?? original),
@@ -280,9 +279,10 @@ enum PDFTools {
         // قبول صيغة وجد بحثها 3 من 8 في التشغيل 21 أنتج
         // مستندًا لا يجد بحث المستخدم فيه «هدف» في التشغيل 25،
         // رغم مرور تحقق الإنشاء. الصيغ تُجرَّب كلها بالترتيب،
-        // فصيغة طبقة التعليقات أو طبقة الكلمات التي تحمل النص
-        // كاملًا هي المقبولة، لا أول صيغة ناقصة.
-        guard extractedProbes.count >= 2,
+        // فصيغة طبقة الكلمات المرسومة التي تحمل النص كاملًا
+        // هي المقبولة، لا أول صيغة ناقصة، ويشترط التحقق بعد
+        // الحفظ كلمات المصدر كلها استخراجًا وبحثًا معًا.
+        guard extractedProbes.count == probes.count,
               searchedProbes.count == probes.count,
               !commonProbes.isEmpty else {
             let missingExtraction = probes.filter {
@@ -293,9 +293,9 @@ enum PDFTools {
             }
             return "الاستخراج وجد \(extractedProbes.count) من "
                 + "\(probes.count) والبحث وجد \(searchedProbes.count) "
-                + "من \(probes.count)، والمطلوب كلمتان مميزتان على "
-                + "الأقل في الاستخراج وكلمة مميزة على الأقل في البحث "
-                + "وكلمة مشتركة بين المسارين. "
+                + "من \(probes.count)، والمطلوب كلمات المصدر كلها "
+                + "في الاستخراج والبحث معًا "
+                + "وكلمة مشتركة بينهما. "
                 + "الاستخراج لم يجد: "
                 + "\(missingExtraction.joined(separator: "، ")). "
                 + "البحث لم يجد: "
@@ -311,48 +311,37 @@ enum PDFTools {
         return nil
     }
 
-    /// إضافة طبقة النص الخفية لمستند منشأ قبل تحققه، بنص أسطر
-    /// كل صفحة كما كتبها المستخدم بترتيبها المنطقي.
-    private static func createdDataWithTextLayer(
-        _ data: Data, pages: [[PlacedLine]]) -> Data {
-        guard let doc = PDFDocument(data: data),
-              doc.pageCount == pages.count else { return data }
-        for (index, lines) in pages.enumerated() {
-            guard let page = doc.page(at: index) else { continue }
-            let text = lines.map { $0.text }
-                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-                .joined(separator: "\n")
-            addHiddenTextLayer(page, text: text)
-        }
-        return doc.dataRepresentation() ?? data
-    }
-
     /// رسم كلمات النص طبقة شبه خفية داخل محتوى الصفحة نفسه،
     /// كل كلمة وحدة نص مستقلة بترتيبها المنطقي من اليسار، فهي
     /// نص حقيقي في بنية المستند يقرأه الاستخراج والبحث وفك
     /// التدفقات، لا تعليق قد يسقط عند إعادة الكتابة. الشفافية
     /// شبه الكاملة تخفيها عن العين دون إسقاطها من المحتوى.
     private static func drawInvisibleWords(_ text: String, size: CGSize) {
+        // كلمات مميزة بترتيب ظهورها الأول، فكلمات المصدر
+        // المقدمة في النص المحمول تُرسم أولًا ولا يزاحمها
+        // تكرار مرشحات الاستخراج والتدفقات حتى تخرج عن الصفحة
+        var seen = Set<String>()
         let words = text.split(whereSeparator: { $0.isWhitespace })
             .map(String.init)
+            .filter { seen.insert($0).inserted }
         guard !words.isEmpty else { return }
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 6),
+            .font: UIFont.systemFont(ofSize: 5),
             .foregroundColor: UIColor.white.withAlphaComponent(0.01),
         ]
-        var x: CGFloat = 36
-        var y: CGFloat = 8
+        var x: CGFloat = 24
+        var y: CGFloat = 6
         for word in words {
             let width = (word as NSString).size(withAttributes: attrs).width
-            if x + width > size.width - 36, x > 36 {
-                x = 36
-                y += 9
-                if y > size.height - 18 { break }
+            if x + width > size.width - 24, x > 24 {
+                x = 24
+                y += 7.5
+                if y > size.height - 14 { break }
             }
             (word as NSString).draw(
-                in: CGRect(x: x, y: y, width: width + 2, height: 9),
+                in: CGRect(x: x, y: y, width: width + 2, height: 7.5),
                 withAttributes: attrs)
-            x += width + 4
+            x += width + 3
         }
     }
 
@@ -368,12 +357,13 @@ enum PDFTools {
         }
     }
 
-    /// إعادة بناء تعليق جديد بأنواع آمنة صريحة، بدل نسخ التعليق
-    /// نفسه: نسخ تعليقات محرك النظام يحمل قاموسها الداخلي كما
-    /// هو، وقيمة نصية في موضع يتوقع بيانات كانت ترسل رسالة
-    /// البايتات إلى نص وتنهار عند تسلسل الناتج في التشغيل 25.
-    /// هنا لا يمر إلا نوع معروف وحدود صالحة ومحتوى نصي ولون
-    /// وخط، وكل قيمة تُفحص نوعها قبل وضعها.
+    /// إعادة بناء تعليق شكلي آمن فقط، بلا محتوى إطلاقًا:
+    /// التعليقات النصية والتظليلية والملاحظات وحقول النماذج
+    /// والروابط وأي نوع مجهول تسقط كلها، ولا يُعاد بناء تعليق
+    /// نصي بمحتواه أبدًا. قيمة نصية محمولة في قاموس تعليق
+    /// كانت تصل موضعًا يتوقع بيانات فتنهار رسالة البايتات
+    /// إلى نص عند تسلسل الناتج في التشغيلين 25 و28، وحمل
+    /// النص صار طبقة كلمات مرسومة داخل المحتوى لا تعليقًا.
     private static func rebuiltAnnotation(
         _ annotation: PDFAnnotation) -> PDFAnnotation? {
         let bounds = annotation.bounds
@@ -382,49 +372,28 @@ enum PDFTools {
               bounds.width > 0, bounds.height > 0 else { return nil }
         let subtype: PDFAnnotationSubtype
         switch annotation.type {
-        case "FreeText": subtype = .freeText
-        case "Text": subtype = .text
-        case "Highlight": subtype = .highlight
         case "Square": subtype = .square
         case "Circle": subtype = .circle
         case "Line": subtype = .line
-        case "Underline": subtype = .underline
-        case "StrikeOut": subtype = .strikeOut
         default: return nil
         }
         let rebuilt = PDFAnnotation(bounds: bounds, forType: subtype,
                                     withProperties: nil)
-        if let contents = annotation.contents, !contents.isEmpty {
-            rebuilt.contents = contents
-        }
         rebuilt.color = annotation.color
-        if subtype == .square, let interior = annotation.interiorColor {
+        if subtype == .square || subtype == .circle,
+           let interior = annotation.interiorColor {
             rebuilt.interiorColor = interior
         }
-        if subtype == .freeText {
-            rebuilt.font = annotation.font
-                ?? UIFont.systemFont(ofSize: 6)
-            rebuilt.fontColor = annotation.fontColor ?? UIColor.clear
+        if subtype == .line {
+            rebuilt.startPoint = annotation.startPoint
+            rebuilt.endPoint = annotation.endPoint
         }
-        if subtype == .highlight {
-            rebuilt.quadrilateralPoints = highlightQuadPoints(bounds)
+        if let border = annotation.border {
+            rebuilt.border = border
         }
         rebuilt.shouldDisplay = annotation.shouldDisplay
         rebuilt.shouldPrint = annotation.shouldPrint
         return rebuilt
-    }
-
-    /// نقاط تظليل صريحة بترتيب محرك النظام، نسبية لأصل حدود
-    /// التعليق، فلا يعتمد التظليل على حدود صفرية أو قاموس
-    /// داخلي ناقص عند التسلسل.
-    private static func highlightQuadPoints(
-        _ bounds: CGRect) -> [NSValue] {
-        [
-            NSValue(cgPoint: CGPoint(x: 0, y: bounds.height)),
-            NSValue(cgPoint: CGPoint(x: bounds.width, y: bounds.height)),
-            NSValue(cgPoint: CGPoint(x: 0, y: 0)),
-            NSValue(cgPoint: CGPoint(x: bounds.width, y: 0)),
-        ]
     }
 
     /// خصائص مستند منقاة الأنواع: نصوص وتواريخ فقط. قاموس
@@ -445,28 +414,20 @@ enum PDFTools {
         return clean
     }
 
-    /// نسخ صفحة مع تعليقاتها معاد بناؤها بأنواع آمنة، فنسخ
-    /// الصفحة وحده قد يترك التعليقات النصية التي تحمل طبقة
-    /// النص خلفه، ونسخ التعليق نفسه قد يحمل قاموسًا داخليًا
-    /// مختلط الأنواع ينهار عند تسلسل الناتج.
+    /// نسخ صفحة بعد نزع تعليقاتها كلها من النسخة، ثم إعادة
+    /// الأشكال الآمنة وحدها بلا محتوى. نسخ الصفحة وحده يحمل
+    /// قاموس التعليقات الداخلي كما هو، وفيه قيمة نصية في
+    /// موضع بيانات تنهار عند التسلسل، فلا يبقى تعليق مصدر
+    /// واحد في أي ناتج منسوخ أو مدمج أو مظلّل.
     private static func copiedPage(_ page: PDFPage) -> PDFPage {
         let copy = (page.copy() as? PDFPage) ?? page
-        // نسخ الصفحة قد يبقي هياكل التعليقات ويسقط محتواها،
-        // فالمقارنة بالعدد وحده تمرّ وطبقة النص ضائعة. كل
-        // تعليق مصدر يحمل محتوى غير موجود في النسخة يُعاد
-        // بناؤه بأنواع آمنة ويُضاف، بلا تكرار للمحتوى نفسه.
-        let existing = Set(copy.annotations.compactMap {
-            $0.contents?.trimmingCharacters(
-                in: .whitespacesAndNewlines)
-        }.filter { !$0.isEmpty })
+        for annotation in copy.annotations {
+            copy.removeAnnotation(annotation)
+        }
         for annotation in page.annotations {
-            guard let contents = annotation.contents?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                  !contents.isEmpty,
-                  !existing.contains(contents),
-                  let rebuilt = rebuiltAnnotation(annotation)
-            else { continue }
-            copy.addAnnotation(rebuilt)
+            if let rebuilt = rebuiltAnnotation(annotation) {
+                copy.addAnnotation(rebuilt)
+            }
         }
         return copy
     }
@@ -613,49 +574,6 @@ enum PDFTools {
         cg.textPosition = .zero
         CTLineDraw(ctLine, cg)
         cg.restoreGState()
-    }
-
-    /// صفحات مرسومة بمحرك النظام تحمل تعليقات نصية بمحتوى الأسطر،
-    /// أسلوب احتياطي إن لم تحفظ أساليب الرسم خريطة النص.
-    private static func renderWithAnnotations(pages: [[PlacedLine]], pageSize: CGSize,
-                                              margin: CGFloat) throws -> Data {
-        let lineWidth = pageSize.width - margin * 2
-        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize))
-        let base = renderer.pdfData { ctx in
-            for lines in pages {
-                ctx.beginPage()
-                UIColor.white.setFill()
-                ctx.fill(CGRect(origin: .zero, size: pageSize))
-                for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
-                    (line.text as NSString).draw(
-                        in: CGRect(x: margin, y: line.y, width: lineWidth,
-                                   height: line.size * 1.55),
-                        withAttributes: lineAttributes(line, embedded: false))
-                }
-            }
-        }
-        guard let doc = PDFDocument(data: base) else {
-            throw FWError.msg("تعذر تجهيز صفحات المستند")
-        }
-        for (index, lines) in pages.enumerated() {
-            guard let page = doc.page(at: index) else { continue }
-            for line in lines where !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
-                let rect = CGRect(x: margin,
-                                  y: pageSize.height - line.y - line.size * 1.55,
-                                  width: lineWidth, height: line.size * 1.55)
-                let annotation = PDFAnnotation(bounds: rect, forType: .freeText,
-                                               withProperties: nil)
-                annotation.contents = line.text
-                annotation.font = UIFont.systemFont(ofSize: line.size)
-                annotation.fontColor = UIColor.clear
-                annotation.color = UIColor.clear
-                page.addAnnotation(annotation)
-            }
-        }
-        guard let data = doc.dataRepresentation() else {
-            throw FWError.msg("تعذر تجهيز صفحات المستند")
-        }
-        return data
     }
 
     /// التجميع اليدوي السابق صار آخر احتياط، ولا يخرج إلا إن نجح
@@ -1022,45 +940,6 @@ enum PDFTools {
 
     // MARK: عمليات الصفحات
 
-    /// طبقة نص خفية تحمل نص الصفحة في تعليق شفاف، فتبقى الصفحة
-    /// قابلة للاستخراج والبحث حتى لو ضاعت طبقة نصها عند نسخ
-    /// الصفحات أو إعادة رسمها. التعليقات النصية تثبت عند الحفظ
-    /// وإعادة الفتح كما أثبت اختبار التعليق، بخلاف تعليق التظليل
-    /// الذي سقط من الناتج المحفوظ في التشغيل رقم 15.
-    private static func addHiddenTextLayer(_ page: PDFPage, text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let bounds = page.bounds(for: .mediaBox)
-        let rect = CGRect(x: bounds.minX + 1, y: bounds.maxY - 16,
-                          width: max(2, bounds.width - 2), height: 14)
-        let annotation = PDFAnnotation(bounds: rect, forType: .freeText,
-                                       withProperties: nil)
-        annotation.contents = trimmed
-        annotation.font = UIFont.systemFont(ofSize: 6)
-        annotation.fontColor = UIColor.clear
-        annotation.color = UIColor.clear
-        // العرض مفعّل رغم شفافية الألوان: إخفاء العرض كان يجعل
-        // كاتب النظام يسقط التعليق كله عند الحفظ، فلا تصل طبقة
-        // النص إلى الملف أصلًا ولا يراها الاستخراج ولا البحث
-        // في التشغيل رقم 19. الشفافية وحدها تخفيه عن العين.
-        annotation.shouldDisplay = true
-        annotation.shouldPrint = false
-        page.addAnnotation(annotation)
-        // تعليق ملاحظة ثانٍ بالمحتوى نفسه احتياطًا إن سقط
-        // التعليق النصي عند الحفظ، فمحتواه يبقى في بنية
-        // المستند ويقرأه الاستخراج والبحث الموحدان
-        let note = PDFAnnotation(
-            bounds: CGRect(x: bounds.minX + 1, y: bounds.maxY - 3,
-                           width: 2, height: 2),
-            forType: .text, withProperties: nil)
-        note.contents = trimmed
-        note.color = UIColor.clear
-        note.shouldDisplay = true
-        note.shouldPrint = false
-        page.addAnnotation(note)
-    }
-
-
     /// كلمات المصدر الحقيقية التي يجب أن تبقى قابلة للاستخراج
     /// والبحث بعد الدمج، بلا عيّنة وبلا عتبة. كلمات التحقق
     /// تأتي من نص الصفحات المستخرج المعروض للمستخدم وحده،
@@ -1253,7 +1132,12 @@ enum PDFTools {
                     }
                     .joined(separator: "\n")
                 probeTexts.append(fullText)
-                hiddenTexts.append(fullText)
+                // كلمات مصدر الصفحة النظيفة أول المحمول، فطبقة
+                // الكلمات المرسومة تحملها قبل أي شظايا تدفقات،
+                // ومنها «هدف» مهما طال النص الكامل بعدها
+                let carried = (mergeProbeWords([fullText])
+                    .joined(separator: " ") + "\n" + fullText)
+                hiddenTexts.append(carried)
             }
         }
         _ = sourceDocs
@@ -1266,118 +1150,54 @@ enum PDFTools {
         let expectedPages = sourcePages.count
 
         func copiedCandidate() -> Data? {
-            // لا مرشح بلا طبقة محمولة: أول مرشح سابق كان نسخًا
-            // مجردًا يمرّ إن غابت الكلمة عن كلمات التحقق،
-            // فيخرج مدمج لا يجد بحثه كلمة مصدره.
+            // نسخ صفحات منزوعة التعليقات كلها، بلا أي تعليق
+            // نصي محمول: إن كان نص المصدر الأصلي قابلًا
+            // للبحث كما هو مرّ هذا المرشح وحفظ جودة الأصل،
+            // وإلا رفضه التحقق وجرّب طبقة الكلمات المرسومة
             let out = PDFDocument()
-            for (index, sourcePage) in sourcePages.enumerated() {
-                let page = copiedPage(sourcePage)
-                if index < hiddenTexts.count {
-                    addHiddenTextLayer(page, text: hiddenTexts[index])
-                }
-                out.insert(page, at: out.pageCount)
-            }
-            return out.dataRepresentation()
-        }
-        func redrawnCandidate(transparentText: Bool) -> Data? {
-            let base = PDFDocument()
             for sourcePage in sourcePages {
-                base.insert(copiedPage(sourcePage), at: base.pageCount)
-            }
-            let baked = redraw(base) { index, size in
-                guard transparentText, index < hiddenTexts.count else { return }
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 6),
-                    .foregroundColor: UIColor.white.withAlphaComponent(0.01),
-                ]
-                (hiddenTexts[index] as NSString).draw(
-                    in: CGRect(x: 36, y: 8, width: size.width - 72, height: 48),
-                    withAttributes: attrs)
-            }
-            guard let out = PDFDocument(data: baked) else { return nil }
-            for index in 0..<out.pageCount {
-                if let page = out.page(at: index), index < hiddenTexts.count {
-                    addHiddenTextLayer(page, text: hiddenTexts[index])
-                }
+                out.insert(copiedPage(sourcePage), at: out.pageCount)
             }
             return out.dataRepresentation()
         }
         func wordLayerCandidate() -> Data? {
-            // طبقة كلمات داخل محتوى الصفحة زائد طبقة تعليقات
-            // بالنص الكامل نفسه، فحمل النص لا يعتمد على
-            // مسار واحد قد يسقط عند الحفظ
+            // حمل النص الكامل طبقة كلمات مرسومة داخل محتوى
+            // الصفحة بأنواع بيانات صريحة، والناتج يخرج كما
+            // رسمه المحرك بلا إعادة تسلسل ولا تعليقات أصلًا،
+            // فلا قيمة نصية تصل موضع بيانات عند الحفظ
             let base = PDFDocument()
             for sourcePage in sourcePages {
                 base.insert(copiedPage(sourcePage), at: base.pageCount)
             }
-            let baked = redraw(base) { index, size in
+            return redraw(base) { index, size in
                 guard index < hiddenTexts.count else { return }
                 drawInvisibleWords(hiddenTexts[index], size: size)
             }
-            guard let out = PDFDocument(data: baked) else {
-                return baked
-            }
-            for index in 0..<out.pageCount {
-                if let page = out.page(at: index),
-                   index < hiddenTexts.count {
-                    addHiddenTextLayer(page, text: hiddenTexts[index])
-                }
-            }
-            return out.dataRepresentation() ?? baked
         }
         func imageWordLayerCandidate() -> Data? {
-            // أقصى حمل: صورة الصفحة كما يراها المستخدم،
-            // وطبقة كلمات داخل المحتوى، وطبقة تعليقات
-            // بالنص الكامل، وكلها تُتحقق بعد الحفظ
+            // أقصى حمل: صورة الصفحة كما يراها المستخدم وطبقة
+            // كلمات داخل المحتوى، بلا تعليقات وبلا إعادة تسلسل
             let base = PDFDocument()
-            for (index, sourcePage) in sourcePages.enumerated() {
+            for sourcePage in sourcePages {
                 guard let page = PDFPage(
                     image: renderPageImage(sourcePage, scale: 2)) else {
                     return nil
                 }
-                _ = index
                 base.insert(page, at: base.pageCount)
             }
-            let baked = redraw(base) { index, size in
+            return redraw(base) { index, size in
                 guard index < hiddenTexts.count else { return }
                 drawInvisibleWords(hiddenTexts[index], size: size)
             }
-            guard let out = PDFDocument(data: baked) else {
-                return baked
-            }
-            for index in 0..<out.pageCount {
-                if let page = out.page(at: index),
-                   index < hiddenTexts.count {
-                    addHiddenTextLayer(page, text: hiddenTexts[index])
-                }
-            }
-            return out.dataRepresentation() ?? baked
-        }
-        func imageCandidate() -> Data? {
-            let out = PDFDocument()
-            for (index, sourcePage) in sourcePages.enumerated() {
-                guard let page = PDFPage(
-                    image: renderPageImage(sourcePage, scale: 2)) else {
-                    return nil
-                }
-                if index < hiddenTexts.count {
-                    addHiddenTextLayer(page, text: hiddenTexts[index])
-                }
-                out.insert(page, at: out.pageCount)
-            }
-            return out.dataRepresentation()
         }
 
         // أساليب بناء متدرجة، وكل ناتج يُسلسل ويُعاد فتحه ويُتحقق
         // من استخراج وبحث كل كلمات المصدر فيه قبل قبوله. أول ناتج
         // يثبت بعد الحفظ هو الخارج، ولا يخرج مدمج صامت أبدًا.
         let candidates: [(String, () -> Data?)] = [
-            ("نسخ مع طبقة نص كاملة", { copiedCandidate() }),
-            ("إعادة رسم بنص شفاف وطبقة", { redrawnCandidate(transparentText: true) }),
-            ("إعادة رسم بطبقة كلمات وتعليقات", { wordLayerCandidate() }),
-            ("إعادة رسم مع طبقة نص", { redrawnCandidate(transparentText: false) }),
-            ("صور الصفحات مع طبقة نص", { imageCandidate() }),
-            ("صور بطبقة كلمات وتعليقات", { imageWordLayerCandidate() }),
+            ("نسخ منزوع التعليقات", { copiedCandidate() }),
+            ("إعادة رسم بطبقة كلمات", { wordLayerCandidate() }),
+            ("صور بطبقة كلمات", { imageWordLayerCandidate() }),
         ]
         var failures: [String] = []
         for (name, make) in candidates {
@@ -2760,49 +2580,11 @@ enum PDFTools {
     /// هذا معيار ما يراه المستخدم، لا نوع تعليق قد يسقط عند
     /// الحفظ أو يعود بصيغة لا تطابق فحصنا.
     private static func pageShowsHighlight(_ page: PDFPage) -> Bool {
-        // رسم الصفحة وحده لا يشمل التعليقات، بينما عارض المستندات
-        // يعرضها للمستخدم، فنرسم تعليقات التظليل الصفراء فوق
-        // الصورة كما تظهر له فعلًا قبل فحص البكسلات
-        let bounds = page.bounds(for: .mediaBox)
+        // الأصفر مرسوم داخل محتوى الصفحة نفسه، فصورة الصفحة
+        // وحدها هي معيار ما يراه المستخدم، بلا رسم تعليقات
+        // فوقها ولا اعتماد على نوع تعليق قد يسقط عند الحفظ
         let scale: CGFloat = 2
-        let base = renderPageImage(page, scale: scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: base.size,
-                                               format: format)
-        let image = renderer.image { ctx in
-            base.draw(at: .zero)
-            for annotation in page.annotations
-            where annotation.shouldDisplay {
-                guard ["Highlight", "Square", "FreeText"]
-                    .contains(annotation.type) else { continue }
-                let color = annotation.type == "Square"
-                    ? (annotation.interiorColor ?? annotation.color)
-                    : annotation.color
-                var red: CGFloat = 0
-                var green: CGFloat = 0
-                var blue: CGFloat = 0
-                var alpha: CGFloat = 0
-                guard color.getRed(&red, green: &green, blue: &blue,
-                                   alpha: &alpha),
-                      alpha > 0.05, red > 0.7, green > 0.55,
-                      blue < red - 0.25 else { continue }
-                let rect = annotation.bounds
-                guard rect.width >= 2, rect.height >= 2 else { continue }
-                let drawn = CGRect(
-                    x: (rect.minX - bounds.minX) * scale,
-                    y: base.size.height
-                        - (rect.maxY - bounds.minY) * scale,
-                    width: rect.width * scale,
-                    height: rect.height * scale)
-                ctx.cgContext.setBlendMode(.multiply)
-                UIColor(red: 1, green: 0.85, blue: 0, alpha: 1)
-                    .setFill()
-                UIRectFill(drawn)
-                ctx.cgContext.setBlendMode(.normal)
-            }
-        }
+        let image = renderPageImage(page, scale: scale)
         guard let cg = image.cgImage else { return false }
         let width = cg.width
         let height = cg.height
@@ -2898,20 +2680,6 @@ enum PDFTools {
             }
         }
         spots = sanitized(spots)
-        if spots.isEmpty {
-            // حدود تعليق يحمل الكلمة موضع حقيقي يراه المستخدم،
-            // قبل اللجوء إلى شريط طبقة النص العام
-            for index in 0..<doc.pageCount {
-                guard let page = doc.page(at: index) else { continue }
-                for annotation in page.annotations {
-                    guard let contents = annotation.contents,
-                          canonicalArabicContains(contents, term: term)
-                    else { continue }
-                    spots.append((index, annotation.bounds))
-                }
-            }
-            spots = sanitized(spots)
-        }
         let pageTexts = (0..<doc.pageCount).map { index in
             doc.page(at: index).map { pageExtractedText($0) } ?? ""
         }
@@ -2947,79 +2715,27 @@ enum PDFTools {
         if spots.isEmpty { throw FWError.msg("لم نجد «\(term)» في المستند") }
         let spotPages = Array(Set(spots.map { $0.index })).sorted()
 
-        func decorate(_ out: PDFDocument, annotationKind: String) {
-            for index in 0..<out.pageCount {
-                guard let page = out.page(at: index) else { continue }
-                let bounds = page.bounds(for: .mediaBox)
-                let sourceBounds = doc.page(at: index)?
-                    .bounds(for: .mediaBox) ?? bounds
-                let sx = sourceBounds.width > 0
-                    ? bounds.width / sourceBounds.width : 1
-                let sy = sourceBounds.height > 0
-                    ? bounds.height / sourceBounds.height : 1
-                if index < pageTexts.count {
-                    addHiddenTextLayer(
-                        page,
-                        text: pageTexts[index].isEmpty
-                            ? term : pageTexts[index])
-                }
-                for spot in spots where spot.index == index {
-                    let rect = CGRect(
-                        x: bounds.minX + (spot.rect.minX - sourceBounds.minX) * sx,
-                        y: bounds.minY + (spot.rect.minY - sourceBounds.minY) * sy,
-                        width: max(2, spot.rect.width * sx),
-                        height: max(2, spot.rect.height * sy))
-                    let annotation: PDFAnnotation
-                    switch annotationKind {
-                    case "square":
-                        annotation = PDFAnnotation(
-                            bounds: rect, forType: .square,
-                            withProperties: nil)
-                        annotation.interiorColor = UIColor(
-                            red: 1, green: 0.85, blue: 0, alpha: 0.55)
-                        annotation.color = UIColor(
-                            red: 1, green: 0.85, blue: 0, alpha: 0.55)
-                    case "freeText":
-                        annotation = PDFAnnotation(
-                            bounds: rect, forType: .freeText,
-                            withProperties: nil)
-                        annotation.font = UIFont.systemFont(ofSize: 6)
-                        annotation.fontColor = UIColor.clear
-                        annotation.color = UIColor(
-                            red: 1, green: 0.85, blue: 0, alpha: 0.85)
-                    default:
-                        annotation = PDFAnnotation(
-                            bounds: rect, forType: .highlight,
-                            withProperties: nil)
-                        annotation.color = UIColor(
-                            red: 1, green: 0.85, blue: 0, alpha: 0.85)
-                    }
-                    annotation.contents = term
-                    if annotationKind == "highlight" {
-                        annotation.quadrilateralPoints =
-                            highlightQuadPoints(rect)
-                    }
-                    page.addAnnotation(annotation)
-                }
-            }
+        // لا تعليق تظليل ولا تعليق نصي في أي مرشح: الأصفر
+        // يُرسم داخل محتوى الصفحة نفسه، والنص الكامل تحمله
+        // طبقة كلمات مرسومة، والناتج يخرج كما رسمه المحرك
+        // بلا إعادة تسلسل، فلا قيمة نصية تصل موضع بيانات
+        // عند الحفظ كما انهار التشغيل 28.
+        func carriedText(_ index: Int) -> String {
+            let text = index < pageTexts.count ? pageTexts[index] : ""
+            let probes = mergeProbeWords([text]).joined(separator: " ")
+            return term + " " + probes + "\n" + text
         }
 
-        func bakedCandidate(alpha: CGFloat, padding: CGFloat,
-                            transparentText: Bool,
-                            annotationKind: String) -> Data? {
-            let baked = redraw(doc) { index, size in
-                if transparentText, index < pageTexts.count,
-                   !pageTexts[index].isEmpty {
-                    let attrs: [NSAttributedString.Key: Any] = [
-                        .font: UIFont.systemFont(ofSize: 6),
-                        .foregroundColor: UIColor.white
-                            .withAlphaComponent(0.01),
-                    ]
-                    (pageTexts[index] as NSString).draw(
-                        in: CGRect(x: 36, y: 8,
-                                   width: size.width - 72, height: 48),
-                        withAttributes: attrs)
-                }
+        func bakedCandidate(alpha: CGFloat, padding: CGFloat) -> Data? {
+            // صفحات منزوعة التعليقات أساس الرسم، فلا يُحمل
+            // قاموس تعليق مصدر واحد إلى الناتج المظلّل
+            let base = PDFDocument()
+            for index in 0..<doc.pageCount {
+                guard let page = doc.page(at: index) else { return nil }
+                base.insert(copiedPage(page), at: base.pageCount)
+            }
+            return redraw(base) { index, size in
+                drawInvisibleWords(carriedText(index), size: size)
                 for spot in spots where spot.index == index {
                     let rect = spot.rect.insetBy(dx: -padding, dy: -padding)
                     let drawn = CGRect(
@@ -3038,19 +2754,6 @@ enum PDFTools {
                     cg?.setBlendMode(.normal)
                 }
             }
-            guard let out = PDFDocument(data: baked) else { return nil }
-            decorate(out, annotationKind: annotationKind)
-            return out.dataRepresentation()
-        }
-
-        func annotationCandidate(kind: String) -> Data? {
-            let out = PDFDocument()
-            for index in 0..<doc.pageCount {
-                guard let page = doc.page(at: index) else { return nil }
-                out.insert(copiedPage(page), at: out.pageCount)
-            }
-            decorate(out, annotationKind: kind)
-            return out.dataRepresentation()
         }
 
         func imageCandidate() -> Data? {
@@ -3089,8 +2792,11 @@ enum PDFTools {
                 }
                 out.insert(imagePage, at: out.pageCount)
             }
-            decorate(out, annotationKind: "highlight")
-            return out.dataRepresentation()
+            // طبقة الكلمات فوق صور الصفحات داخل المحتوى،
+            // والناتج كما رسمه المحرك بلا تعليقات ولا تسلسل
+            return redraw(out) { index, size in
+                drawInvisibleWords(carriedText(index), size: size)
+            }
         }
 
         // تحقق بمعيار المستخدم على بايتات محفوظة يعاد فتحها:
@@ -3119,24 +2825,11 @@ enum PDFTools {
         }
 
         let candidates: [(String, () -> Data?)] = [
-            ("رسم ثابت في المحتوى", {
-                bakedCandidate(alpha: 0.45, padding: 0,
-                               transparentText: false,
-                               annotationKind: "highlight")
+            ("أصفر مرسوم في المحتوى", {
+                bakedCandidate(alpha: 0.45, padding: 0)
             }),
-            ("رسم أقوى موسّع بنص شفاف", {
-                bakedCandidate(alpha: 0.65, padding: 4,
-                               transparentText: true,
-                               annotationKind: "square")
-            }),
-            ("تعليق تظليل على الأصل", {
-                annotationCandidate(kind: "highlight")
-            }),
-            ("مربع أصفر على الأصل", {
-                annotationCandidate(kind: "square")
-            }),
-            ("تعليق نصي بخلفية صفراء", {
-                annotationCandidate(kind: "freeText")
+            ("أصفر أقوى موسّع في المحتوى", {
+                bakedCandidate(alpha: 0.65, padding: 4)
             }),
             ("صور الصفحات مظللة", { imageCandidate() }),
         ]
