@@ -451,12 +451,22 @@ enum PDFTools {
     /// مختلط الأنواع ينهار عند تسلسل الناتج.
     private static func copiedPage(_ page: PDFPage) -> PDFPage {
         let copy = (page.copy() as? PDFPage) ?? page
-        if copy.annotations.count < page.annotations.count {
-            for annotation in page.annotations {
-                if let rebuilt = rebuiltAnnotation(annotation) {
-                    copy.addAnnotation(rebuilt)
-                }
-            }
+        // نسخ الصفحة قد يبقي هياكل التعليقات ويسقط محتواها،
+        // فالمقارنة بالعدد وحده تمرّ وطبقة النص ضائعة. كل
+        // تعليق مصدر يحمل محتوى غير موجود في النسخة يُعاد
+        // بناؤه بأنواع آمنة ويُضاف، بلا تكرار للمحتوى نفسه.
+        let existing = Set(copy.annotations.compactMap {
+            $0.contents?.trimmingCharacters(
+                in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty })
+        for annotation in page.annotations {
+            guard let contents = annotation.contents?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                  !contents.isEmpty,
+                  !existing.contains(contents),
+                  let rebuilt = rebuiltAnnotation(annotation)
+            else { continue }
+            copy.addAnnotation(rebuilt)
         }
         return copy
     }
@@ -1063,10 +1073,33 @@ enum PDFTools {
         var seen = Set<String>()
         var words: [String] = []
         for text in texts {
-            let cleaned = cleanedArabicText(text)
-            for token in cleaned.split(
+            // التطبيع نفسه الذي يعرضه الاستخراج أولًا: حروف
+            // مفصولة بمسافات تعود كلمة، وأسطر بصرية تعود
+            // لترتيبها، فكلمة مثل «هدف» حروفها مفصولة في
+            // تدفقات المصدر تدخل كلمات التحقق بدل سقوطها
+            // حروفًا مفردة كما في التشغيل 27.
+            let cleaned = cleanedArabicText(
+                normalizedExtractedText(text))
+            var tokens: [String] = []
+            var letterRun: [String] = []
+            func flushRun() {
+                if letterRun.count >= 2 {
+                    tokens.append(letterRun.joined())
+                }
+                letterRun = []
+            }
+            for piece in cleaned.split(
                 whereSeparator: { !$0.isLetter && !$0.isNumber }) {
-                let word = String(token)
+                let token = String(piece)
+                if token.count == 1, isArabicToken(token) {
+                    letterRun.append(token)
+                } else {
+                    flushRun()
+                    tokens.append(token)
+                }
+            }
+            flushRun()
+            for word in tokens {
                 guard word.count >= 2 else { continue }
                 // لا أشكال عرض متبقية ولا رموز تحكم داخل الكلمة
                 guard word.unicodeScalars.allSatisfy({
@@ -1164,6 +1197,7 @@ enum PDFTools {
         var sourceDocs: [PDFDocument] = []
         var sourcePages: [PDFPage] = []
         var sourcePageTexts: [String] = []
+        var probeTexts: [String] = []
         var hiddenTexts: [String] = []
         var streamTexts: [String] = []
         for url in urls {
@@ -1201,31 +1235,44 @@ enum PDFTools {
                     text = text.isEmpty ? extra : text + "\n" + extra
                 }
                 sourcePageTexts.append(text)
-                var hidden = text
-                if !arabicStream.isEmpty,
-                   !canonicalArabicContains(hidden, term: arabicStream) {
-                    hidden = hidden.isEmpty
-                        ? String(arabicStream.prefix(20000))
-                        : hidden + "\n" + String(arabicStream.prefix(20000))
-                }
-                hiddenTexts.append(hidden)
+                // النص الكامل للصفحة كما يراه بحث المستخدم في
+                // المصدر حرفيًا: مرشحات استخراج الصفحة كلها
+                // (المطبّع والخام ومحتوى التعليقات) زائد نص
+                // تدفقات مستندها العربية. هذا هو المحمول الذي
+                // وجد فيه تحقق الإنشاء «هدف»، فهو ما تحمله
+                // طبقة المدمج وما تُشتق منه كلمات تحققه، لا
+                // استخراج الصفحة المعروض وحده. اشتقاق الكلمات
+                // من المعروض وحده أسقط «هدف» من التحقق في
+                // التشغيل 27 فمرّ مدمج لا يجدها بحثه.
+                let streamLayer = String(arabicStream.prefix(20000))
+                let fullText = (pageExtractionCandidates(sourcePage)
+                    + [streamLayer])
+                    .filter {
+                        !$0.trimmingCharacters(
+                            in: .whitespacesAndNewlines).isEmpty
+                    }
+                    .joined(separator: "\n")
+                probeTexts.append(fullText)
+                hiddenTexts.append(fullText)
             }
         }
         _ = sourceDocs
-        // كلمات التحقق من نص الصفحات الحقيقي وحده: نص الطبقة
-        // الخفية ونص التدفقات الداخلية يحملان شظايا مشوهة
-        // ليست كلمات مصدر، ودخولها التحقق كان يفشل الدمج
-        // بكلمات عربية مشوهة لا وجود لها في المستند الأصلي.
-        // طبقة التدفقات تبقى محمولة في الناتج وقابلة للبحث
-        // بالنص الموحد، لكنها لا تحكم على قبول الدمج.
-        let probes = mergeProbeWords(sourcePageTexts)
+        // كلمات التحقق من النص الكامل نفسه الذي تحمله الطبقة
+        // المحمولة ويبحث فيه المستخدم في المصدر، بعد تنقيتها
+        // من الشظايا في mergeProbeWords. أي كلمة مصدر لا
+        // يجدها بحث المدمج بعد الحفظ ترفض المرشح، فلا يمر
+        // مدمج ناقص كما مرّ في التشغيل 27.
+        let probes = mergeProbeWords(probeTexts)
         let expectedPages = sourcePages.count
 
-        func copiedCandidate(hiddenLayer: Bool) -> Data? {
+        func copiedCandidate() -> Data? {
+            // لا مرشح بلا طبقة محمولة: أول مرشح سابق كان نسخًا
+            // مجردًا يمرّ إن غابت الكلمة عن كلمات التحقق،
+            // فيخرج مدمج لا يجد بحثه كلمة مصدره.
             let out = PDFDocument()
             for (index, sourcePage) in sourcePages.enumerated() {
                 let page = copiedPage(sourcePage)
-                if hiddenLayer, index < hiddenTexts.count {
+                if index < hiddenTexts.count {
                     addHiddenTextLayer(page, text: hiddenTexts[index])
                 }
                 out.insert(page, at: out.pageCount)
@@ -1256,16 +1303,55 @@ enum PDFTools {
             return out.dataRepresentation()
         }
         func wordLayerCandidate() -> Data? {
-            // طبقة كلمات داخل محتوى الصفحة، والناتج كما رسمه
-            // المحرك بلا إعادة كتابة لاحقة قد تسقطها
+            // طبقة كلمات داخل محتوى الصفحة زائد طبقة تعليقات
+            // بالنص الكامل نفسه، فحمل النص لا يعتمد على
+            // مسار واحد قد يسقط عند الحفظ
             let base = PDFDocument()
             for sourcePage in sourcePages {
                 base.insert(copiedPage(sourcePage), at: base.pageCount)
             }
-            return redraw(base) { index, size in
+            let baked = redraw(base) { index, size in
                 guard index < hiddenTexts.count else { return }
                 drawInvisibleWords(hiddenTexts[index], size: size)
             }
+            guard let out = PDFDocument(data: baked) else {
+                return baked
+            }
+            for index in 0..<out.pageCount {
+                if let page = out.page(at: index),
+                   index < hiddenTexts.count {
+                    addHiddenTextLayer(page, text: hiddenTexts[index])
+                }
+            }
+            return out.dataRepresentation() ?? baked
+        }
+        func imageWordLayerCandidate() -> Data? {
+            // أقصى حمل: صورة الصفحة كما يراها المستخدم،
+            // وطبقة كلمات داخل المحتوى، وطبقة تعليقات
+            // بالنص الكامل، وكلها تُتحقق بعد الحفظ
+            let base = PDFDocument()
+            for (index, sourcePage) in sourcePages.enumerated() {
+                guard let page = PDFPage(
+                    image: renderPageImage(sourcePage, scale: 2)) else {
+                    return nil
+                }
+                _ = index
+                base.insert(page, at: base.pageCount)
+            }
+            let baked = redraw(base) { index, size in
+                guard index < hiddenTexts.count else { return }
+                drawInvisibleWords(hiddenTexts[index], size: size)
+            }
+            guard let out = PDFDocument(data: baked) else {
+                return baked
+            }
+            for index in 0..<out.pageCount {
+                if let page = out.page(at: index),
+                   index < hiddenTexts.count {
+                    addHiddenTextLayer(page, text: hiddenTexts[index])
+                }
+            }
+            return out.dataRepresentation() ?? baked
         }
         func imageCandidate() -> Data? {
             let out = PDFDocument()
@@ -1286,12 +1372,12 @@ enum PDFTools {
         // من استخراج وبحث كل كلمات المصدر فيه قبل قبوله. أول ناتج
         // يثبت بعد الحفظ هو الخارج، ولا يخرج مدمج صامت أبدًا.
         let candidates: [(String, () -> Data?)] = [
-            ("نسخ الصفحات", { copiedCandidate(hiddenLayer: false) }),
-            ("نسخ مع طبقة نص", { copiedCandidate(hiddenLayer: true) }),
-            ("إعادة رسم مع طبقة نص", { redrawnCandidate(transparentText: false) }),
+            ("نسخ مع طبقة نص كاملة", { copiedCandidate() }),
             ("إعادة رسم بنص شفاف وطبقة", { redrawnCandidate(transparentText: true) }),
-            ("إعادة رسم بطبقة كلمات", { wordLayerCandidate() }),
+            ("إعادة رسم بطبقة كلمات وتعليقات", { wordLayerCandidate() }),
+            ("إعادة رسم مع طبقة نص", { redrawnCandidate(transparentText: false) }),
             ("صور الصفحات مع طبقة نص", { imageCandidate() }),
+            ("صور بطبقة كلمات وتعليقات", { imageWordLayerCandidate() }),
         ]
         var failures: [String] = []
         for (name, make) in candidates {
