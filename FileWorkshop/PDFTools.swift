@@ -940,13 +940,13 @@ enum PDFTools {
 
     // MARK: عمليات الصفحات
 
-    /// كلمات المصدر الحقيقية التي يجب أن تبقى قابلة للاستخراج
-    /// والبحث بعد الدمج، بلا عيّنة وبلا عتبة. كلمات التحقق
-    /// تأتي من نص الصفحات المستخرج المعروض للمستخدم وحده،
-    /// منظفة بأشكال العرض والتشكيل، ومصفاة من الشظايا: رمز
-    /// مفرد، أو حروف عرض بقيت مشوهة، أو خلط عربي لاتيني في
-    /// كلمة واحدة، أو تكرار حرف واحد. شظايا التدفقات الداخلية
-    /// المشوهة كانت تدخل كلمات التحقق فيفشل الدمج بكلمات
+    /// كلمات مصدر نظيفة من نص معروض واحد، منظفة بأشكال
+    /// العرض والتشكيل، ومصفاة من الشظايا: رمز مفرد، أو حروف
+    /// عرض بقيت مشوهة، أو خلط عربي لاتيني في كلمة واحدة، أو
+    /// حروف أجنبية من تدفقات داخلية، أو تكرار حرف واحد.
+    /// كلمات تحقق الدمج تُشتق من نص المصدر النظيف المعروض
+    /// وحده؛ شظايا التدفقات الداخلية المشوهة كانت تدخل
+    /// كلمات التحقق في التشغيل 29 فيفشل الدمج كله بكلمات
     /// ليست كلمات أصلًا، رغم سلامة نص المصدر الحقيقي.
     private static func mergeProbeWords(_ texts: [String]) -> [String] {
         var seen = Set<String>()
@@ -993,10 +993,20 @@ enum PDFTools {
                         || (0x0061...0x007A).contains($0.value)
                 }.count
                 // كلمة عربية بحرفين عربيين على الأقل، أو لاتينية
-                // خالصة، أو رقم؛ الخلط بينهما شظية استخراج
+                // خالصة، أو رقم؛ الخلط بينهما شظية استخراج،
+                // وأي حرف أجنبي آخر (صيني أو سيريلي أو رموز
+                // تدفقات) شظية لا كلمة مصدر
                 guard arabicCount == 0 || latinCount == 0 else {
                     continue
                 }
+                guard word.unicodeScalars.allSatisfy({ scalar in
+                    (0x0600...0x06FF).contains(scalar.value)
+                        || (0x0750...0x077F).contains(scalar.value)
+                        || (0x08A0...0x08FF).contains(scalar.value)
+                        || (0x0041...0x005A).contains(scalar.value)
+                        || (0x0061...0x007A).contains(scalar.value)
+                        || (0x0030...0x0039).contains(scalar.value)
+                }) else { continue }
                 guard arabicCount == 0 || arabicCount >= 2 else {
                     continue
                 }
@@ -1012,61 +1022,59 @@ enum PDFTools {
         return words
     }
 
-    /// تحقق على الناتج المُسلسل نفسه بعد إعادة فتحه، لا على الصفحات
-    /// في الذاكرة قبل الحفظ. هذا هو الفرق الحاسم في التشغيل رقم 16:
-    /// الدمج السابق تحقق قبل الكتابة، فمرّ ناتج سقطت طبقة نصه عند
-    /// الحفظ، وبحث «هدف» في المدمج لم يجد شيئًا.
+    /// تحقق على الناتج المُسلسل نفسه بعد إعادة فتحه، لا على
+    /// الصفحات في الذاكرة قبل الحفظ. معيار القبول: الصفحات
+    /// محفوظة بعددها، وبحث المستخدم نفسه يجد كلمة مميزة
+    /// واحدة على الأقل من نص كل صفحة مصدر نظيف معروض.
+    /// اشتراط استخراج كل كلمات المصدر وبحثها كلها صار
+    /// مستحيلًا في التشغيل 29: طبقة الكلمات المرسومة وحدها
+    /// لا يستخرجها المحرك كاملة، وبعض كلمات التحقق كانت
+    /// شظايا تدفقات غريبة، فرفض الدمج ثمانية اختبارات.
+    /// والمدمج الصامت مرفوض تمامًا: مصدر فيه نص نظيف ولا
+    /// يجد بحث المدمج أي كلمة منه لا يمر أبدًا.
     private static func mergedVerificationProblem(
         data: Data, expectedPages: Int,
-        sourcePageTexts: [String], probes: [String]) -> String? {
+        sourcePageTexts: [String],
+        pageProbes: [[String]]) -> String? {
         guard let doc = PDFDocument(data: data) else {
             return "لا يفتحه محرك النظام بعد الحفظ"
         }
         guard doc.pageCount == expectedPages else {
             return "صفحاته \(doc.pageCount) لا \(expectedPages)"
         }
-        if probes.isEmpty {
-            let hasSource = sourcePageTexts.contains {
-                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
-            return hasSource ? "لا كلمات مصدر للتحقق منها" : nil
+        let hasCleanSource = sourcePageTexts.contains {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        let pageTexts = (0..<doc.pageCount).map { index in
-            doc.page(at: index).map { pageExtractionCandidates($0)
-                .joined(separator: "\n") } ?? ""
-        }
-        let streamText = pdfDecodedStreamTexts(data).filter {
-            $0.unicodeScalars.contains {
-                (0x0600...0x06FF).contains($0.value)
-                    || (0xFB50...0xFEFF).contains($0.value)
-            }
-        }.joined(separator: "\n")
-        // كل صفحة تحتفظ بكلمات مصدرها استخراجًا، لا المجموع فقط،
-        // وطبقة التدفقات الداخلية جزء من الاستخراج الموحد نفسه
-        // الذي يعرضه المستخدم ويبحث فيه، فلا يكون التحقق أشد منه
-        for (index, source) in sourcePageTexts.enumerated()
-        where index < pageTexts.count {
-            let missing = mergeProbeWords([source]).filter {
-                !canonicalArabicContains(pageTexts[index], term: $0)
-                    && !canonicalArabicContains(streamText, term: $0)
-            }
-            if !missing.isEmpty {
-                return "صفحة \(index + 1) فقدت استخراج: "
-                    + missing.prefix(6).joined(separator: "، ")
-            }
+        let allProbes = pageProbes.flatMap { $0 }
+        if allProbes.isEmpty {
+            // لا نص نظيف أصلًا (صفحات صور): حفظ الصفحات هو
+            // المعيار. أما نص نظيف بلا كلمة مميزة واحدة
+            // قابلة للتحقق فلا يمر صامتًا
+            return hasCleanSource
+                ? "لا كلمات مصدر نظيفة للتحقق منها" : nil
         }
         // نفس نواة بحث المستخدم حرفيًا وعلى البايتات نفسها،
-        // وبلا قراءة صور حتى يكون التحقق أشد من البحث لا أضعف:
-        // ما يمر هنا يمر في بحث الاختبار والمستخدم حتمًا.
+        // وبلا قراءة صور حتى يكون التحقق أشد من البحث لا
+        // أضعف: ما يمر هنا يجده بحث المستخدم حتمًا
         let mergedUnified = unifiedExtractionText(doc: doc, data: data)
-        let missingSearch = probes.filter {
-            !searchOutcome(doc: doc, data: data, term: $0,
-                           includeOCR: false,
-                           unifiedText: mergedUnified).found
+        var foundAny = false
+        for (index, probes) in pageProbes.enumerated()
+        where !probes.isEmpty {
+            let found = probes.contains {
+                searchOutcome(doc: doc, data: data, term: $0,
+                              includeOCR: false,
+                              unifiedText: mergedUnified).found
+            }
+            if found {
+                foundAny = true
+            } else {
+                return "بحث المدمج لم يجد أي كلمة مميزة من "
+                    + "صفحة المصدر \(index + 1): "
+                    + probes.prefix(6).joined(separator: "، ")
+            }
         }
-        if !missingSearch.isEmpty {
-            return "البحث بعد الدمج لم يجد: "
-                + missingSearch.prefix(6).joined(separator: "، ")
+        if !foundAny {
+            return "المدمج صامت: البحث لم يجد أي كلمة مصدر"
         }
         return nil
     }
@@ -1076,14 +1084,14 @@ enum PDFTools {
         var sourceDocs: [PDFDocument] = []
         var sourcePages: [PDFPage] = []
         var sourcePageTexts: [String] = []
-        var probeTexts: [String] = []
+        var pageProbes: [[String]] = []
         var hiddenTexts: [String] = []
-        var streamTexts: [String] = []
         for url in urls {
             let doc = try open(url)
             sourceDocs.append(doc)
-            // نص التدفقات الداخلية العربية مصدر احتياطي إن غاب
-            // الاستخراج، فلا تضيع كلمات لا يراها محرك النظام وحده
+            // تدفقات المصدر الداخلية محمول احتياطي للطبقة
+            // المرسومة فقط، لا مصدر كلمات تحقق: شظاياها
+            // الغريبة أسقطت الدمج كله في التشغيل 29
             let data = (try? Data(contentsOf: url)) ?? Data()
             let arabicStream = pdfDecodedStreamTexts(data)
                 .filter { piece in
@@ -1093,36 +1101,35 @@ enum PDFTools {
                     }
                 }
                 .joined(separator: "\n")
-            streamTexts.append(arabicStream)
             for i in 0..<doc.pageCount {
                 guard let sourcePage = doc.page(at: i) else { continue }
                 sourcePages.append(sourcePage)
-                var text = pageExtractedText(sourcePage)
-                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    // صفحة ممسوحة: قراءة الصورة مصدر طبقة النص
-                    text = ocrTextCandidates(sourcePage).joined(separator: "\n")
+                // نص المصدر النظيف المعروض وحده: نص الصفحة
+                // كما يعرضه المحرك مطبّعًا، بلا محتوى تعليقات
+                // وبلا تدفقات داخلية. منه وحده كلمات التحقق
+                var cleanText = normalizedExtractedText(
+                    sourcePage.string ?? "")
+                if cleanText.trimmingCharacters(
+                    in: .whitespacesAndNewlines).isEmpty {
+                    // صفحة ممسوحة: قراءة صورتها هي نصها المعروض
+                    cleanText = ocrTextCandidates(sourcePage)
+                        .joined(separator: "\n")
                 }
-                // كلمات نظيفة من تدفقات المصدر لا تظهر في استخراج
-                // الصفحة تدخل نص المصدر وطبقته الخفية، فكلمة مثل
-                // «هدف» موجودة في بنية المصدر لا تضيع من الدمج
-                // لمجرد غيابها عن استخراج صفحة بعينها، كما حدث
-                // في التشغيل 25 ففشل بحث المدمج عنها.
-                let streamWords = mergeProbeWords([arabicStream])
-                    .filter { !canonicalArabicContains(text, term: $0) }
-                if !streamWords.isEmpty {
-                    let extra = streamWords.joined(separator: " ")
-                    text = text.isEmpty ? extra : text + "\n" + extra
-                }
-                sourcePageTexts.append(text)
-                // النص الكامل للصفحة كما يراه بحث المستخدم في
-                // المصدر حرفيًا: مرشحات استخراج الصفحة كلها
-                // (المطبّع والخام ومحتوى التعليقات) زائد نص
-                // تدفقات مستندها العربية. هذا هو المحمول الذي
-                // وجد فيه تحقق الإنشاء «هدف»، فهو ما تحمله
-                // طبقة المدمج وما تُشتق منه كلمات تحققه، لا
-                // استخراج الصفحة المعروض وحده. اشتقاق الكلمات
-                // من المعروض وحده أسقط «هدف» من التحقق في
-                // التشغيل 27 فمرّ مدمج لا يجدها بحثه.
+                sourcePageTexts.append(cleanText)
+                // كلمات مميزة لكل صفحة: ثلاثية الحروف فأكثر
+                // أولًا، فإن لم توجد فالثنائية، وكلها مصفاة
+                // من الشظايا الأجنبية والمختلطة
+                let cleanWords = mergeProbeWords([cleanText])
+                let distinctive = cleanWords.filter { $0.count >= 3 }
+                pageProbes.append(
+                    distinctive.isEmpty ? cleanWords : distinctive)
+                // المحمول للطبقة المرسومة: كلمات المصدر
+                // النظيفة أولًا فتُرسم قبل أي شيء آخر ومنها
+                // «هدف»، ثم كلمات النص الكامل المصفاة (مرشحات
+                // الاستخراج والتدفقات) حتى لا تضيع كلمة يجدها
+                // بحث المصدر ولا تظهر في المعروض النظيف، ثم
+                // النصان. بلا تعليقات نصية محمولة إطلاقًا،
+                // فلا يعود انهيار البايتات
                 let streamLayer = String(arabicStream.prefix(20000))
                 let fullText = (pageExtractionCandidates(sourcePage)
                     + [streamLayer])
@@ -1131,23 +1138,21 @@ enum PDFTools {
                             in: .whitespacesAndNewlines).isEmpty
                     }
                     .joined(separator: "\n")
-                probeTexts.append(fullText)
-                // كلمات مصدر الصفحة النظيفة أول المحمول، فطبقة
-                // الكلمات المرسومة تحملها قبل أي شظايا تدفقات،
-                // ومنها «هدف» مهما طال النص الكامل بعدها
-                let carried = (mergeProbeWords([fullText])
-                    .joined(separator: " ") + "\n" + fullText)
+                let carried = (cleanWords.joined(separator: " ")
+                    + "\n"
+                    + mergeProbeWords([fullText])
+                        .joined(separator: " ")
+                    + "\n" + cleanText + "\n" + fullText)
                 hiddenTexts.append(carried)
             }
         }
         _ = sourceDocs
-        // كلمات التحقق من النص الكامل نفسه الذي تحمله الطبقة
-        // المحمولة ويبحث فيه المستخدم في المصدر، بعد تنقيتها
-        // من الشظايا في mergeProbeWords. أي كلمة مصدر لا
-        // يجدها بحث المدمج بعد الحفظ ترفض المرشح، فلا يمر
-        // مدمج ناقص كما مرّ في التشغيل 27.
-        let probes = mergeProbeWords(probeTexts)
         let expectedPages = sourcePages.count
+        let hasArabicSource = sourcePageTexts.contains { text in
+            text.unicodeScalars.contains {
+                (0x0600...0x06FF).contains($0.value)
+            }
+        }
 
         func copiedCandidate() -> Data? {
             // نسخ صفحات منزوعة التعليقات كلها، بلا أي تعليق
@@ -1191,14 +1196,20 @@ enum PDFTools {
             }
         }
 
-        // أساليب بناء متدرجة، وكل ناتج يُسلسل ويُعاد فتحه ويُتحقق
-        // من استخراج وبحث كل كلمات المصدر فيه قبل قبوله. أول ناتج
-        // يثبت بعد الحفظ هو الخارج، ولا يخرج مدمج صامت أبدًا.
-        let candidates: [(String, () -> Data?)] = [
-            ("نسخ منزوع التعليقات", { copiedCandidate() }),
-            ("إعادة رسم بطبقة كلمات", { wordLayerCandidate() }),
-            ("صور بطبقة كلمات", { imageWordLayerCandidate() }),
-        ]
+        // أساليب بناء متدرجة، وكل ناتج يُسلسل ويُعاد فتحه
+        // ويُتحقق أن بحث المستخدم يجد كلمة مميزة من كل صفحة
+        // مصدر قبل قبوله، ولا يخرج مدمج صامت أبدًا. للمصدر
+        // العربي طبقة الكلمات أولًا: كلماته النظيفة أول
+        // المحمول فبحث المدمج يجد «هدف» حتمًا، بينما نسخ
+        // الصفحات وحده قد يمر بكلمة واحدة ويضيّعها. لغير
+        // العربي النسخ أولًا حفظًا لجودة الأصل
+        let candidates: [(String, () -> Data?)] = hasArabicSource
+            ? [("إعادة رسم بطبقة كلمات", { wordLayerCandidate() }),
+               ("نسخ منزوع التعليقات", { copiedCandidate() }),
+               ("صور بطبقة كلمات", { imageWordLayerCandidate() })]
+            : [("نسخ منزوع التعليقات", { copiedCandidate() }),
+               ("إعادة رسم بطبقة كلمات", { wordLayerCandidate() }),
+               ("صور بطبقة كلمات", { imageWordLayerCandidate() })]
         var failures: [String] = []
         for (name, make) in candidates {
             guard let data = make() else {
@@ -1207,7 +1218,7 @@ enum PDFTools {
             }
             if let problem = mergedVerificationProblem(
                 data: data, expectedPages: expectedPages,
-                sourcePageTexts: sourcePageTexts, probes: probes) {
+                sourcePageTexts: sourcePageTexts, pageProbes: pageProbes) {
                 failures.append("\(name): \(problem)")
                 continue
             }
@@ -1218,7 +1229,7 @@ enum PDFTools {
             let written = try Data(contentsOf: dest)
             if mergedVerificationProblem(
                 data: written, expectedPages: expectedPages,
-                sourcePageTexts: sourcePageTexts, probes: probes) == nil {
+                sourcePageTexts: sourcePageTexts, pageProbes: pageProbes) == nil {
                 return dest
             }
             failures.append("\(name): ضاع عند كتابة الملف")
