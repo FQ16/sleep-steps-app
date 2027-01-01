@@ -407,7 +407,7 @@ enum PDFTools {
             rebuilt.fontColor = annotation.fontColor ?? UIColor.clear
         }
         if subtype == .highlight {
-            rebuilt.quadPoints = highlightQuadPoints(bounds)
+            rebuilt.quadrilateralPoints = highlightQuadPoints(bounds)
         }
         rebuilt.shouldDisplay = annotation.shouldDisplay
         rebuilt.shouldPrint = annotation.shouldPrint
@@ -431,9 +431,9 @@ enum PDFTools {
     /// الخصائص قيمه غير محددة النوع، وإعادة إسناده كما جاء
     /// قد تحمل قيمة بنوع لا يتوقعه كاتب النظام فينهار التسلسل.
     private static func sanitizedDocumentAttributes(
-        _ attributes: [PDFDocumentAttribute: Any]?)
-        -> [PDFDocumentAttribute: Any] {
-        var clean: [PDFDocumentAttribute: Any] = [:]
+        _ attributes: [AnyHashable: Any]?)
+        -> [AnyHashable: Any] {
+        var clean: [AnyHashable: Any] = [:]
         for (key, value) in attributes ?? [:] {
             if let text = value as? String {
                 if !text.isEmpty { clean[key] = text }
@@ -2910,7 +2910,7 @@ enum PDFTools {
                     }
                     annotation.contents = term
                     if annotationKind == "highlight" {
-                        annotation.quadPoints =
+                        annotation.quadrilateralPoints =
                             highlightQuadPoints(rect)
                     }
                     page.addAnnotation(annotation)
